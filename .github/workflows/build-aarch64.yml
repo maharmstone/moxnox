@@ -32,7 +32,8 @@ jobs:
             -GNinja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_COLOR_DIAGNOSTICS=ON \
-            -DCMAKE_INSTALL_PREFIX=${PWD}/install/debug \
+            -DCMAKE_INSTALL_PREFIX= \
+            -DMOXNOX_INSTALL_ROOT=${PWD}/install/debug \
             -DUSE_COMPILER_RT=ON \
             -S ${SHORT_SHA} -B debug-work
 
@@ -48,7 +49,8 @@ jobs:
             -GNinja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_COLOR_DIAGNOSTICS=ON \
-            -DCMAKE_INSTALL_PREFIX=${PWD}/install/release \
+            -DCMAKE_INSTALL_PREFIX= \
+            -DMOXNOX_INSTALL_ROOT=${PWD}/install/release \
             -DUSE_COMPILER_RT=ON \
             -S ${SHORT_SHA} -B release-work
 

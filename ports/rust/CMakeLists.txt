@@ -155,7 +155,7 @@ install(DIRECTORY ${RUSTC_STAGE1}/lib/
 install(CODE "
     file(GLOB _rustlib_contents \"${RUSTC_STAGE1}/lib/rustlib/${RUST_TARGET}/lib/*\")
     if(_rustlib_contents)
-        file(REMOVE_RECURSE \"${CMAKE_INSTALL_PREFIX}/lib/rustlib/${RUST_TARGET}\")
+        file(REMOVE_RECURSE \"\$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/lib/rustlib/${RUST_TARGET}\")
     endif()")
 install(DIRECTORY ${RUSTC_STAGE1}/lib/rustlib/${RUST_TARGET}
     DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/rustlib

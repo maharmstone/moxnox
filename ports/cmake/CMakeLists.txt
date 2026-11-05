@@ -71,6 +71,8 @@ set(CMAKE_DOC_DIR share/doc/cmake)
 
 add_subdirectory(repo)
 
+set_property(GLOBAL PROPERTY INSTALL_PARALLEL OFF)
+
 function(cmake_port_swap_source target name_regex patched)
     get_target_property(_sources ${target} SOURCES)
     list(TRANSFORM _sources REPLACE "^(.*/)?${name_regex}$" "${patched}")

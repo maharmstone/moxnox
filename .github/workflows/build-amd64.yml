@@ -37,7 +37,8 @@ jobs:
             -GNinja \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_COLOR_DIAGNOSTICS=ON \
-            -DCMAKE_INSTALL_PREFIX=${PWD}/install/debug \
+            -DCMAKE_INSTALL_PREFIX= \
+            -DMOXNOX_INSTALL_ROOT=${PWD}/install/debug \
             -S ${SHORT_SHA} -B debug-work
 
       - name: Build Debug
@@ -52,7 +53,8 @@ jobs:
             -GNinja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_COLOR_DIAGNOSTICS=ON \
-            -DCMAKE_INSTALL_PREFIX=${PWD}/install/release \
+            -DCMAKE_INSTALL_PREFIX= \
+            -DMOXNOX_INSTALL_ROOT=${PWD}/install/release \
             -S ${SHORT_SHA} -B release-work
 
       - name: Build RelWithDebInfo
@@ -71,7 +73,7 @@ jobs:
       - name: Upload release kernel
         if: github.ref == 'refs/heads/master'
         run: |
-          rclone copyto ${PWD}/install/release/boot :s3,provider=Minio,env_auth=true:ipxe/boot \
+          rclone copyto ${PWD}/release-work/bootloader/x86/boot :s3,provider=Minio,env_auth=true:ipxe/boot \
             --s3-endpoint=https://minio.burntcomma.com \
             --s3-upload-concurrency 8 \
             --s3-chunk-size 64M \
@@ -111,7 +113,6 @@ jobs:
       - name: Copy files
         run: |
           cp -av /cache/userspace-${GITHUB_RUN_ID}/. root/
-          rm root/boot
           rm root/initrd
 
       - name: Repack initrd
