@@ -87,7 +87,7 @@ set(MINIPERL ${HOST_MINIPERL} -I${GEN}/lib -I${REPO}/lib)
 
 add_custom_command(
     OUTPUT ${GEN}/uudmap.h ${GEN}/bitcount.h ${GEN}/mg_data.h
-    COMMAND ${GEN}/host/generate_uudmap${HOST_EXECUTABLE_SUFFIX} uudmap.h bitcount.h mg_data.h
+    COMMAND host/generate_uudmap${HOST_EXECUTABLE_SUFFIX} uudmap.h bitcount.h mg_data.h
     WORKING_DIRECTORY ${GEN}
     DEPENDS ${GEN}/host/generate_uudmap${HOST_EXECUTABLE_SUFFIX}
     VERBATIM
@@ -1153,7 +1153,8 @@ configure_file(Errno.pm.in ${GEN}/lib/Errno.pm @ONLY)
 
 add_custom_command(
     OUTPUT ${GEN}/lib/unicore/mktables.lst ${GEN}/pod/perluniprops.pod
-    COMMAND ${MINIPERL} ${REPO}/lib/unicore/mktables -C ${GEN}/lib/unicore -P ${GEN}/pod -makelist
+    COMMAND ${MINIPERL} mktables -C ${GEN}/lib/unicore -P ${GEN}/pod -makelist
+    WORKING_DIRECTORY ${REPO}/lib/unicore
     DEPENDS ${HOST_MINIPERL} ${GEN}/lib/Config.pm perl_lib_copy repo/lib/unicore/mktables
     VERBATIM
 )
@@ -1754,7 +1755,7 @@ macro(perl_util name pl)
     add_custom_command(
         OUTPUT ${GEN}/utils/${name}
         COMMAND ${CMAKE_COMMAND} -E copy ${REPO}/${pl} ${GEN}/utils/${name}.PL
-        COMMAND ${MINIPERL} ${GEN}/utils/${name}.PL
+        COMMAND ${MINIPERL} ${name}.PL
         WORKING_DIRECTORY ${GEN}/utils
         DEPENDS ${_deps}
         VERBATIM
