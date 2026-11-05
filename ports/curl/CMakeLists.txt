@@ -54,6 +54,21 @@ set(ENABLE_UNIX_SOCKETS OFF)
 set(CURL_CA_BUNDLE "/etc/ssl/cert.pem" CACHE STRING "" FORCE)
 set(CURL_CA_PATH "none" CACHE STRING "" FORCE)
 
+list(APPEND CMAKE_C_IMPLICIT_LINK_DIRECTORIES
+    ${CMAKE_BINARY_DIR}/ports/nghttp2
+    ${CMAKE_BINARY_DIR}/ports/openssl
+    ${CMAKE_BINARY_DIR}/ports/zlib
+    ${CMAKE_BINARY_DIR}/ports/zstd
+)
+
+string(REGEX MATCHALL "-L[^ ]+" _curl_ldflag_dirs "${CMAKE_SHARED_LINKER_FLAGS}")
+foreach(_dir IN LISTS _curl_ldflag_dirs)
+    string(SUBSTRING "${_dir}" 2 -1 _dir)
+    cmake_path(SET _dir NORMALIZE "${_dir}")
+    list(APPEND CMAKE_C_IMPLICIT_LINK_DIRECTORIES ${_dir})
+endforeach()
+set(CMAKE_PROJECT_CURL_INCLUDE ${CMAKE_CURRENT_SOURCE_DIR}/project-include.cmake)
+
 set(CURL_USE_OPENSSL ON)
 set(OPENSSL_INCLUDE_DIR ${CMAKE_BINARY_DIR}/ports/openssl/gen/include)
 set(OPENSSL_SSL_LIBRARY ${CMAKE_BINARY_DIR}/ports/openssl/libssl.dll.a)
