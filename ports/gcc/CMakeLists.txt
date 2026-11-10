@@ -67,6 +67,14 @@ add_custom_command(
     VERBATIM
 )
 
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Moxnox")
+    set(gcc_sysroot_args)
+    set(gcc_configure_env "export ac_executable_extensions=.exe && ")
+else()
+    set(gcc_sysroot_args --with-build-sysroot=/usr/${GCC_HOST_TRIPLE})
+    set(gcc_configure_env "export CONFIG_SITE=/usr/${GCC_HOST_TRIPLE}/etc/portage/config.site && ")
+endif()
+
 set(gcc_configure_args
     --build=${GCC_BUILD_TRIPLE}
     --host=${GCC_HOST_TRIPLE}
@@ -99,7 +107,7 @@ set(gcc_configure_args
     --enable-default-ssp
     --without-isl
     --without-zstd
-    --with-build-sysroot=/usr/${GCC_HOST_TRIPLE}
+    ${gcc_sysroot_args}
     --with-gmp=${GCC_STAGE}/usr
     --with-mpfr=${GCC_STAGE}/usr
     --with-mpc=${GCC_STAGE}/usr
@@ -112,7 +120,7 @@ add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/gcc.stamp
     COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/gcc-build
     COMMAND sh -c "cd '${CMAKE_CURRENT_SOURCE_DIR}/repo' && if git apply --check -R '${CMAKE_CURRENT_SOURCE_DIR}/moxnox.patch' 2>/dev/null; then :; elif git status --porcelain | grep -q .; then echo 'ports/gcc/repo has local changes or leftover files, not applying moxnox.patch:' >&2; git status --porcelain >&2; exit 1; else git apply '${CMAKE_CURRENT_SOURCE_DIR}/moxnox.patch'; fi"
-    COMMAND sh -c "export CONFIG_SITE=/usr/${GCC_HOST_TRIPLE}/etc/portage/config.site && cd '${CMAKE_CURRENT_BINARY_DIR}/gcc-build' && '${CMAKE_CURRENT_SOURCE_DIR}/repo/configure' ${gcc_configure_str} && make -j${GCC_BUILD_JOBS} && make -j${GCC_BUILD_JOBS} install-strip DESTDIR='${GCC_DEST}'"
+    COMMAND sh -c "${gcc_configure_env}cd '${CMAKE_CURRENT_BINARY_DIR}/gcc-build' && '${CMAKE_CURRENT_SOURCE_DIR}/repo/configure' ${gcc_configure_str} && make -j${GCC_BUILD_JOBS} && make -j${GCC_BUILD_JOBS} install-strip DESTDIR='${GCC_DEST}'"
     COMMAND sh -c "cd '${CMAKE_CURRENT_SOURCE_DIR}/repo' && git apply -R '${CMAKE_CURRENT_SOURCE_DIR}/moxnox.patch'"
     COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/gcc.stamp
     DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/mpc.stamp ${CMAKE_CURRENT_BINARY_DIR}/libiconv.stamp
