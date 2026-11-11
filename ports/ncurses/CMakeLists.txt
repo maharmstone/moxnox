@@ -127,7 +127,7 @@ configure_file(repo/include/curses.h.in ${GEN}/curses.h.in.generated @ONLY)
 
 add_custom_command(
     OUTPUT ${GEN}/curses.h
-    COMMAND sh -c "{ cat '${GEN}/curses.h.in.generated' && AWK=awk sh '${CMAKE_CURRENT_SOURCE_DIR}/repo/include/MKkey_defs.sh' '${CMAKE_CURRENT_SOURCE_DIR}/repo/include/Caps' '${CMAKE_CURRENT_SOURCE_DIR}/repo/include/Caps-ncurses' && cat '${CMAKE_CURRENT_SOURCE_DIR}/repo/include/curses.tail'; } | sed '/\\(acs_map\\|curscr\\|newscr\\|stdscr\\|COLS\\|LINES\\|TABSIZE\\)/s/NCURSES_EXPORT_VAR/TINFO_EXPORT_VAR/' > '${GEN}/curses.h'"
+    COMMAND sh -c "{ cat '${GEN}/curses.h.in.generated' && ( cd '${CMAKE_CURRENT_SOURCE_DIR}/repo/include' && AWK=awk sh ./MKkey_defs.sh Caps Caps-ncurses ) && cat '${CMAKE_CURRENT_SOURCE_DIR}/repo/include/curses.tail'; } | sed '/\\(acs_map\\|curscr\\|newscr\\|stdscr\\|COLS\\|LINES\\|TABSIZE\\)/s/NCURSES_EXPORT_VAR/TINFO_EXPORT_VAR/' > '${GEN}/curses.h'"
     DEPENDS
         ${GEN}/curses.h.in.generated
         repo/include/MKkey_defs.sh
