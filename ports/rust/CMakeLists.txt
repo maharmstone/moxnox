@@ -26,7 +26,9 @@ else()
     message(FATAL_ERROR "no Rust target for ${CMAKE_SYSTEM_PROCESSOR}")
 endif()
 
-if(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Moxnox")
+    set(RUST_BUILD_TRIPLE ${RUST_TARGET})
+elseif(CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")
     set(RUST_BUILD_TRIPLE x86_64-unknown-linux-gnu)
 else()
     message(FATAL_ERROR "no Rust build triple for ${CMAKE_HOST_SYSTEM_PROCESSOR}")
@@ -38,6 +40,16 @@ find_program(RUST_HOST_LLVM_CONFIG llvm-config REQUIRED)
 find_program(RUST_PYTHON python3 REQUIRED)
 
 set(RUSTC_BUILD_DIR ${CMAKE_CURRENT_BINARY_DIR}/build)
+
+if(RUST_BUILD_TRIPLE STREQUAL RUST_TARGET)
+    set(RUST_BUILD_TARGET_SECTION "")
+    set(RUST_TARGET_LLVM_CONFIG ${RUST_HOST_LLVM_CONFIG})
+    set(RUST_LLVM_LINK_SHARED false)
+else()
+    set(RUST_BUILD_TARGET_SECTION "[target.${RUST_BUILD_TRIPLE}]\nllvm-config = \"${RUST_HOST_LLVM_CONFIG}\"\n")
+    set(RUST_TARGET_LLVM_CONFIG ${CMAKE_CURRENT_SOURCE_DIR}/${RUST_TARGET}-llvm-config)
+    set(RUST_LLVM_LINK_SHARED true)
+endif()
 
 configure_file(bootstrap.toml.in ${CMAKE_CURRENT_BINARY_DIR}/bootstrap.toml @ONLY)
 
@@ -103,6 +115,15 @@ endforeach()
 
 string(REPLACE "-" "_" RUST_TARGET_UNDERSCORED ${RUST_TARGET})
 
+if(RUST_BUILD_TRIPLE STREQUAL RUST_TARGET)
+    set(rust_stage1_copy_commands)
+else()
+    set(rust_stage1_copy_commands
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${RUSTC_BUILD_DIR}/${RUST_BUILD_TRIPLE}/stage1/lib/rustlib/${RUST_TARGET}/lib
+            ${RUSTC_STAGE1}/lib/rustlib/${RUST_TARGET}/lib)
+endif()
+
 add_custom_command(
     OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/rust.stamp
     BYPRODUCTS ${rustc_main}
@@ -115,9 +136,7 @@ add_custom_command(
         ${RUST_PYTHON} ${CMAKE_CURRENT_SOURCE_DIR}/repo/x.py build
         --stage 1
         --config ${CMAKE_CURRENT_BINARY_DIR}/bootstrap.toml
-    COMMAND ${CMAKE_COMMAND} -E copy_directory
-        ${RUSTC_BUILD_DIR}/${RUST_BUILD_TRIPLE}/stage1/lib/rustlib/${RUST_TARGET}/lib
-        ${RUSTC_STAGE1}/lib/rustlib/${RUST_TARGET}/lib
+    ${rust_stage1_copy_commands}
     ${rust_revert_commands}
     COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/rust.stamp
     DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/bootstrap.toml ${rust_patch_files}

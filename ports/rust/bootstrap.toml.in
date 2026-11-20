@@ -2,6 +2,7 @@
 change-id = "ignore"
 
 [build]
+build = "@RUST_BUILD_TRIPLE@"
 host = ["@RUST_TARGET@"]
 build-dir = "@RUSTC_BUILD_DIR@"
 rustc = "@RUSTC_STAGE0@"
@@ -14,8 +15,7 @@ tools = ["cargo", "rustdoc"]
 
 [llvm]
 download-ci-llvm = false
-# the build machine's system LLVM ships shared libraries only
-link-shared = true
+link-shared = @RUST_LLVM_LINK_SHARED@
 
 [rust]
 channel = "dev"
@@ -27,14 +27,12 @@ llvm-tools = false
 # vendored upstream sources must not be fatal
 deny-warnings = false
 
-[target.@RUST_BUILD_TRIPLE@]
-llvm-config = "@RUST_HOST_LLVM_CONFIG@"
-
+@RUST_BUILD_TARGET_SECTION@
 [target.@RUST_TARGET@]
 linker = "@RUST_TARGET@-clang"
 cc = "@RUST_TARGET@-clang"
 cxx = "@RUST_TARGET@-clang++"
-llvm-config = "@CMAKE_CURRENT_SOURCE_DIR@/@RUST_TARGET@-llvm-config"
+llvm-config = "@RUST_TARGET_LLVM_CONFIG@"
 # the target spec passes -static-libgcc too, but with local-rebuild the
 # stage0 compiler is the installed one, whose spec may predate that;
 # this keeps the gcc runtime static regardless of stage0's vintage; the
