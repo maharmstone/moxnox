@@ -23,6 +23,7 @@ channel = "dev"
 rpath = false
 # the sysroot LLVM package ships no tools for bootstrap to copy
 llvm-tools = false
+codegen-tests = false
 # path-substituted crates lose --cap-lints=allow, so warnings from
 # vendored upstream sources must not be fatal
 deny-warnings = false
