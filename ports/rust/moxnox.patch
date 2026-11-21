@@ -1561,3 +1561,26 @@ index 0019e9e6d92..937c180ca2c 100644
 +errno = { path = "../../../errno" }
 +filetime = { path = "../../../filetime" }
 +getrandom = { path = "../../../getrandom" }
+diff --git a/src/bootstrap/src/bin/rustc.rs b/src/bootstrap/src/bin/rustc.rs
+index bb974e4645e..8f28bf5455e 100644
+--- a/src/bootstrap/src/bin/rustc.rs
++++ b/src/bootstrap/src/bin/rustc.rs
+@@ -325,7 +325,8 @@ fn main() {
+     }
+ }
+ 
+-#[cfg(all(not(unix), not(windows)))]
++// moxnox: struct rusage has only the POSIX ru_utime/ru_stime, not the BSD fields
++#[cfg(any(all(not(unix), not(windows)), target_os = "moxnox"))]
+ // In the future we can add this for more platforms
+ fn format_rusage_data(_child: Child) -> Option<String> {
+     None
+@@ -394,7 +395,7 @@ fn format_rusage_data(child: Child) -> Option<String> {
+     ))
+ }
+ 
+-#[cfg(unix)]
++#[cfg(all(unix, not(target_os = "moxnox")))]
+ /// Tries to build a string with human readable data for several of the rusage
+ /// fields. Note that we are focusing mainly on data that we believe to be
+ /// supplied on Linux (the `rusage` struct has other fields in it but they are
