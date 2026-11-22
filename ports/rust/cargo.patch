@@ -1,8 +1,17 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index a720ed6bf..eeddca400 100644
+index a720ed6bf..af1b1dc76 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -885,7 +885,6 @@ checksum = "5830daf304027db10c82632a464879d46a3f7c4ba17a31592657ad16c719b483"
+@@ -571,8 +571,6 @@ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
+ [[package]]
+ name = "cc"
+ version = "1.2.55"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "47b26a0954ae34af09b50f0de26458fa95369a0d478d8236d3f93082b219bd29"
+ dependencies = [
+  "find-msvc-tools",
+  "jobserver",
+@@ -885,7 +883,6 @@ checksum = "5830daf304027db10c82632a464879d46a3f7c4ba17a31592657ad16c719b483"
  dependencies = [
   "cc",
   "libc",
@@ -10,7 +19,7 @@ index a720ed6bf..eeddca400 100644
   "libz-sys",
   "openssl-sys",
   "pkg-config",
-@@ -1059,7 +1058,7 @@ version = "2.2.0"
+@@ -1059,7 +1056,7 @@ version = "2.2.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "33ce99a9e19c84beb4cc35ece85374335ccc398240712114c85038319ed709bd"
  dependencies = [
@@ -19,7 +28,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -1118,11 +1117,9 @@ dependencies = [
+@@ -1118,11 +1115,9 @@ dependencies = [
  [[package]]
  name = "errno"
  version = "0.3.14"
@@ -32,7 +41,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -1183,8 +1180,6 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
+@@ -1183,8 +1178,6 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
  [[package]]
  name = "filetime"
  version = "0.2.27"
@@ -41,7 +50,16 @@ index a720ed6bf..eeddca400 100644
  dependencies = [
   "cfg-if",
   "libc",
-@@ -1312,26 +1307,22 @@ dependencies = [
+@@ -1194,8 +1187,6 @@ dependencies = [
+ [[package]]
+ name = "find-msvc-tools"
+ version = "0.1.9"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
+ 
+ [[package]]
+ name = "flate2"
+@@ -1312,26 +1303,22 @@ dependencies = [
  
  [[package]]
  name = "getrandom"
@@ -72,7 +90,7 @@ index a720ed6bf..eeddca400 100644
   "wasm-bindgen",
  ]
  
-@@ -2697,7 +2688,7 @@ dependencies = [
+@@ -2697,7 +2684,7 @@ dependencies = [
   "portable-atomic",
   "portable-atomic-util",
   "serde_core",
@@ -81,7 +99,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -2729,10 +2720,8 @@ dependencies = [
+@@ -2729,10 +2716,8 @@ dependencies = [
  [[package]]
  name = "jobserver"
  version = "0.1.34"
@@ -93,7 +111,7 @@ index a720ed6bf..eeddca400 100644
   "libc",
  ]
  
-@@ -2770,8 +2759,6 @@ checksum = "884e2677b40cc8c339eaefcb701c32ef1fd2493d71118dc0ca4b6a736c93bd67"
+@@ -2770,8 +2755,6 @@ checksum = "884e2677b40cc8c339eaefcb701c32ef1fd2493d71118dc0ca4b6a736c93bd67"
  [[package]]
  name = "libc"
  version = "0.2.180"
@@ -102,7 +120,7 @@ index a720ed6bf..eeddca400 100644
  
  [[package]]
  name = "libgit2-sys"
-@@ -2797,16 +2784,6 @@ dependencies = [
+@@ -2797,16 +2780,6 @@ dependencies = [
   "windows-link",
  ]
  
@@ -119,7 +137,7 @@ index a720ed6bf..eeddca400 100644
  [[package]]
  name = "libredox"
  version = "0.1.12"
-@@ -2824,7 +2801,6 @@ version = "0.36.0"
+@@ -2824,7 +2797,6 @@ version = "0.36.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "95b4103cffefa72eb8428cb6b47d6627161e51c2739fc5e3b734584157bc642a"
  dependencies = [
@@ -127,7 +145,7 @@ index a720ed6bf..eeddca400 100644
   "pkg-config",
   "vcpkg",
  ]
-@@ -2933,8 +2909,6 @@ dependencies = [
+@@ -2933,8 +2905,6 @@ dependencies = [
  [[package]]
  name = "memmap2"
  version = "0.9.9"
@@ -136,7 +154,7 @@ index a720ed6bf..eeddca400 100644
  dependencies = [
   "libc",
  ]
-@@ -2968,7 +2942,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2968,7 +2938,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "a69bcab0ad47271a0234d9422b131806bf3968021e5dc9328caf2d4cd58557fc"
  dependencies = [
   "libc",
@@ -145,7 +163,7 @@ index a720ed6bf..eeddca400 100644
   "windows-sys 0.61.2",
  ]
  
-@@ -2984,8 +2958,6 @@ dependencies = [
+@@ -2984,8 +2954,6 @@ dependencies = [
  [[package]]
  name = "nix"
  version = "0.30.1"
@@ -154,7 +172,7 @@ index a720ed6bf..eeddca400 100644
  dependencies = [
   "bitflags",
   "cfg-if",
-@@ -3024,7 +2996,7 @@ version = "0.50.3"
+@@ -3024,7 +2992,7 @@ version = "0.50.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
  dependencies = [
@@ -163,7 +181,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -3407,7 +3379,7 @@ checksum = "03e1ed71dcdf863d9f66d9de86de714db38aedc2fcabc1a60207d1fde603e2d5"
+@@ -3407,7 +3375,7 @@ checksum = "03e1ed71dcdf863d9f66d9de86de714db38aedc2fcabc1a60207d1fde603e2d5"
  dependencies = [
   "ct-codecs",
   "ed25519-compact",
@@ -172,7 +190,7 @@ index a720ed6bf..eeddca400 100644
   "orion",
   "p384",
   "rand_core 0.6.4",
-@@ -3691,7 +3663,7 @@ version = "0.6.4"
+@@ -3691,7 +3659,7 @@ version = "0.6.4"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
  dependencies = [
@@ -181,7 +199,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -3700,7 +3672,7 @@ version = "0.9.5"
+@@ -3700,7 +3668,7 @@ version = "0.9.5"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
  dependencies = [
@@ -190,7 +208,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -3873,7 +3845,7 @@ checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
+@@ -3873,7 +3841,7 @@ checksum = "a4689e6c2294d81e88dc6261c768b63bc4fcdb852be6d1352498b114f61383b7"
  dependencies = [
   "cc",
   "cfg-if",
@@ -199,7 +217,7 @@ index a720ed6bf..eeddca400 100644
   "libc",
   "untrusted",
   "windows-sys 0.52.0",
-@@ -3941,14 +3913,12 @@ dependencies = [
+@@ -3941,14 +3909,12 @@ dependencies = [
  [[package]]
  name = "rustix"
  version = "1.1.3"
@@ -215,7 +233,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -4340,8 +4310,6 @@ dependencies = [
+@@ -4340,8 +4306,6 @@ dependencies = [
  [[package]]
  name = "socket2"
  version = "0.6.2"
@@ -224,7 +242,7 @@ index a720ed6bf..eeddca400 100644
  dependencies = [
   "libc",
   "windows-sys 0.60.2",
-@@ -4476,10 +4444,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -4476,10 +4440,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "655da9c7eb6305c55742045d5a8d2037996d61d8de95806335c7c86ce0f82e9c"
  dependencies = [
   "fastrand",
@@ -237,7 +255,7 @@ index a720ed6bf..eeddca400 100644
  ]
  
  [[package]]
-@@ -5059,6 +5027,15 @@ version = "0.11.1+wasi-snapshot-preview1"
+@@ -5059,6 +5023,15 @@ version = "0.11.1+wasi-snapshot-preview1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b"
  
@@ -253,7 +271,7 @@ index a720ed6bf..eeddca400 100644
  [[package]]
  name = "wasip2"
  version = "1.0.2+wasi-0.2.9"
-@@ -5159,7 +5136,7 @@ version = "0.1.11"
+@@ -5159,7 +5132,7 @@ version = "0.1.11"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
  dependencies = [
@@ -263,7 +281,7 @@ index a720ed6bf..eeddca400 100644
  
  [[package]]
 diff --git a/Cargo.toml b/Cargo.toml
-index d3c86cef7..407ff0fe8 100644
+index d3c86cef7..c5c63482a 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -83,7 +83,7 @@ proptest = "1.9.0"
@@ -284,7 +302,7 @@ index d3c86cef7..407ff0fe8 100644
  curl-sys.workspace = true
  filetime.workspace = true
  flate2.workspace = true
-@@ -291,3 +291,16 @@ http-transport-reqwest = ["gix/blocking-http-transport-reqwest"]
+@@ -291,3 +291,17 @@ http-transport-reqwest = ["gix/blocking-http-transport-reqwest"]
  
  [lints]
  workspace = true
@@ -301,6 +319,7 @@ index d3c86cef7..407ff0fe8 100644
 +memmap2 = { path = "../../../../memmap2" }
 +filetime = { path = "../../../../filetime" }
 +socket2 = { path = "../../../../socket2" }
++cc = { path = "../../../../cc" }
 diff --git a/src/cargo/core/shell.rs b/src/cargo/core/shell.rs
 index 4adb58948..3719a3191 100644
 --- a/src/cargo/core/shell.rs

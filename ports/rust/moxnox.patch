@@ -1,8 +1,21 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index 9ff977e3d94..27dd238ef04 100644
+index 9ff977e3d94..35b9618ac02 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1212,7 +1212,7 @@ dependencies = [
+@@ -515,10 +515,9 @@ version = "0.1.0"
+ 
+ [[package]]
+ name = "cc"
+-version = "1.2.16"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "be714c154be609ec7f5dad223a33bf1482fff90472de28f7362806e6d4832b8c"
++version = "1.2.55"
+ dependencies = [
++ "find-msvc-tools 0.1.9",
+  "jobserver",
+  "libc",
+  "shlex",
+@@ -1212,7 +1211,7 @@ dependencies = [
   "libc",
   "option-ext",
   "redox_users",
@@ -11,7 +24,7 @@ index 9ff977e3d94..27dd238ef04 100644
  ]
  
  [[package]]
-@@ -1323,11 +1323,9 @@ dependencies = [
+@@ -1323,11 +1322,9 @@ dependencies = [
  [[package]]
  name = "errno"
  version = "0.3.14"
@@ -24,7 +37,18 @@ index 9ff977e3d94..27dd238ef04 100644
  ]
  
  [[package]]
-@@ -1540,8 +1538,6 @@ dependencies = [
+@@ -1391,6 +1388,10 @@ version = "0.1.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3a3076410a55c90011c298b04d0cfa770b00fa04e1e3c97d3f6c9de105a03844"
+ 
++[[package]]
++name = "find-msvc-tools"
++version = "0.1.9"
++
+ [[package]]
+ name = "flate2"
+ version = "1.1.5"
+@@ -1540,8 +1541,6 @@ dependencies = [
  [[package]]
  name = "getrandom"
  version = "0.2.16"
@@ -33,7 +57,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "cfg-if",
   "libc",
-@@ -1551,8 +1547,6 @@ dependencies = [
+@@ -1551,8 +1550,6 @@ dependencies = [
  [[package]]
  name = "getrandom"
  version = "0.3.3"
@@ -42,7 +66,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "cfg-if",
   "libc",
-@@ -2059,8 +2053,6 @@ dependencies = [
+@@ -2059,8 +2056,6 @@ dependencies = [
  [[package]]
  name = "jobserver"
  version = "0.1.34"
@@ -51,7 +75,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "getrandom 0.3.3",
   "libc",
-@@ -2146,9 +2138,7 @@ checksum = "9fa0e2a1fcbe2f6be6c42e342259976206b383122fc152e872795338b5a3f3a7"
+@@ -2146,9 +2141,7 @@ checksum = "9fa0e2a1fcbe2f6be6c42e342259976206b383122fc152e872795338b5a3f3a7"
  
  [[package]]
  name = "libc"
@@ -62,7 +86,7 @@ index 9ff977e3d94..27dd238ef04 100644
  
  [[package]]
  name = "libdbus-sys"
-@@ -2195,8 +2185,6 @@ dependencies = [
+@@ -2195,8 +2188,6 @@ dependencies = [
  [[package]]
  name = "libloading"
  version = "0.8.9"
@@ -71,7 +95,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "cfg-if",
   "windows-link 0.2.1",
-@@ -2205,8 +2193,6 @@ dependencies = [
+@@ -2205,8 +2196,6 @@ dependencies = [
  [[package]]
  name = "libloading"
  version = "0.9.0"
@@ -80,7 +104,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "cfg-if",
   "windows-link 0.2.1",
-@@ -2485,8 +2471,6 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
+@@ -2485,8 +2474,6 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
  [[package]]
  name = "nix"
  version = "0.30.1"
@@ -89,7 +113,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "bitflags",
   "cfg-if",
-@@ -2519,7 +2503,7 @@ version = "0.50.3"
+@@ -2519,7 +2506,7 @@ version = "0.50.3"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
  dependencies = [
@@ -98,7 +122,7 @@ index 9ff977e3d94..27dd238ef04 100644
  ]
  
  [[package]]
-@@ -3041,8 +3025,6 @@ dependencies = [
+@@ -3041,8 +3028,6 @@ dependencies = [
  [[package]]
  name = "psm"
  version = "0.1.26"
@@ -107,7 +131,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "cc",
  ]
-@@ -3095,8 +3077,6 @@ checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
+@@ -3095,8 +3080,6 @@ checksum = "69cdb34c158ceb288df11e18b4bd39de994f6657d83847bdffdbd7f346754b0f"
  [[package]]
  name = "rand"
  version = "0.8.5"
@@ -116,7 +140,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "libc",
   "rand_chacha 0.3.1",
-@@ -3116,8 +3096,6 @@ dependencies = [
+@@ -3116,8 +3099,6 @@ dependencies = [
  [[package]]
  name = "rand_chacha"
  version = "0.3.1"
@@ -125,7 +149,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "ppv-lite86",
   "rand_core 0.6.4",
-@@ -3136,8 +3114,6 @@ dependencies = [
+@@ -3136,8 +3117,6 @@ dependencies = [
  [[package]]
  name = "rand_core"
  version = "0.6.4"
@@ -134,7 +158,25 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "getrandom 0.2.16",
  ]
-@@ -4860,15 +4836,13 @@ dependencies = [
+@@ -3617,7 +3596,7 @@ dependencies = [
+  "ar_archive_writer",
+  "bitflags",
+  "bstr",
+- "find-msvc-tools",
++ "find-msvc-tools 0.1.5",
+  "itertools",
+  "libc",
+  "object 0.37.3",
+@@ -4742,7 +4721,7 @@ dependencies = [
+ name = "rustc_windows_rc"
+ version = "0.0.0"
+ dependencies = [
+- "find-msvc-tools",
++ "find-msvc-tools 0.1.5",
+ ]
+ 
+ [[package]]
+@@ -4860,15 +4839,13 @@ dependencies = [
  
  [[package]]
  name = "rustix"
@@ -152,7 +194,7 @@ index 9ff977e3d94..27dd238ef04 100644
  ]
  
  [[package]]
-@@ -5354,7 +5328,7 @@ dependencies = [
+@@ -5354,7 +5331,7 @@ dependencies = [
   "getrandom 0.3.3",
   "once_cell",
   "rustix",
@@ -161,7 +203,7 @@ index 9ff977e3d94..27dd238ef04 100644
  ]
  
  [[package]]
-@@ -5374,7 +5348,7 @@ version = "1.2.1"
+@@ -5374,7 +5351,7 @@ version = "1.2.1"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "d8c27177b12a6399ffc08b98f76f7c9a1f4fe9fc967c784c5a071fa8d93cf7e1"
  dependencies = [
@@ -170,7 +212,7 @@ index 9ff977e3d94..27dd238ef04 100644
  ]
  
  [[package]]
-@@ -5389,8 +5363,6 @@ dependencies = [
+@@ -5389,8 +5366,6 @@ dependencies = [
  [[package]]
  name = "termize"
  version = "0.2.1"
@@ -179,7 +221,7 @@ index 9ff977e3d94..27dd238ef04 100644
  dependencies = [
   "libc",
   "windows-sys 0.61.2",
-@@ -6253,7 +6225,7 @@ version = "0.1.11"
+@@ -6253,7 +6228,7 @@ version = "0.1.11"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
  dependencies = [
@@ -189,10 +231,10 @@ index 9ff977e3d94..27dd238ef04 100644
  
  [[package]]
 diff --git a/Cargo.toml b/Cargo.toml
-index 67c7a9d67ed..e7e57303496 100644
+index 67c7a9d67ed..ac2d6a26f9a 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
-@@ -91,5 +91,19 @@ codegen-units = 1
+@@ -91,5 +91,21 @@ codegen-units = 1
  
  # If you want to use a crate with local modifications, you can set a path or git dependency here.
  # For git dependencies, also add your source to ALLOWED_SOURCES in src/tools/tidy/src/extdeps.rs.
@@ -212,6 +254,8 @@ index 67c7a9d67ed..e7e57303496 100644
 +nix = { path = '../nix' }
 +rand = { path = '../rand' }
 +errno = { path = '../errno' }
++# no ioctl on moxnox: the stderr byte-count query reports unsupported
++cc = { path = '../cc' }
  
 diff --git a/compiler/rustc_llvm/build.rs b/compiler/rustc_llvm/build.rs
 index c58dd64cca5..e68bcf864c9 100644
@@ -256,6 +300,19 @@ index c58dd64cca5..e68bcf864c9 100644
          if let Some(s) = llvm_static_stdcpp {
              assert!(!cxxflags.contains("stdlib=libc++"));
              let path = PathBuf::from(s);
+diff --git a/compiler/rustc_llvm/Cargo.toml b/compiler/rustc_llvm/Cargo.toml
+index ad93c745381..4e8c63e0440 100644
+--- a/compiler/rustc_llvm/Cargo.toml
++++ b/compiler/rustc_llvm/Cargo.toml
+@@ -11,7 +11,7 @@ libc = "0.2.73"
+ [build-dependencies]
+ # tidy-alphabetical-start
+ # `cc` updates often break things, so we pin it here.
+-cc = "=1.2.16"
++cc = "1.2.16"
+ # tidy-alphabetical-end
+ 
+ [features]
 diff --git a/compiler/rustc_session/src/filesearch.rs b/compiler/rustc_session/src/filesearch.rs
 index 12b294e124c..809986098d9 100644
 --- a/compiler/rustc_session/src/filesearch.rs
@@ -1459,10 +1516,23 @@ index d620cc4bbb6..921896df8c0 100644
          format!("{name}.exe")
      } else if target.contains("uefi") {
 diff --git a/src/bootstrap/Cargo.lock b/src/bootstrap/Cargo.lock
-index f9499d9927f..f18afa861c9 100644
+index f9499d9927f..360c7589dc3 100644
 --- a/src/bootstrap/Cargo.lock
 +++ b/src/bootstrap/Cargo.lock
-@@ -253,12 +253,10 @@ checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
+@@ -95,10 +95,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "cc"
+-version = "1.2.28"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4ad45f4f74e4e20eaa392913b7b33a7091c87e59628f4dd27888205ad888843c"
++version = "1.2.55"
+ dependencies = [
++ "find-msvc-tools",
+  "shlex",
+ ]
+ 
+@@ -253,12 +252,10 @@ checksum = "34aa73646ffb006b8f5147f3dc182bd4bcb190227ce861fc4a4844bf8e3cb2c0"
  
  [[package]]
  name = "errno"
@@ -1477,7 +1547,7 @@ index f9499d9927f..f18afa861c9 100644
  ]
  
  [[package]]
-@@ -269,14 +267,11 @@ checksum = "37909eebbb50d72f9059c3b6d82c0463f2ff062c9e95845c43a6c9c0355411be"
+@@ -269,16 +266,17 @@ checksum = "37909eebbb50d72f9059c3b6d82c0463f2ff062c9e95845c43a6c9c0355411be"
  
  [[package]]
  name = "filetime"
@@ -1492,8 +1562,14 @@ index f9499d9927f..f18afa861c9 100644
 - "windows-sys 0.60.2",
  ]
  
++[[package]]
++name = "find-msvc-tools"
++version = "0.1.9"
++
  [[package]]
-@@ -291,9 +286,7 @@ dependencies = [
+ name = "generic-array"
+ version = "0.14.7"
+@@ -291,9 +289,7 @@ dependencies = [
  
  [[package]]
  name = "getrandom"
@@ -1504,7 +1580,7 @@ index f9499d9927f..f18afa861c9 100644
  dependencies = [
   "cfg-if",
   "libc",
-@@ -380,9 +373,7 @@ checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
+@@ -380,9 +376,7 @@ checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
  
  [[package]]
  name = "libc"
@@ -1515,7 +1591,7 @@ index f9499d9927f..f18afa861c9 100644
  
  [[package]]
  name = "libredox"
-@@ -397,9 +388,9 @@ dependencies = [
+@@ -397,9 +391,9 @@ dependencies = [
  
  [[package]]
  name = "linux-raw-sys"
@@ -1527,7 +1603,7 @@ index f9499d9927f..f18afa861c9 100644
  
  [[package]]
  name = "log"
-@@ -622,15 +613,13 @@ checksum = "2b15c43186be67a4fd63bee50d0303afffcef381492ebe2c5d87f324e1b8815c"
+@@ -622,15 +616,13 @@ checksum = "2b15c43186be67a4fd63bee50d0303afffcef381492ebe2c5d87f324e1b8815c"
  
  [[package]]
  name = "rustix"
@@ -1546,10 +1622,19 @@ index f9499d9927f..f18afa861c9 100644
  
  [[package]]
 diff --git a/src/bootstrap/Cargo.toml b/src/bootstrap/Cargo.toml
-index 0019e9e6d92..937c180ca2c 100644
+index 0019e9e6d92..0009d34bab0 100644
 --- a/src/bootstrap/Cargo.toml
 +++ b/src/bootstrap/Cargo.toml
-@@ -94,3 +94,11 @@ debug = 0
+@@ -32,7 +32,7 @@ test = false
+ # Most of the time updating these dependencies requires modifications to the
+ # bootstrap codebase(e.g., https://github.com/rust-lang/rust/issues/124565);
+ # otherwise, some targets will fail. That's why these dependencies are explicitly pinned.
+-cc = "=1.2.28"
++cc = "1.2.28"
+ cmake = "=0.1.54"
+ 
+ build_helper = { path = "../build_helper" }
+@@ -94,3 +94,12 @@ debug = 0
  [profile.dev.package]
  # Only use debuginfo=1 to further reduce compile times.
  bootstrap.debug = 1
@@ -1561,6 +1646,7 @@ index 0019e9e6d92..937c180ca2c 100644
 +errno = { path = "../../../errno" }
 +filetime = { path = "../../../filetime" }
 +getrandom = { path = "../../../getrandom" }
++cc = { path = "../../../cc" }
 diff --git a/src/bootstrap/src/bin/rustc.rs b/src/bootstrap/src/bin/rustc.rs
 index bb974e4645e..8f28bf5455e 100644
 --- a/src/bootstrap/src/bin/rustc.rs

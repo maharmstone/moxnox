@@ -1,0 +1,40 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 3c6afdc..a626c94 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -233,7 +233,8 @@
+ //! files if the sources are unchanged.
+ 
+ #![doc(html_root_url = "https://docs.rs/cc/1.0")]
+-#![deny(warnings)]
++// built as a path crate under the compiler's injected lint flags, which cargo
++// only caps for registry crates, so warnings must stay warnings here
+ #![deny(missing_docs)]
+ #![deny(clippy::disallowed_methods)]
+ #![warn(clippy::doc_markdown)]
+diff --git a/src/parallel/stderr.rs b/src/parallel/stderr.rs
+index 8533fec..c7145fe 100644
+--- a/src/parallel/stderr.rs
++++ b/src/parallel/stderr.rs
+@@ -50,6 +50,7 @@ pub fn set_non_blocking(pipe: &impl std::os::unix::io::AsRawFd) -> Result<(), Er
+     set_flags(fd, flags | libc::O_NONBLOCK)
+ }
+ 
++#[cfg(not(target_os = "moxnox"))]
+ pub fn bytes_available(stderr: &mut ChildStderr) -> Result<usize, Error> {
+     let mut bytes_available = 0;
+     #[cfg(windows)]
+@@ -89,3 +90,13 @@ pub fn bytes_available(stderr: &mut ChildStderr) -> Result<usize, Error> {
+     }
+     Ok(bytes_available.try_into().unwrap())
+ }
++
++// no ioctl on moxnox, so the count cannot be queried; the caller notes the
++// failure and falls back to minimum-sized non-blocking reads
++#[cfg(target_os = "moxnox")]
++pub fn bytes_available(_stderr: &mut ChildStderr) -> Result<usize, Error> {
++    Err(Error::new(
++        ErrorKind::IOError,
++        "FIONREAD is not available on moxnox",
++    ))
++}

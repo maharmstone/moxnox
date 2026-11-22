@@ -298,3 +298,6 @@
 [submodule "ports/nlohmann-json/repo"]
 	path = ports/nlohmann-json/repo
 	url = https://github.com/nlohmann/json
+[submodule "ports/rust/cc"]
+	path = ports/rust/cc
+	url = https://github.com/rust-lang/cc-rs
