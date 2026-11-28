@@ -124,6 +124,7 @@ public:
     rw_sync_object(object_type type, bool signalled, bool write_signalled) : sync_object(type, signalled), write_signalled(write_signalled) { }
 
     bool write_signalled;
+    bool hangup = false;
 };
 
 export

@@ -18,6 +18,7 @@ export using wait_type_t = uint8_t;
 
 export const wait_type_t WAIT_TYPE_READING = 1;
 export const wait_type_t WAIT_TYPE_WRITING = 2;
+export const wait_type_t WAIT_TYPE_HANGUP = 4;
 
 export list_entry thread_list = { &thread_list, &thread_list };
 

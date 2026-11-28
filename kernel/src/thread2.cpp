@@ -1172,7 +1172,7 @@ static nt_status do_poll(span<const uint8_t> buffer) {
     // FIXME - handle multiple wakeups at once
 
     for (size_t i = 0; i < p.nfds; i++) {
-        bool signalled, write_signalled;
+        bool signalled, write_signalled, hangup;
         uint16_t revents = 0;
 
         if (!objs[i])
@@ -1191,14 +1191,22 @@ static nt_status do_poll(span<const uint8_t> buffer) {
             auto& rwso = object_get_rw_sync_object(obj);
 
             write_signalled = rwso.write_signalled;
-        } else
+            hangup = rwso.hangup;
+        } else {
             write_signalled = true;
+            hangup = false;
+        }
 
         if (signalled && entries[i].events & POLLIN)
             revents |= POLLIN;
 
         if (write_signalled && entries[i].events & POLLOUT)
             revents |= POLLOUT;
+
+        if (hangup) {
+            revents &= ~POLLOUT;
+            revents |= POLLHUP;
+        }
 
         if (revents != 0) {
             object_on_wake(obj);
@@ -1275,18 +1283,17 @@ static nt_status do_poll(span<const uint8_t> buffer) {
         auto& so = object_get_sync_object(*objs[i]);
         auto ent = new (&mwb->entries[j]) waiter_object_multiple;
 
-        if (entries[i].events & (POLLIN | POLLOUT)) {
-            ent->wait_type = 0;
+        ent->wait_type = WAIT_TYPE_HANGUP;
 
+        if (entries[i].events & (POLLIN | POLLOUT)) {
             if (entries[i].events & POLLIN)
                 ent->wait_type |= WAIT_TYPE_READING;
 
             if (entries[i].events & POLLOUT)
                 ent->wait_type |= WAIT_TYPE_WRITING;
+        }
 
-            insert_tail_list(so.waiters, ent->wait_le);
-        } else
-            ent->wait_le.next = ent->wait_le.prev = &ent->wait_le;
+        insert_tail_list(so.waiters, ent->wait_le);
 
         ent->block = mwb;
         j++;
@@ -1401,6 +1408,11 @@ static nt_status do_poll(span<const uint8_t> buffer) {
 
     if (wait_type & WAIT_TYPE_WRITING && entries[index].events & POLLOUT)
         entries[index].revents |= POLLOUT;
+
+    if (wait_type & WAIT_TYPE_HANGUP) {
+        entries[index].revents &= ~POLLOUT;
+        entries[index].revents |= POLLHUP;
+    }
 
     for (size_t i = 0; i < p.nfds; i++) {
         if (objs[i])
