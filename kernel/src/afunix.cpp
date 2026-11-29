@@ -1753,37 +1753,48 @@ nt_status unix_socket<TYPE>::shutdown(int how) {
 
     auto& s = static_cast<unix_socket&>(objref.get());
 
-    if (how == SHUT_WR || how == SHUT_RDWR) {
+    {
         sync_lock sl;
         lock_guard lock(sl);
 
-        if (!write_signalled) {
-            write_signalled = true;
-            wake_up_waiters(waiters, WAIT_TYPE_WRITING);
+        if (how == SHUT_WR || how == SHUT_RDWR) {
+            if (!write_signalled) {
+                write_signalled = true;
+                wake_up_waiters(waiters, WAIT_TYPE_WRITING);
+            }
+
+            if (!s.signalled) {
+                s.signalled = true;
+                wake_up_waiters(s.waiters, WAIT_TYPE_READING);
+            }
         }
 
-        if (!s.signalled) {
-            s.signalled = true;
-            wake_up_waiters(s.waiters, WAIT_TYPE_READING);
-        }
-    }
+        if (how == SHUT_RD || how == SHUT_RDWR) {
+            if (!signalled) {
+                signalled = true;
+                wake_up_waiters(waiters, WAIT_TYPE_READING);
+            }
 
-    if (how == SHUT_RD || how == SHUT_RDWR) {
-        sync_lock sl;
-        lock_guard lock(sl);
+            if (!s.write_signalled) {
+                s.write_signalled = true;
+                wake_up_waiters(s.waiters, WAIT_TYPE_WRITING);
+            }
 
-        if (!signalled) {
-            signalled = true;
-            wake_up_waiters(waiters, WAIT_TYPE_READING);
-        }
-
-        if (!s.write_signalled) {
-            s.write_signalled = true;
-            wake_up_waiters(s.waiters, WAIT_TYPE_WRITING);
+            if (!not_full_event.signalled)
+                not_full_event.set_holding_sync_lock();
         }
 
-        if (!not_full_event.signalled)
-            not_full_event.set_holding_sync_lock();
+        if ((shutdown_read || s.shutdown_write) && (shutdown_write || s.shutdown_read)) {
+            if (!hangup) {
+                hangup = true;
+                wake_up_waiters(waiters, WAIT_TYPE_HANGUP);
+            }
+
+            if (!s.hangup) {
+                s.hangup = true;
+                wake_up_waiters(s.waiters, WAIT_TYPE_HANGUP);
+            }
+        }
     }
 
     return nt_status::SUCCESS;
