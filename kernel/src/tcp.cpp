@@ -3491,26 +3491,34 @@ nt_status tcp_socket<FAMILY>::shutdown(int how) {
         }
     }
 
-    if (how == SHUT_WR || how == SHUT_RDWR) {
+    {
         sync_lock sl;
         lock_guard lock(sl);
 
-        auto& e = static_cast<event&>(send_window_open_event.get());
-        e.set_holding_sync_lock();
+        if (how == SHUT_WR || how == SHUT_RDWR) {
+            auto& e = static_cast<event&>(send_window_open_event.get());
+            e.set_holding_sync_lock();
 
-        if (!write_signalled) {
-            write_signalled = true;
-            wake_up_waiters(waiters, WAIT_TYPE_WRITING);
+            if (!write_signalled) {
+                write_signalled = true;
+                wake_up_waiters(waiters, WAIT_TYPE_WRITING);
+            }
         }
-    }
 
-    if (how == SHUT_RD || how == SHUT_RDWR) {
-        sync_lock sl;
-        lock_guard lock(sl);
+        if (how == SHUT_RD || how == SHUT_RDWR) {
+            if (!signalled) {
+                signalled = true;
+                wake_up_waiters(waiters, WAIT_TYPE_READING);
+            }
+        }
 
-        if (!signalled) {
-            wake_up_waiters(waiters, WAIT_TYPE_READING);
-            signalled = true;
+        {
+            lock_guard lock2(state_lock);
+
+            if (shutdown_read && shutdown_write) {
+                hangup = true;
+                wake_up_waiters(waiters, WAIT_TYPE_HANGUP);
+            }
         }
     }
 
