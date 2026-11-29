@@ -1124,6 +1124,11 @@ void tcp_socket<FAMILY>::last_handle_closed() {
                 s.write_signalled = true;
                 wake_up_waiters(s.waiters, WAIT_TYPE_WRITING);
             }
+
+            if (!s.hangup) {
+                s.hangup = true;
+                wake_up_waiters(s.waiters, WAIT_TYPE_HANGUP);
+            }
         }
 
         if (s.accept_queue_event)
