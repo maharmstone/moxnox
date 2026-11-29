@@ -1629,10 +1629,36 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
         bool was_accepted;
 
         {
-            lock_guard lock(sock.state_lock);
+            sync_lock sl;
+            lock_guard lock1(sl);
+            lock_guard lock2(sock.state_lock);
+
             old_state = sock.state;
             sock.state = tcp_state::CLOSED;
             was_accepted = sock.accepted;
+
+            sock.shutdown_read = true;
+            sock.shutdown_write = true;
+
+            if (!sock.signalled) {
+                sock.signalled = true;
+                wake_up_waiters(sock.waiters, WAIT_TYPE_READING);
+            }
+
+            if (!sock.write_signalled) {
+                sock.write_signalled = true;
+                wake_up_waiters(sock.waiters, WAIT_TYPE_WRITING);
+            }
+
+            if (!sock.hangup) {
+                sock.hangup = true;
+                wake_up_waiters(sock.waiters, WAIT_TYPE_HANGUP);
+            }
+
+            auto& e = static_cast<event&>(sock.send_window_open_event.get());
+
+            if (!e.signalled)
+                e.set_holding_sync_lock();
         }
 
         if (sock.parent) {
