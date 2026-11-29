@@ -1294,6 +1294,8 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
 
                     if (fifo->signalled && fifo->buf_unread == 0)
                         fifo->signalled = false;
+
+                    fifo->hangup = false;
                 }
             }
 
