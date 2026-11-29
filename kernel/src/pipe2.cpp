@@ -75,6 +75,11 @@ public:
 
             wake_up_waiters(recv_pipe.waiters, WAIT_TYPE_READING);
         }
+
+        if (!hangup) {
+            hangup = true;
+            wake_up_waiters(recv_pipe.waiters, WAIT_TYPE_HANGUP);
+        }
     }
 
     void last_handle_closed() override;
