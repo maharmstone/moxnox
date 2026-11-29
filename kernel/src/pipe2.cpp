@@ -159,6 +159,11 @@ public:
 
             wake_up_waiters(client.send_pipe.waiters, WAIT_TYPE_READING);
         }
+
+        if (!hangup) {
+            hangup = true;
+            wake_up_waiters(client.send_pipe.waiters, WAIT_TYPE_HANGUP);
+        }
     }
 
     named_duplex_pipe_client& client;
