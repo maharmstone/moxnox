@@ -2103,6 +2103,13 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                     }
                 } else
                     sock.signalled = false;
+
+                if (sock.state == tcp_state::TIME_WAIT || (sock.state == tcp_state::CLOSE_WAIT && sock.shutdown_write)) {
+                    if (!sock.hangup) {
+                        sock.hangup = true;
+                        wake_up_waiters(sock.waiters, WAIT_TYPE_HANGUP);
+                    }
+                }
             }
         }
     }
