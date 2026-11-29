@@ -104,6 +104,7 @@ public:
     nt_status ioctl(uint32_t code, span<const uint8_t> inbuf,
                     span<uint8_t> outbuf, uintptr_t& written,
                     ACCESS_MASK access_mask) override;
+    void removal();
 
     bool init = false;
 
@@ -1889,6 +1890,13 @@ usb_hid_device::usb_hid_device(usb_device& d, const usb_device_config& config,
         }
     }
 
+    d.acquire();
+
+    d.removal_callback_ctx = this;
+    d.removal_callback = [](void* ctx) {
+        ((usb_hid_device*)ctx)->removal();
+    };
+
     init = true;
 }
 
@@ -2771,6 +2779,26 @@ nt_status usb_hid_device::ioctl_get_absinfo(span<const uint8_t> inbuf,
     }
 
     return nt_status::NOT_FOUND;
+}
+
+void usb_hid_device::removal() {
+    sync_lock sl;
+    lock_guard lock1(sl);
+    lock_guard lock2(client_lock);
+
+    for (auto le = clients.next; le != &clients; le = le->next) {
+        auto& c = containing_record<evdev_device_client>(le);
+
+        if (!c.hangup) {
+            c.hangup = true;
+            wake_up_waiters(c.waiters, WAIT_TYPE_HANGUP);
+        }
+
+        if (!c.signalled) {
+            c.signalled = true;
+            wake_up_waiters(c.waiters, WAIT_TYPE_READING);
+        }
+    }
 }
 
 void usb_hid_device::keyboard_repeat_thread() {
