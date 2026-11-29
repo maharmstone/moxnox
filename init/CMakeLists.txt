@@ -10,6 +10,7 @@ enable_language(ASM)
 add_executable(init
     src/init.cpp
     src/log.cpp
+    src/sec.cpp
 )
 
 target_sources(init PUBLIC FILE_SET CXX_MODULES FILES src/mod.cpp)

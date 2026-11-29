@@ -712,6 +712,20 @@ int main(int argc, char** argv) {
     }
 
     {
+        HANDLE h;
+
+        auto status = NtCreateEvent(&h, SYNCHRONIZE | EVENT_MODIFY_STATE,
+                                    nullptr, EVENT_TYPE::NotificationEvent,
+                                    false);
+        if (!success(status)) {
+            print_stderr("NtCreateEvent returned {}\n", status);
+            return 1;
+        }
+
+        security_thread_started_event.reset(h);
+    }
+
+    {
         unique_handle h;
 
         auto status = create_thread(power_button_thread, nullptr, h);
@@ -727,13 +741,26 @@ int main(int argc, char** argv) {
             print_stderr("create_thread returned {}\n", status);
     }
 
+    {
+        unique_handle h;
+
+        auto status = create_thread(security_thread, nullptr, h);
+        if (!success(status))
+            print_stderr("create_thread returned {}\n", status);
+    }
+
     while (true) {
-        auto status = NtWaitForSingleObject(log_started_event.get(), false,
-                                            nullptr);
+        array<HANDLE, 2> h;
+
+        h[0] = log_started_event.get();
+        h[1] = security_thread_started_event.get();
+
+        auto status = NtWaitForMultipleObjects(h.size(), h.data(), false, false,
+                                               nullptr);
         if (status == nt_status::USER_APC)
             continue;
         else if (!success(status)) {
-            print_stderr("NtWaitForSingleObject returned {}\n", status);
+            print_stderr("NtWaitForMultipleObjects returned {}\n", status);
             return 1;
         }
 
