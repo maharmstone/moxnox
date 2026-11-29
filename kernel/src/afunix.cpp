@@ -1105,6 +1105,11 @@ void unix_socket<TYPE>::last_handle_closed() {
                     wake_up_waiters(other_end->waiters, WAIT_TYPE_WRITING);
                 }
 
+                if (!other_end->hangup) {
+                    other_end->hangup = true;
+                    wake_up_waiters(other_end->waiters, WAIT_TYPE_HANGUP);
+                }
+
                 not_full_event.set_holding_sync_lock();
 
                 other_end->other_end_dead = true;
