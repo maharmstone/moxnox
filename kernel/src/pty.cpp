@@ -585,6 +585,11 @@ void pty_client::server_disconnected() {
 
             wake_up_waiters(recv_pipe.waiters, WAIT_TYPE_READING);
         }
+
+        if (!hangup) {
+            hangup = true;
+            wake_up_waiters(recv_pipe.waiters, WAIT_TYPE_HANGUP);
+        }
     }
 
     if (!(settings.c_cflag & CLOCAL)) {
