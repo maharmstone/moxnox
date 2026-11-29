@@ -3576,6 +3576,13 @@ void file::last_handle_closed() {
                         }
                     }
                 }
+
+                if (fifo->num_writers == 0) {
+                    if (!fifo->hangup) {
+                        fifo->hangup = true;
+                        wake_up_waiters(fifo->waiters, WAIT_TYPE_HANGUP);
+                    }
+                }
             }
 
             fifo->release();
