@@ -118,6 +118,7 @@ public:
     rwsem input_buffer_lock;
     array<char, 4096> input_buffer;
     size_t input_buffer_valid = 0;
+    object_ref server;
 
     spinlock info_streams_lock;
     list_entry info_streams = { &info_streams, &info_streams };
@@ -164,6 +165,7 @@ public:
                     ACCESS_MASK access_mask) override;
     sync_object& get_sync_object() override;
     void last_handle_closed() override;
+    void client_disconnected();
 
     pty_client& client;
 
@@ -323,6 +325,9 @@ static nt_status create_pty(span<const uint8_t> inbuf, span<uint8_t> outbuf,
         print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;
     }
+
+    pptr_server->acquire();
+    pptr_client->server = *pptr_server;
 
     auto obj4 = object_ref{*pptr_server};
 
@@ -1407,13 +1412,23 @@ nt_status pty_server::get_client(span<uint8_t> outbuf, uintptr_t& written) {
 }
 
 void pty_client::last_handle_closed() {
-    sync_lock sl;
-    lock_guard lock(sl);
+    {
+        sync_lock sl;
+        lock_guard lock(sl);
 
-    no_open_handles = true;
+        no_open_handles = true;
 
-    send_pipe.signalled = true;
-    wake_up_waiters(send_pipe.waiters, WAIT_TYPE_READING);
+        send_pipe.signalled = true;
+        wake_up_waiters(send_pipe.waiters, WAIT_TYPE_READING);
+    }
+
+    if (!server)
+        return;
+
+    auto& s = static_cast<pty_server&>(server.get());
+
+    s.client_disconnected();
+    server.reset();
 }
 
 nt_status pty_client::userspace_open(object_ref&) {
@@ -1431,4 +1446,14 @@ nt_status pty_client::userspace_open(object_ref&) {
     }
 
     return nt_status::SUCCESS;
+}
+
+void pty_server::client_disconnected() {
+    sync_lock sl;
+    lock_guard l(sl);
+
+    if (!hangup) {
+        hangup = true;
+        wake_up_waiters(client.send_pipe.waiters, WAIT_TYPE_HANGUP);
+    }
 }
