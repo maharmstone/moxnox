@@ -701,6 +701,9 @@ nt_status evdev_device_client::do_read(span<const span<uint8_t>> v,
         if (!success(status) || status == nt_status::USER_APC || status == nt_status::ALERTED)
             return status;
 
+        if (hangup)
+            return nt_status::END_OF_FILE;
+
         while (true) {
             input_event_item* it = nullptr;
 
