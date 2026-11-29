@@ -1960,10 +1960,13 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                 if (tcp.FIN && (int32_t)data_len <= sock.recv_window) {
                     sock.recv_next++;
 
-                    if (sock.state == tcp_state::ESTABLISHED)
+                    if (sock.state == tcp_state::ESTABLISHED) {
                         sock.state = tcp_state::CLOSE_WAIT;
-                    else if (sock.state == tcp_state::FIN_WAIT_2)
+                        sock.shutdown_read = true;
+                    } else if (sock.state == tcp_state::FIN_WAIT_2) {
                         sock.state = tcp_state::TIME_WAIT;
+                        sock.shutdown_read = true;
+                    }
 
                     clear_ooo = true;
                 } else {
@@ -2000,10 +2003,13 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                             if (tcp2.FIN) {
                                 sock.recv_next++;
 
-                                if (sock.state == tcp_state::ESTABLISHED)
+                                if (sock.state == tcp_state::ESTABLISHED) {
                                     sock.state = tcp_state::CLOSE_WAIT;
-                                else if (sock.state == tcp_state::FIN_WAIT_2)
+                                    sock.shutdown_read = true;
+                                } else if (sock.state == tcp_state::FIN_WAIT_2) {
                                     sock.state = tcp_state::TIME_WAIT;
+                                    sock.shutdown_read = true;
+                                }
 
                                 clear_ooo = true;
                                 delete &p2;
@@ -2030,10 +2036,13 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                         if (tcp2.FIN) {
                             sock.recv_next++;
 
-                            if (sock.state == tcp_state::ESTABLISHED)
+                            if (sock.state == tcp_state::ESTABLISHED) {
                                 sock.state = tcp_state::CLOSE_WAIT;
-                            else if (sock.state == tcp_state::FIN_WAIT_2)
+                                sock.shutdown_read = true;
+                            } else if (sock.state == tcp_state::FIN_WAIT_2) {
                                 sock.state = tcp_state::TIME_WAIT;
+                                sock.shutdown_read = true;
+                            }
 
                             clear_ooo = true;
                             break;
@@ -2104,7 +2113,7 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                 } else
                     sock.signalled = false;
 
-                if (sock.state == tcp_state::TIME_WAIT || (sock.state == tcp_state::CLOSE_WAIT && sock.shutdown_write)) {
+                if (sock.shutdown_read && sock.shutdown_write) {
                     if (!sock.hangup) {
                         sock.hangup = true;
                         wake_up_waiters(sock.waiters, WAIT_TYPE_HANGUP);
