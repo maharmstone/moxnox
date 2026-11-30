@@ -695,8 +695,6 @@ int main(int argc, char** argv) {
 
     mount_dev();
 
-    prepare_environment();
-
     {
         HANDLE h;
 
@@ -766,6 +764,8 @@ int main(int argc, char** argv) {
 
         break;
     }
+
+    prepare_environment();
 
     if (!serial_mode) {
         unique_handle h;

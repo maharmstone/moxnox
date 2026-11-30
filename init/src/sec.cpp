@@ -84,6 +84,51 @@ static bool handle_getpwnam(client& c, span<const uint8_t> buf) {
     return send_getpwnam_reply(c, 0, 0, NAME, DIR, SHELL);
 }
 
+static bool send_getpwuid_reply(client& c, gid_t gid, string_view name,
+                                string_view dir, string_view shell) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    auto len = offsetof(getpwuid_reply, buf) + name.size() + dir.size() + shell.size();
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(getpwuid_reply*)replybuf.get();
+
+    reply.type = secctl_type::getpwuid_reply;
+    reply.gid = gid;
+    reply.name_len = name.size();
+    reply.dir_len = dir.size();
+    reply.shell_len = shell.size();
+
+    memcpy(reply.buf, name.data(), name.size());
+    memcpy(reply.buf + name.size(), dir.data(), dir.size());
+    memcpy(reply.buf + name.size() + dir.size(), shell.data(), shell.size());
+
+    c.out.emplace_back(make_pair(move(replybuf), len));
+
+    return true;
+}
+
+static bool handle_getpwuid(client& c, span<const uint8_t> buf) {
+    // FIXME - proper user database
+
+    static const string_view NAME = "root";
+    static const string_view DIR = "/root";
+    static const string_view SHELL = "/bin/bash.exe";
+
+    if (buf.size() < sizeof(getpwuid_request))
+        return false;
+
+    auto& req = *(getpwuid_request*)buf.data();
+
+    if (req.uid != 0)
+        return send_getpwuid_reply(c, 0, "", "", "");
+
+    return send_getpwuid_reply(c, 0, NAME, DIR, SHELL);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -215,6 +260,10 @@ unsigned int security_thread(void*) {
                         switch (msg.type) {
                             case secctl_type::getpwnam_request:
                                 okay = handle_getpwnam(c, span(buf, (size_t)ret));
+                                break;
+
+                            case secctl_type::getpwuid_request:
+                                okay = handle_getpwuid(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

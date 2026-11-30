@@ -12,6 +12,8 @@ enum class secctl_type {
     error,
     getpwnam_request,
     getpwnam_reply,
+    getpwuid_request,
+    getpwuid_reply,
 };
 
 struct secctl_msg {
@@ -25,6 +27,18 @@ struct getpwnam_request : secctl_msg {
 
 struct getpwnam_reply : secctl_msg {
     uid_t uid;
+    gid_t gid;
+    size_t name_len;
+    size_t dir_len;
+    size_t shell_len;
+    char buf[];
+};
+
+struct getpwuid_request : secctl_msg {
+    uid_t uid;
+};
+
+struct getpwuid_reply : secctl_msg {
     gid_t gid;
     size_t name_len;
     size_t dir_len;
