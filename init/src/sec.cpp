@@ -8,6 +8,10 @@ module;
 #include <fcntl.h>
 #include <poll.h>
 #include <vector>
+#include <list>
+#include <span>
+#include <string_view>
+#include <memory>
 
 module init;
 
@@ -15,13 +19,86 @@ import nt;
 import print;
 import unique_fd;
 import pagesize;
+import secctl;
 
 #undef errno
 import errno;
 
 using namespace std;
 
-static const char SOCKET_PATH[] = "/run/secctl";
+struct client {
+    client(int fd) : fd(fd) { }
+
+    unique_fd fd;
+    list<pair<unique_ptr<uint8_t[]>, size_t>> out;
+};
+
+static bool send_getpwnam_reply(client& c, uid_t uid, gid_t gid, string_view name,
+                                string_view dir, string_view shell) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    auto len = offsetof(getpwnam_reply, buf) + name.size() + dir.size() + shell.size();
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(getpwnam_reply*)replybuf.get();
+
+    reply.type = secctl_type::getpwnam_reply;
+    reply.uid = uid;
+    reply.gid = gid;
+    reply.name_len = name.size();
+    reply.dir_len = dir.size();
+    reply.shell_len = shell.size();
+
+    memcpy(reply.buf, name.data(), name.size());
+    memcpy(reply.buf + name.size(), dir.data(), dir.size());
+    memcpy(reply.buf + name.size() + dir.size(), shell.data(), shell.size());
+
+    c.out.emplace_back(make_pair(move(replybuf), len));
+
+    return true;
+}
+
+static bool handle_getpwnam(client& c, span<const uint8_t> buf) {
+    // FIXME - proper user database
+
+    static const string_view NAME = "root";
+    static const string_view DIR = "/root";
+    static const string_view SHELL = "/bin/bash.exe";
+
+    if (buf.size() < offsetof(getpwnam_request, name))
+        return false;
+
+    auto& req = *(getpwnam_request*)buf.data();
+
+    if (req.name_len > buf.size() - offsetof(getpwnam_request, name))
+        return false;
+
+    auto sv = string_view(req.name, req.name_len);
+
+    if (sv != NAME)
+        return send_getpwnam_reply(c, 0, 0, "", "", "");
+
+    return send_getpwnam_reply(c, 0, 0, NAME, DIR, SHELL);
+}
+
+static void send_error(client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(secctl_msg)]);
+    if (!replybuf) {
+        print_stderr("new failed\n");
+        return;
+    }
+
+    auto& msg = *(secctl_msg*)replybuf.get();
+
+    msg.type = secctl_type::error;
+
+    c.out.emplace_back(make_pair(move(replybuf), sizeof(secctl_msg)));
+}
 
 unsigned int security_thread(void*) {
     unique_fd file, sock;
@@ -60,10 +137,10 @@ unsigned int security_thread(void*) {
         return 1;
     }
 
-    unlink(SOCKET_PATH);
+    unlink(SECCTL_SOCKET_PATH);
 
     name.sun_family = AF_UNIX;
-    strcpy(name.sun_path, SOCKET_PATH);
+    strcpy(name.sun_path, SECCTL_SOCKET_PATH);
 
     if (auto ret = bind(sock.get(), (sockaddr*)&name, sizeof(name))) {
         print_stderr("bind returned {} (errno {})\n", ret,
@@ -81,7 +158,7 @@ unsigned int security_thread(void*) {
 
     NtSetEvent(security_thread_started_event.get(), nullptr);
 
-    vector<unique_fd> fds;
+    vector<client> clients;
 
     pfds.emplace_back();
     pfds.back().fd = sock.get();
@@ -103,7 +180,7 @@ unsigned int security_thread(void*) {
                 continue;
             }
 
-            fds.emplace_back(fd);
+            clients.emplace_back(fd);
 
             pfds.emplace_back();
             pfds.back().fd = fd;
@@ -111,12 +188,14 @@ unsigned int security_thread(void*) {
         }
 
         for (size_t i = 1; i < pfds.size(); i++) {
+            auto& c = clients[i - 1];
+
             if (pfds[i].revents & POLLIN) {
                 while (true) {
-                    char buf[PAGE_SIZE];
+                    uint8_t buf[PAGE_SIZE];
 
-                    auto ret = recv(fds[i - 1].get(), buf, sizeof(buf), 0);
-                    if (ret == -1) {
+                    auto ret = recv(c.fd.get(), (char*)buf, sizeof(buf), 0);
+                    if (ret < 0) {
                         if (*_errno() == EAGAIN)
                             break;
 
@@ -128,13 +207,57 @@ unsigned int security_thread(void*) {
                     } else if (ret == 0)
                         break;
 
-                    // FIXME - process message
+                    bool okay = false;
+
+                    if ((size_t)ret >= sizeof(secctl_msg)) {
+                        auto& msg = *(secctl_msg*)buf;
+
+                        switch (msg.type) {
+                            case secctl_type::getpwnam_request:
+                                okay = handle_getpwnam(c, span(buf, (size_t)ret));
+                                break;
+
+                            default:
+                                break;
+                        }
+                    }
+
+                    if (!okay)
+                        send_error(c);
                 }
+
+                if (!c.out.empty()) {
+                    pfds[i].revents |= POLLOUT; // try to send new messages straightaway
+                    pfds[i].events |= POLLOUT;
+                }
+            }
+
+            if (pfds[i].revents & POLLOUT) {
+                while (!c.out.empty()) {
+                    const auto& [msg, len] = c.out.front();
+
+                    auto ret = send(c.fd.get(), (char*)msg.get(), (int)len, 0);
+                    if (ret < 0) {
+                        if (*_errno() == EAGAIN)
+                            break;
+
+                        print_stderr("send failed (errno {})\n",
+                                     errno_to_string_view(*_errno()));
+
+                        pfds[i].revents |= POLLHUP; // so we drop the FD
+                        break;
+                    }
+
+                    c.out.pop_front();
+                }
+
+                if (c.out.empty())
+                    pfds[i].events &= ~POLLOUT;
             }
 
             if (pfds[i].revents & POLLHUP) {
                 pfds.erase(pfds.begin() + i);
-                fds.erase(fds.begin() + i - 1);
+                clients.erase(clients.begin() + i - 1);
                 break;
             }
         }

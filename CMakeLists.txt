@@ -473,6 +473,10 @@ add_library(win32error_nobuiltin STATIC)
 target_sources(win32error_nobuiltin PUBLIC FILE_SET CXX_MODULES FILES modules/win32error.cpp)
 target_compile_options(win32error_nobuiltin PRIVATE -fno-builtin -fno-exceptions ${USERSPACE_CFLAGS})
 
+add_library(secctl STATIC)
+target_sources(secctl PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cpp)
+target_compile_options(secctl PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     add_library(aarch64 STATIC)
     target_sources(aarch64 PUBLIC FILE_SET CXX_MODULES FILES modules/aarch64.cpp)
