@@ -28,27 +28,76 @@ static char pwent_buf[1024];
 extern "C"
 int getpwuid_r(uid_t uid, struct passwd* pwd, char* buf, size_t size,
                struct passwd** result) {
-    static const char NAME[] = "root";
-    static const char DIR[] = "/root";
-    static const char SHELL[] = "/bin/bash.exe";
+    unique_fd sock;
+    sockaddr_un un;
+    getpwuid_request req;
+    uint8_t reply[PAGE_SIZE];
 
-    if (uid != 0) {
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0)
+        return *_errno();
+    else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un)))
+        return *_errno();
+
+    req.type = secctl_type::getpwuid_request;
+    req.uid = uid;
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0)
+        return *_errno();
+
+    auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+    if (bytes < 0)
+        return *_errno();
+
+    if ((size_t)bytes < sizeof(secctl_msg))
+        return EIO;
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (msg.type != secctl_type::getpwuid_reply)
+        return EIO;
+
+    auto& msg2 = *(getpwuid_reply*)reply;
+
+    if ((size_t)bytes < offsetof(getpwuid_reply, buf))
+        return EIO;
+
+    if ((size_t)bytes < offsetof(getpwuid_reply, buf) + msg2.name_len + msg2.dir_len + msg2.shell_len)
+        return EIO;
+
+    auto reply_name = string_view(msg2.buf, msg2.name_len);
+    auto reply_dir = string_view(msg2.buf + msg2.name_len, msg2.dir_len);
+    auto reply_shell = string_view(msg2.buf + msg2.name_len + msg2.dir_len,
+                                   msg2.shell_len);
+
+    if (reply_name.empty()) { // no such user
         *result = nullptr;
         return 0;
     }
 
-    if (size < sizeof(NAME) + sizeof(DIR) + sizeof(SHELL))
+    if (size < reply_name.size() + 1 + reply_dir.size() + 1 + reply_shell.size() + 1)
         return ERANGE;
 
-    memcpy(buf, NAME, sizeof(NAME));
-    memcpy(buf + sizeof(NAME), DIR, sizeof(DIR));
-    memcpy(buf + sizeof(NAME) + sizeof(DIR), SHELL, sizeof(SHELL));
+    memcpy(buf, reply_name.data(), reply_name.size());
+    buf[reply_name.size()] = 0;
+
+    memcpy(buf + reply_name.size() + 1, reply_dir.data(), reply_dir.size());
+    buf[reply_name.size() + 1 + reply_dir.size()] = 0;
+
+    memcpy(buf + reply_name.size() + 1 + reply_dir.size() + 1, reply_shell.data(),
+           reply_shell.size());
+    buf[reply_name.size() + 1 + reply_dir.size() + 1 + reply_shell.size()] = 0;
 
     pwd->pw_name = buf;
     pwd->pw_uid = uid;
-    pwd->pw_gid = 0;
-    pwd->pw_dir = buf + sizeof(NAME);
-    pwd->pw_shell = buf + sizeof(NAME) + sizeof(DIR);
+    pwd->pw_gid = msg2.gid;
+    pwd->pw_dir = buf + reply_name.size() + 1;
+    pwd->pw_shell = buf + reply_name.size() + 1 + reply_dir.size() + 1;
 
     *result = pwd;
 
