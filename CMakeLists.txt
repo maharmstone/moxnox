@@ -268,6 +268,11 @@ target_sources(unique_fd PUBLIC FILE_SET CXX_MODULES FILES modules/unique_fd.cpp
 target_compile_options(unique_fd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 target_link_libraries(unique_fd PRIVATE ucrtbase_mod)
 
+add_library(unique_fd_nobuiltin STATIC)
+target_sources(unique_fd_nobuiltin PUBLIC FILE_SET CXX_MODULES FILES modules/unique_fd.cpp)
+target_compile_options(unique_fd_nobuiltin PRIVATE -fno-builtin -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(unique_fd_nobuiltin PRIVATE ucrtbase_mod_nobuiltin)
+
 add_library(vt100 STATIC)
 target_sources(vt100 PUBLIC FILE_SET CXX_MODULES FILES modules/vt100.cpp)
 target_compile_options(vt100 PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
@@ -476,6 +481,10 @@ target_compile_options(win32error_nobuiltin PRIVATE -fno-builtin -fno-exceptions
 add_library(secctl STATIC)
 target_sources(secctl PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cpp)
 target_compile_options(secctl PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+
+add_library(secctl_nobuiltin STATIC)
+target_sources(secctl_nobuiltin PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cpp)
+target_compile_options(secctl_nobuiltin PRIVATE -fno-builtin -fno-exceptions ${USERSPACE_CFLAGS})
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     add_library(aarch64 STATIC)

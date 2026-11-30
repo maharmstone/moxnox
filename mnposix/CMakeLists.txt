@@ -115,6 +115,8 @@ target_link_libraries(mnposix PRIVATE
     pe_nobuiltin
     ipv4_nobuiltin
     ipv6_nobuiltin
+    unique_fd_nobuiltin
+    secctl_nobuiltin
 )
 
 target_link_libraries(mnposix PRIVATE -Wl,--whole-archive musl_glob -Wl,--no-whole-archive)
