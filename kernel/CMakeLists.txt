@@ -71,6 +71,7 @@ set(GLOBAL_MODULES src/cmdline.cpp
     src/urandom.cpp
     src/chacha20.cpp
     src/fifo.cpp
+    src/token.cpp
 )
 
 set(AMD64_MODULES ${GLOBAL_MODULES}

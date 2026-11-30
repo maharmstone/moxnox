@@ -25,6 +25,7 @@ import objects;
 import vfs;
 import net;
 import fifo;
+import token;
 
 using namespace std;
 
@@ -78,6 +79,10 @@ static void visit_obj(object& obj, const T& func) {
 
         case object_type::fifo:
             func(static_cast<fifo_object&>(obj));
+        break;
+
+        case object_type::token:
+            func(static_cast<token&>(obj));
         break;
 
         default:

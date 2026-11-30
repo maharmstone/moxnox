@@ -25,7 +25,8 @@ export enum class object_type {
     section,
     file,
     socket,
-    fifo
+    fifo,
+    token,
 };
 
 template<>
