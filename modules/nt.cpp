@@ -1745,6 +1745,80 @@ struct TIMER_BASIC_INFORMATION {
     bool TimerState;
 };
 
+enum class TOKEN_TYPE {
+    Primary = 1,
+    Impersonation
+};
+
+struct LUID {
+    uint32_t LowPart;
+    int32_t HighPart;
+};
+
+struct SID_IDENTIFIER_AUTHORITY {
+    uint8_t Value[6];
+};
+
+struct SID {
+    uint8_t Revision;
+    uint8_t SubAuthorityCount;
+    SID_IDENTIFIER_AUTHORITY IdentifierAuthority;
+    uint32_t SubAuthority[1];
+};
+
+inline constexpr size_t SID_MAX_SUB_AUTHORITIES = 15;
+
+struct SID_AND_ATTRIBUTES {
+    SID* Sid;
+    uint32_t Attributes;
+};
+
+struct TOKEN_USER {
+    SID_AND_ATTRIBUTES User;
+};
+
+struct TOKEN_GROUPS {
+    uint32_t GroupCount;
+    SID_AND_ATTRIBUTES Groups[1];
+};
+
+struct LUID_AND_ATTRIBUTES {
+    LUID Luid;
+    uint32_t Attributes;
+};
+
+struct TOKEN_PRIVILEGES {
+    uint32_t PrivilegeCount;
+    LUID_AND_ATTRIBUTES Privileges[1];
+};
+
+struct TOKEN_OWNER {
+    SID* Owner;
+};
+
+struct TOKEN_PRIMARY_GROUP {
+    SID* PrimaryGroup;
+};
+
+struct ACL {
+    uint8_t AclRevision;
+    uint8_t Sbz1;
+    uint16_t AclSize;
+    uint16_t AceCount;
+    uint16_t Sbz2;
+};
+
+struct TOKEN_DEFAULT_DACL {
+    ACL* DefaultDacl;
+};
+
+inline constexpr size_t TOKEN_SOURCE_LENGTH = 8;
+
+struct TOKEN_SOURCE {
+    char SourceName[TOKEN_SOURCE_LENGTH];
+    LUID SourceIdentifier;
+};
+
 extern "C" {
 
 NTSTATUS NtDisplayString(const UNICODE_STRING* string);
@@ -1893,7 +1967,16 @@ NTSTATUS NtQueryTimer(HANDLE timer_handle, TIMER_INFORMATION_CLASS info_class,
                       uint32_t* return_length);
 NTSTATUS NtSetSystemTime(const LARGE_INTEGER* system_time,
                          LARGE_INTEGER* previous_time);
-
+NTSTATUS NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
+                       const OBJECT_ATTRIBUTES* object_attributes,
+                       TOKEN_TYPE type, const LUID* authentication_id,
+                       const LARGE_INTEGER* expiration_time,
+                       const TOKEN_USER* user, const TOKEN_GROUPS* groups,
+                       const TOKEN_PRIVILEGES* privileges,
+                       const TOKEN_OWNER* owner,
+                       const TOKEN_PRIMARY_GROUP* primary_group,
+                       const TOKEN_DEFAULT_DACL* default_dacl,
+                       const TOKEN_SOURCE* source);
 };
 
 };

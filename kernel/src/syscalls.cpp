@@ -2089,6 +2089,294 @@ nt_status user_NtSetSystemTime(const LARGE_INTEGER* us_system_time,
     return ret;
 }
 
+static nt_status copy_token_privileges(unique_ptr<uint8_t[]>& buf,
+                                       const TOKEN_PRIVILEGES* us_privileges) {
+    uint32_t count;
+
+    if (!copy_from_process(&count, us_privileges, sizeof(uint32_t)))
+        return nt_status::ACCESS_VIOLATION;
+
+    auto size = offsetof(TOKEN_PRIVILEGES, Privileges) + (count * sizeof(LUID_AND_ATTRIBUTES));
+
+    if (size > PAGE_SIZE)
+        return nt_status::INVALID_PARAMETER;
+
+    buf.reset(new uint8_t[size]);
+    if (!buf)
+        return nt_status::INSUFFICIENT_RESOURCES;
+
+    auto& priv = *(TOKEN_PRIVILEGES*)buf.get();
+
+    priv.PrivilegeCount = count;
+
+    if (!copy_from_process(priv.Privileges, &us_privileges->Privileges, (count * sizeof(LUID_AND_ATTRIBUTES))))
+        return nt_status::ACCESS_VIOLATION;
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status copy_sid(unique_ptr<uint8_t[]>& buf, SID* us_sid) {
+    SID tmp;
+
+    if (!copy_from_process(&tmp, us_sid, offsetof(SID, SubAuthority)))
+        return nt_status::ACCESS_VIOLATION;
+
+    if (tmp.Revision != 1)
+        return nt_status::INVALID_PARAMETER;
+
+    if (tmp.SubAuthorityCount > SID_MAX_SUB_AUTHORITIES)
+        return nt_status::INVALID_PARAMETER;
+
+    auto size = offsetof(SID, SubAuthority) + (tmp.SubAuthorityCount * sizeof(uint32_t));
+
+    buf.reset(new uint8_t[size]);
+    if (!buf)
+        return nt_status::INSUFFICIENT_RESOURCES;
+
+    auto& sid = *(SID*)buf.get();
+
+    memcpy(&sid, &tmp, offsetof(SID, SubAuthority));
+
+    if (tmp.SubAuthorityCount > 0) {
+        if (!copy_from_process(sid.SubAuthority, us_sid->SubAuthority, tmp.SubAuthorityCount * sizeof(uint32_t)))
+            return nt_status::ACCESS_VIOLATION;
+    }
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status copy_token_user(unique_ptr<uint8_t[]>& buf,
+                                 TOKEN_USER& user, const TOKEN_USER* us_user) {
+    nt_status status;
+    SID* us_sid;
+
+    if (!copy_from_process(&us_sid, &us_user->User.Sid, sizeof(SID*)))
+        return nt_status::ACCESS_VIOLATION;
+
+    status = copy_sid(buf, us_sid);
+    if (!success(status))
+        return status;
+
+    user.User.Sid = (SID*)buf.get();
+
+    if (!copy_from_process(&user.User.Attributes, &us_user->User.Attributes, sizeof(uint32_t)))
+        return nt_status::ACCESS_VIOLATION;
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status copy_token_groups(unique_ptr<uint8_t[]>& buf,
+                                   const TOKEN_GROUPS* us_groups) {
+    uint32_t count;
+
+    static constexpr size_t MAX_SID_SIZE = offsetof(SID, SubAuthority) + (SID_MAX_SUB_AUTHORITIES * sizeof(uint32_t));
+
+    if (!copy_from_process(&count, us_groups, sizeof(uint32_t)))
+        return nt_status::ACCESS_VIOLATION;
+
+    auto size = offsetof(TOKEN_GROUPS, Groups) + (count * sizeof(SID_AND_ATTRIBUTES)) + (count * MAX_SID_SIZE);
+
+    if (size > PAGE_SIZE)
+        return nt_status::INVALID_PARAMETER;
+
+    buf.reset(new uint8_t[size]);
+    if (!buf)
+        return nt_status::INSUFFICIENT_RESOURCES;
+
+    auto& groups = *(TOKEN_GROUPS*)buf.get();
+
+    groups.GroupCount = count;
+
+    if (!copy_from_process(&groups.Groups, &us_groups->Groups, count * sizeof(SID_AND_ATTRIBUTES)))
+        return nt_status::ACCESS_VIOLATION;
+
+    auto ptr = buf.get() + offsetof(TOKEN_GROUPS, Groups) + (count * sizeof(SID_AND_ATTRIBUTES));
+
+    for (size_t i = 0; i < count; i++) {
+        auto& sid = *(SID*)ptr;
+
+        if (!copy_from_process(&sid, groups.Groups[i].Sid, offsetof(SID, SubAuthority)))
+            return nt_status::ACCESS_VIOLATION;
+
+        if (sid.Revision != 1)
+            return nt_status::INVALID_PARAMETER;
+
+        if (sid.SubAuthorityCount > SID_MAX_SUB_AUTHORITIES)
+            return nt_status::INVALID_PARAMETER;
+
+        if (sid.SubAuthorityCount > 0) {
+            if (!copy_from_process(sid.SubAuthority, groups.Groups[i].Sid->SubAuthority,
+                                sid.SubAuthorityCount * sizeof(uint32_t))) {
+                return nt_status::ACCESS_VIOLATION;
+            }
+        }
+
+        groups.Groups[i].Sid = &sid;
+
+        ptr += offsetof(SID, SubAuthority) + (sid.SubAuthorityCount * sizeof(uint32_t));
+    }
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status copy_token_owner(unique_ptr<uint8_t[]>& buf, TOKEN_OWNER& owner,
+                                  const TOKEN_OWNER* us_owner) {
+    nt_status status;
+    TOKEN_OWNER tmp;
+
+    if (!copy_from_process(&tmp, us_owner, sizeof(TOKEN_OWNER)))
+        return nt_status::ACCESS_VIOLATION;
+
+    status = copy_sid(buf, tmp.Owner);
+    if (!success(status))
+        return status;
+
+    owner.Owner = (SID*)buf.get();
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status copy_token_primary_group(unique_ptr<uint8_t[]>& buf,
+                                          TOKEN_PRIMARY_GROUP& primary_group,
+                                          const TOKEN_PRIMARY_GROUP* us_primary_group) {
+    nt_status status;
+    TOKEN_PRIMARY_GROUP tmp;
+
+    if (!copy_from_process(&tmp, us_primary_group, sizeof(TOKEN_PRIMARY_GROUP)))
+        return nt_status::ACCESS_VIOLATION;
+
+    status = copy_sid(buf, tmp.PrimaryGroup);
+    if (!success(status))
+        return status;
+
+    primary_group.PrimaryGroup = (SID*)buf.get();
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status copy_acl(unique_ptr<uint8_t[]>& buf, ACL* us_acl) {
+    // FIXME - copy ACEs as well
+
+    buf.reset(new uint8_t[sizeof(ACL)]);
+    if (!buf)
+        return nt_status::INSUFFICIENT_RESOURCES;
+
+    auto& acl = *(ACL*)buf.get();
+
+    if (!copy_from_process(&acl, us_acl, sizeof(ACL)))
+        return nt_status::ACCESS_VIOLATION;
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status copy_token_default_dacl(unique_ptr<uint8_t[]>& buf,
+                                         TOKEN_DEFAULT_DACL& default_dacl,
+                                         const TOKEN_DEFAULT_DACL* us_default_dacl) {
+    nt_status status;
+    TOKEN_DEFAULT_DACL tmp;
+
+    if (!copy_from_process(&tmp, us_default_dacl, sizeof(TOKEN_DEFAULT_DACL)))
+        return nt_status::ACCESS_VIOLATION;
+
+    if (tmp.DefaultDacl) {
+        status = copy_acl(buf, tmp.DefaultDacl);
+        if (!success(status))
+            return status;
+
+        default_dacl.DefaultDacl = (ACL*)buf.get();
+    } else
+        default_dacl.DefaultDacl = nullptr;
+
+    return nt_status::SUCCESS;
+}
+
+extern "C"
+nt_status user_NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
+                             const OBJECT_ATTRIBUTES* object_attributes,
+                             TOKEN_TYPE type, const LUID* us_auth_id,
+                             const LARGE_INTEGER* us_exp_time,
+                             const TOKEN_USER* us_user, const TOKEN_GROUPS* us_groups,
+                             const TOKEN_PRIVILEGES* us_privileges,
+                             const TOKEN_OWNER* us_owner,
+                             const TOKEN_PRIMARY_GROUP* us_primary_group,
+                             const TOKEN_DEFAULT_DACL* us_default_dacl,
+                             const TOKEN_SOURCE* us_source) {
+    nt_status status;
+    OBJECT_ATTRIBUTES oa;
+    UNICODE_STRING us;
+    HANDLE h;
+    LUID auth_id;
+    LARGE_INTEGER exp_time;
+    TOKEN_USER user;
+    unique_ptr<uint8_t[]> userbuf, privbuf, groupsbuf, ownerbuf, pgbuf, daclbuf;
+    TOKEN_OWNER owner;
+    TOKEN_PRIMARY_GROUP primary_group;
+    TOKEN_SOURCE source;
+    TOKEN_DEFAULT_DACL default_dacl;
+
+    if (!us_auth_id || !us_exp_time || !us_user || !us_groups || !us_privileges || !us_primary_group || !us_source)
+        return nt_status::INVALID_PARAMETER;
+
+    if (!copy_from_process(&auth_id, us_auth_id, sizeof(LUID)))
+        return nt_status::ACCESS_VIOLATION;
+
+    if (!copy_from_process(&exp_time, us_exp_time, sizeof(LARGE_INTEGER)))
+        return nt_status::ACCESS_VIOLATION;
+
+    status = copy_token_user(userbuf, user, us_user);
+    if (!success(status))
+        return status;
+
+    status = copy_token_groups(groupsbuf, us_groups);
+    if (!success(status))
+        return status;
+
+    auto& groups = *(TOKEN_GROUPS*)groupsbuf.get();
+
+    status = copy_token_privileges(privbuf, us_privileges);
+    if (!success(status))
+        return status;
+
+    auto& privs = *(TOKEN_PRIVILEGES*)privbuf.get();
+
+    if (us_owner) {
+        status = copy_token_owner(ownerbuf, owner, us_owner);
+        if (!success(status))
+            return status;
+    }
+
+    status = copy_token_primary_group(pgbuf, primary_group, us_primary_group);
+    if (!success(status))
+        return status;
+
+    if (us_default_dacl) {
+        status = copy_token_default_dacl(daclbuf, default_dacl, us_default_dacl);
+        if (!success(status))
+            return status;
+    }
+
+    if (!copy_from_process(&source, us_source, sizeof(TOKEN_SOURCE)))
+        return nt_status::ACCESS_VIOLATION;
+
+    status = copy_object_attributes(oa, us, object_attributes);
+    if (!success(status))
+        return status;
+
+    status = NtCreateToken(&h, desired_access, &oa, type, &auth_id, &exp_time,
+                           &user, &groups, &privs, us_owner ? &owner : nullptr,
+                           &primary_group, us_default_dacl ? &default_dacl : nullptr,
+                           &source);
+
+    free_object_attributes(oa);
+
+    if (success(status)) {
+        if (!copy_to_process(token_handle, &h, sizeof(HANDLE)))
+            status = nt_status::ACCESS_VIOLATION;
+    }
+
+    return status;
+}
+
 extern "C"
 uint64_t maybe_yield_after_syscall(uint64_t syscall_ret) {
     // interrupts are disabled and sync_lock held

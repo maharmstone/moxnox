@@ -134,6 +134,7 @@ set(SRC_FILES src/kernel.cpp
     src/pipe2.cpp
     src/event2.cpp
     src/fifo2.cpp
+    src/token2.cpp
 )
 
 set(AMD64_SRC_FILES ${SRC_FILES}

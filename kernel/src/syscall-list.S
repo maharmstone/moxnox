@@ -48,7 +48,7 @@ syscall_stub "NtCreateSemaphore"
 syscall_stub "NtCreateSymbolicLinkObject"
 syscall_func "NtCreateThread", 8
 syscall_func "NtCreateTimer", 4
-syscall_stub "NtCreateToken"
+syscall_func "NtCreateToken", 13
 syscall_func "NtDelayExecution", 2
 syscall_stub "NtDeleteAtom"
 syscall_stub "NtDeleteFile"
