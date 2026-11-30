@@ -41,7 +41,6 @@ enum class unix_socket_state {
     closed,
     connected,
     listening,
-    awaiting_accept,
 };
 
 class base_unix_socket : public socket {
@@ -1071,6 +1070,54 @@ unix_socket<TYPE>::~unix_socket() {
 
 template<unix_socket_type TYPE>
 void unix_socket<TYPE>::last_handle_closed() {
+    bool abandoned_accept = false;
+
+    {
+        lock_guard lock(state_lock);
+
+        if (bind_done) {
+            lock_guard lock2(bound_sockets_lock);
+            remove_entry_list(bound_le);
+        }
+
+        if (state == unix_socket_state::connected && other_end && server) {
+            {
+                lock_guard lock2(server->accept_queue_lock);
+
+                abandoned_accept = !accept_done;
+
+                if (abandoned_accept)
+                    remove_entry_list(other_end->accept_le);
+            }
+
+            if (abandoned_accept) {
+                other_end->dead = true;
+                other_end->release();
+            }
+        }
+
+        state = unix_socket_state::closed;
+    }
+
+    if (abandoned_accept) {
+        {
+            sync_lock sl;
+            lock_guard lock1(sl);
+            lock_guard lock2(server->accept_queue_lock);
+
+            server->listen_backlog++;
+
+            auto& ev = static_cast<event&>(server->accept_queue_not_full_event.get());
+
+            if (!ev.signalled) {
+                ev.signalled = true;
+                wake_up_waiters(ev.waiters, WAIT_TYPE_READING);
+            }
+        }
+
+        server->release();
+    }
+
     if (other_end) {
         if constexpr (TYPE == unix_socket_type::dgram) {
             {
@@ -1130,35 +1177,6 @@ void unix_socket<TYPE>::last_handle_closed() {
         set_event(not_full_event);
     }
 
-    {
-        lock_guard lock(state_lock);
-
-        if (bind_done) {
-            lock_guard lock2(bound_sockets_lock);
-            remove_entry_list(bound_le);
-        }
-
-        if (state == unix_socket_state::awaiting_accept) {
-            bool ignore;
-
-            {
-                lock_guard lock2(server->accept_queue_lock);
-
-                ignore = accept_done;
-
-                if (!ignore)
-                    remove_entry_list(accept_le);
-            }
-
-            if (!ignore) {
-                release();
-                server->release();
-            }
-        }
-
-        state = unix_socket_state::closed;
-    }
-
     while (true) {
         unix_socket* old_server = nullptr;
         unix_socket* s;
@@ -1172,7 +1190,7 @@ void unix_socket<TYPE>::last_handle_closed() {
             s = (unix_socket<TYPE>*)((uint8_t*)accept_queue.next - offsetof(::unix_socket<TYPE>, accept_le));
 
             remove_entry_list(s->accept_le);
-            s->accept_done = true;
+            s->other_end->accept_done = true;
         }
 
         {
@@ -1368,6 +1386,27 @@ nt_status unix_socket<TYPE>::do_connect(const sockaddr* addr, size_t addrlen) {
             else if (!success(status) || status == nt_status::USER_APC)
                 return status;
 
+            auto newsock = new unix_socket;
+            if (!newsock) {
+                print("new failed\n");
+                return nt_status::INSUFFICIENT_RESOURCES;
+            }
+
+            if (serv.bind_name) {
+                auto namelen = strlen(serv.bind_name.get());
+                unique_ptr<char[]> name;
+
+                name.reset(new char[namelen + 1]);
+                if (!name) {
+                    print("new failed\n");
+                    delete newsock;
+                    return nt_status::INSUFFICIENT_RESOURCES;
+                }
+
+                memcpy(name.get(), serv.bind_name.get(), namelen + 1);
+                swap(newsock->bind_name, name);
+            }
+
             {
                 lock_guard lock1(state_lock);
 
@@ -1384,13 +1423,20 @@ nt_status unix_socket<TYPE>::do_connect(const sockaddr* addr, size_t addrlen) {
                             continue;
 
                         acquire();
+                        newsock->other_end = this;
+                        newsock->first = true;
+                        newsock->state = unix_socket_state::connected;
 
                         serv.listen_backlog--;
-                        insert_tail_list(serv.accept_queue, accept_le);
+                        insert_tail_list(serv.accept_queue, newsock->accept_le);
                     }
                 }
 
-                state = unix_socket_state::awaiting_accept;
+                other_end = newsock;
+                first = false;
+                state = unix_socket_state::connected;
+                newsock->acquire();
+
                 server = &serv;
                 serv.acquire();
             }
@@ -1477,15 +1523,7 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
             return nt_status::INVALID_PARAMETER;
     }
 
-    auto newsock = new unix_socket;
-    if (!newsock) {
-        print("new failed\n");
-        return nt_status::INSUFFICIENT_RESOURCES;
-    }
-
-    object_ref ref1{*newsock};
-
-    unix_socket* c;
+    unix_socket* newsock;
 
     while (true) {
         if constexpr (NONBLOCK) {
@@ -1512,9 +1550,9 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
             auto& s = *(::unix_socket<TYPE>*)((uint8_t*)accept_queue.next - offsetof(::unix_socket<TYPE>, accept_le));
 
             remove_entry_list(s.accept_le);
-            s.accept_done = true;
+            s.other_end->accept_done = true;
 
-            c = &s;
+            newsock = &s;
 
             if (is_list_empty(accept_queue))
                 this->signalled = false;
@@ -1529,36 +1567,24 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
             }
         }
 
+        object_ref ref1{*newsock};
+
         unix_socket* old_server = nullptr;
+        unix_socket* c;
 
         auto f = new file(*newsock, 0, 0);
         if (!f) {
             print("new failed\n");
 
             {
-                lock_guard lock(c->state_lock);
+                lock_guard lock(newsock->state_lock);
 
-                c->state = unix_socket_state::closed;
-                swap(old_server, c->server);
+                c = newsock->other_end;
+                if (c)
+                    c->acquire();
             }
 
-            if (old_server)
-                old_server->release();
-
-            c->release();
-            return nt_status::INSUFFICIENT_RESOURCES;
-        }
-
-        object_ref ref2{*f};
-
-        if (bind_name) {
-            auto namelen = strlen(bind_name.get());
-            unique_ptr<char[]> name;
-
-            name.reset(new char[namelen + 1]);
-            if (!name) {
-                print("new failed\n");
-
+            if (c) {
                 {
                     lock_guard lock(c->state_lock);
 
@@ -1566,47 +1592,58 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
                     swap(old_server, c->server);
                 }
 
-                if (old_server)
-                    old_server->release();
-
                 c->release();
-                return nt_status::INSUFFICIENT_RESOURCES;
             }
 
-            memcpy(name.get(), bind_name.get(), namelen + 1);
-            swap(newsock->bind_name, name);
+            if (old_server)
+                old_server->release();
+
+            newsock->release();
+            return nt_status::INSUFFICIENT_RESOURCES;
         }
 
-        newsock->other_end = c;
-        newsock->first = true;
-        newsock->state = unix_socket_state::connected;
+        object_ref ref2{*f};
 
         newsock->acquire();
 
         bool gone = false;
 
         {
-            lock_guard lock(c->state_lock);
+            lock_guard lock(newsock->state_lock);
 
-            if (c->state != unix_socket_state::awaiting_accept)
+            if (!newsock->other_end)
                 gone = true;
             else {
-                c->other_end = newsock;
-                c->first = false;
-                c->state = unix_socket_state::connected;
+                c = newsock->other_end;
+                c->acquire();
             }
-
-            swap(c->server, old_server);
         }
 
-        if (old_server)
-            old_server->release();
+        if (!gone) {
+            {
+                lock_guard lock(c->state_lock);
+
+                if (c->state != unix_socket_state::connected)
+                    gone = true;
+
+                swap(c->server, old_server);
+            }
+
+            if (old_server)
+                old_server->release();
+        }
 
         if (gone) {
             newsock->other_end = nullptr;
             newsock->state = unix_socket_state::closed;
             newsock->release();
+
+            c->other_end = nullptr;
             c->release();
+
+            c->release();
+            newsock->release();
+
             continue;
         }
 
@@ -1656,6 +1693,14 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
 
             return status;
         }
+
+        {
+            lock_guard lock(c->state_lock);
+
+            c->state = unix_socket_state::connected;
+        }
+
+        c->release();
 
         return nt_status::SUCCESS;
     }
