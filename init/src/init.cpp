@@ -20,7 +20,6 @@ import unique_handle;
 import moxnox_ioctls;
 import evdev;
 import unicode;
-import win32error;
 import pagesize;
 import init;
 

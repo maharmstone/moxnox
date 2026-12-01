@@ -38,9 +38,6 @@ tolower
 RtlLookupFunctionEntry
 RtlUnwindEx
 RtlVirtualUnwind
-RtlSetLastWin32Error
-RtlNtStatusToDosErrorNoTeb
-RtlNtStatusToDosError
 RtlInitializeConditionVariable
 RtlWakeAllConditionVariable
 RtlExitUserThread

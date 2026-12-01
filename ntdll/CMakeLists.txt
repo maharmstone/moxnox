@@ -14,7 +14,6 @@ set(SRC_FILES src/ntdll.cpp
     src/time.cpp
     src/stubs.S
     src/critsect.cpp
-    src/error.cpp
     src/sync.cpp
     src/apc.cpp
 )
@@ -54,7 +53,6 @@ target_link_libraries(ntdll PRIVATE
     termios_nobuiltin
     exec_nobuiltin
     moxnox_ioctls_nobuiltin
-    win32error_nobuiltin
 )
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")

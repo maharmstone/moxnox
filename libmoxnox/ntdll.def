@@ -428,7 +428,6 @@ RtlDeleteCriticalSection
 RtlEnterCriticalSection
 RtlInitializeCriticalSection
 RtlLeaveCriticalSection
-RtlSetLastWin32Error
 RtlInitializeConditionVariable
 RtlWakeAllConditionVariable
 RtlWakeConditionVariable
@@ -441,8 +440,6 @@ tolower
 RtlLookupFunctionEntry
 RtlUnwindEx
 RtlVirtualUnwind
-RtlNtStatusToDosErrorNoTeb
-RtlNtStatusToDosError
 RtlExitUserThread
 RtlAcquirePebLock
 RtlReleasePebLock

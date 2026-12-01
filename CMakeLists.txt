@@ -470,14 +470,6 @@ target_sources(exec_nobuiltin PUBLIC FILE_SET CXX_MODULES FILES modules/exec.cpp
 target_compile_options(exec_nobuiltin PRIVATE -fno-builtin -fno-exceptions ${USERSPACE_CFLAGS} -ffunction-sections)
 target_link_libraries(exec_nobuiltin PRIVATE nt_nobuiltin unique_handle_nobuiltin errno_nobuiltin unicode_nobuiltin pagesize_nobuiltin ntdll_mod_nobuiltin list_nobuiltin)
 
-add_library(win32error STATIC)
-target_sources(win32error PUBLIC FILE_SET CXX_MODULES FILES modules/win32error.cpp)
-target_compile_options(win32error PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
-
-add_library(win32error_nobuiltin STATIC)
-target_sources(win32error_nobuiltin PUBLIC FILE_SET CXX_MODULES FILES modules/win32error.cpp)
-target_compile_options(win32error_nobuiltin PRIVATE -fno-builtin -fno-exceptions ${USERSPACE_CFLAGS})
-
 add_library(secctl STATIC)
 target_sources(secctl PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cpp)
 target_compile_options(secctl PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
