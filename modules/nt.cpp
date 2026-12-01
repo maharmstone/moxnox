@@ -1745,6 +1745,16 @@ struct TIMER_BASIC_INFORMATION {
     bool TimerState;
 };
 
+inline constexpr ACCESS_MASK TOKEN_ASSIGN_PRIMARY = 0x0001;
+inline constexpr ACCESS_MASK TOKEN_DUPLICATE = 0x0002;
+inline constexpr ACCESS_MASK TOKEN_IMPERSONATE = 0x0004;
+inline constexpr ACCESS_MASK TOKEN_QUERY = 0x0008;
+inline constexpr ACCESS_MASK TOKEN_QUERY_SOURCE = 0x0010;
+inline constexpr ACCESS_MASK TOKEN_ADJUST_PRIVILEGES = 0x0020;
+inline constexpr ACCESS_MASK TOKEN_ADJUST_GROUPS = 0x0040;
+inline constexpr ACCESS_MASK TOKEN_ADJUST_DEFAULT = 0x0080;
+inline constexpr ACCESS_MASK TOKEN_ADJUST_SESSIONID = 0x0100;
+
 enum class TOKEN_TYPE {
     Primary = 1,
     Impersonation

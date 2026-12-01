@@ -2028,3 +2028,101 @@ template<>
 consteval bool format_spec_valid<TIMER_INFORMATION_CLASS>(string_view fmt) {
     return fmt.empty();
 }
+
+export span<char> do_format_arg(span<char> sp, string_view, TOKEN_TYPE arg) {
+    switch (arg) {
+        using enum TOKEN_TYPE;
+
+        case Primary:
+            return sp_strcpy(sp, "Primary");
+        case Impersonation:
+            return sp_strcpy(sp, "Impersonation");
+        default:
+            return do_format_arg(sp, "", (unsigned int)arg);
+    }
+}
+
+template<>
+consteval bool format_spec_valid<TOKEN_TYPE>(string_view fmt) {
+    return fmt.empty();
+}
+
+export span<char> do_format_arg(span<char> sp, string_view, const SID& sid) {
+    if (sid.Revision != 1)
+        return sp_strcpy(sp, "?");
+
+    sp = sp_strcpy(sp, "S-1-");
+
+    uint64_t auth = 0;
+
+    for (size_t i = 0; i < 6; i++) {
+        auth <<= 8;
+        auth |= sid.IdentifierAuthority.Value[i];
+    }
+
+    sp = do_format_arg(sp, "", auth);
+
+    for (uint8_t i = 0; i < sid.SubAuthorityCount; i++) {
+        sp = sp_strcpy(sp, "-");
+        sp = do_format_arg(sp, "", sid.SubAuthority[i]);
+    }
+
+    return sp;
+}
+
+template<>
+consteval bool format_spec_valid<SID>(string_view fmt) {
+    return fmt.empty();
+}
+
+export span<char> do_format_arg(span<char> sp, string_view, const LUID& luid) {
+    sp = sp_strcpy(sp, "[");
+    sp = do_format_arg(sp, ":x", luid.LowPart);
+    sp = sp_strcpy(sp, ",");
+    sp = do_format_arg(sp, ":x", luid.HighPart);
+    sp = sp_strcpy(sp, "]");
+
+    return sp;
+}
+
+template<>
+consteval bool format_spec_valid<LUID>(string_view fmt) {
+    return fmt.empty();
+}
+
+export span<char> do_format_arg(span<char> sp, string_view,
+                                const TOKEN_SOURCE& source) {
+    auto sv = string_view(source.SourceName, sizeof(source.SourceName));
+
+    if (auto zero = sv.find('\0'); zero != string_view::npos)
+        sv = string_view(sv.data(), zero);
+
+    sp = sp_strcpy(sp, "[");
+    sp = do_format_arg(sp, "", sv);
+    sp = sp_strcpy(sp, ", ");
+    sp = do_format_arg(sp, "", source.SourceIdentifier);
+    sp = sp_strcpy(sp, "]");
+
+    return sp;
+}
+
+template<>
+consteval bool format_spec_valid<TOKEN_SOURCE>(string_view fmt) {
+    return fmt.empty();
+}
+
+export span<char> do_format_arg(span<char> sp, string_view,
+                                const LUID_AND_ATTRIBUTES& laa) {
+    sp = sp_strcpy(sp, "[");
+    sp = do_format_arg(sp, "", laa.Luid);
+    sp = sp_strcpy(sp, ", ");
+    sp = do_format_arg(sp, ":x", laa.Attributes);
+    sp = sp_strcpy(sp, "]");
+
+    return sp;
+}
+
+template<>
+consteval bool format_spec_valid<LUID_AND_ATTRIBUTES>(string_view fmt) {
+    return fmt.empty();
+}

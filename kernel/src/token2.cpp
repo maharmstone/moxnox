@@ -1,19 +1,187 @@
+module;
+
+#include <stdint.h>
+#include <optional>
+#include <string_view>
+#include "trace.h"
+
 module token;
 
 import nt;
+import print;
+import thread;
+import handle;
+import trace;
+import object_ref;
+
+using namespace std;
+
+static void print_sid_and_attributes(const SID_AND_ATTRIBUTES& saa) {
+    print("[");
+
+    if (saa.Sid)
+        print("{}", *saa.Sid);
+    else
+        print("NULL");
+
+    print(", {:x}]", saa.Attributes);
+}
+
+static void print_access_mask(ACCESS_MASK access_mask) {
+    static constexpr pair<ACCESS_MASK, string_view> values[] = {
+        { TOKEN_ASSIGN_PRIMARY, "TOKEN_ASSIGN_PRIMARY" },
+        { TOKEN_DUPLICATE, "TOKEN_DUPLICATE" },
+        { TOKEN_IMPERSONATE, "TOKEN_IMPERSONATE" },
+        { TOKEN_QUERY, "TOKEN_QUERY" },
+        { TOKEN_QUERY_SOURCE, "TOKEN_QUERY_SOURCE" },
+        { TOKEN_ADJUST_PRIVILEGES, "TOKEN_ADJUST_PRIVILEGES" },
+        { TOKEN_ADJUST_GROUPS, "TOKEN_ADJUST_GROUPS" },
+        { TOKEN_ADJUST_DEFAULT, "TOKEN_ADJUST_DEFAULT" },
+        { TOKEN_ADJUST_SESSIONID, "TOKEN_ADJUST_SESSIONID" },
+        { DELETE, "DELETE" },
+        { READ_CONTROL, "READ_CONTROL" },
+        { WRITE_DAC, "WRITE_DAC" },
+        { WRITE_OWNER, "WRITE_OWNER" },
+        { SYNCHRONIZE, "SYNCHRONIZE" },
+        { ACCESS_SYSTEM_SECURITY, "ACCESS_SYSTEM_SECURITY" },
+        { MAXIMUM_ALLOWED, "MAXIMUM_ALLOWED" },
+        { GENERIC_ALL, "GENERIC_ALL" },
+        { GENERIC_EXECUTE, "GENERIC_EXECUTE" },
+        { GENERIC_WRITE, "GENERIC_WRITE" },
+        { GENERIC_READ, "GENERIC_READ" },
+    };
+
+    bool first = true;
+
+    for (auto& v : values) {
+        if ((access_mask & v.first) == v.first) {
+            access_mask &= ~v.first;
+
+            if (!first)
+                print(" | ");
+
+            print("{}", v.second);
+            first = false;
+        }
+    }
+
+    if (access_mask != 0) {
+        if (!first)
+            print(" | ");
+
+        print("{:x}", access_mask);
+    }
+
+    if (first && access_mask == 0)
+        print("0");
+}
 
 extern "C"
-nt_status NtCreateToken(HANDLE* /*token_handle*/, ACCESS_MASK /*desired_access*/,
-                        const OBJECT_ATTRIBUTES* /*object_attributes*/,
-                        TOKEN_TYPE /*type*/, const LUID* /*us_auth_id*/,
-                        const LARGE_INTEGER* /*us_exp_time*/,
-                        const TOKEN_USER* /*us_user*/, const TOKEN_GROUPS* /*us_groups*/,
-                        const TOKEN_PRIVILEGES* /*us_privileges*/,
-                        const TOKEN_OWNER* /*us_owner*/,
-                        const TOKEN_PRIMARY_GROUP* /*us_primary_group*/,
-                        const TOKEN_DEFAULT_DACL* /*us_default_dacl*/,
-                        const TOKEN_SOURCE* /*us_source*/) {
-    // FIXME
+void trace_NtCreateToken(uintptr_t* args) {
+    auto desired_access = (ACCESS_MASK)args[0];
+    auto type = (TOKEN_TYPE)args[1];
+    auto& auth_id = *(const LUID*)args[2];
+    auto& exp_time = *(const LARGE_INTEGER*)args[3];
+    auto& user = *(const TOKEN_USER*)args[4];
+    auto& groups = *(const TOKEN_GROUPS*)args[5];
+    auto& privileges = *(const TOKEN_PRIVILEGES*)args[6];
+    auto owner = (const TOKEN_OWNER*)args[7];
+    auto& primary_group = *(const TOKEN_PRIMARY_GROUP*)args[8];
+    auto& source = *(const TOKEN_SOURCE*)args[9];
 
-    return nt_status::NOT_IMPLEMENTED;
+    start_deferred_print();
+
+    print("NtCreateToken: desired_access = ");
+
+    print_access_mask(desired_access);
+
+    print(", type = {}, auth_id = {}, exp_time = {}, user = ", type, auth_id,
+          exp_time.QuadPart);
+
+    print_sid_and_attributes(user.User);
+
+    print(", groups = [");
+
+    for (uint32_t i = 0; i < groups.GroupCount; i++) {
+        if (i != 0)
+            print(", ");
+
+        print_sid_and_attributes(groups.Groups[i]);
+    }
+
+    print("], privileges = [");
+
+    for (uint32_t i = 0; i < privileges.PrivilegeCount; i++) {
+        if (i != 0)
+            print(", ");
+
+        print("{}", privileges.Privileges[i]);
+    }
+
+    print("], owner = ");
+
+    if (owner && owner->Owner)
+        print("{}", *owner->Owner);
+    else
+        print("NULL");
+
+    print(", primary_group = ");
+
+    if (primary_group.PrimaryGroup)
+        print("{}", *primary_group.PrimaryGroup);
+    else
+        print("NULL");
+
+    print(", source = {}\n", source);
+
+    end_deferred_print();
+}
+
+extern "C"
+nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
+                        const OBJECT_ATTRIBUTES* /*object_attributes*/,
+                        TOKEN_TYPE type, const LUID* auth_id,
+                        const LARGE_INTEGER* exp_time,
+                        const TOKEN_USER* user, const TOKEN_GROUPS* groups,
+                        const TOKEN_PRIVILEGES* privileges,
+                        const TOKEN_OWNER* owner,
+                        const TOKEN_PRIMARY_GROUP* primary_group,
+                        const TOKEN_DEFAULT_DACL* /*default_dacl*/,
+                        const TOKEN_SOURCE* source) {
+    auto& t = *get_current_thread();
+    handle_t h;
+
+    // FIXME - also trace default_dacl
+    TRACE10("NtCreateToken", desired_access, type, auth_id, exp_time, user,
+            groups, privileges, owner, primary_group, source);
+
+    // FIXME - check for privilege
+    // FIXME - check desired_access is sane
+
+    switch (type) {
+        case TOKEN_TYPE::Primary:
+        case TOKEN_TYPE::Impersonation:
+            break;
+
+        default:
+            return nt_status::INVALID_PARAMETER;
+    }
+
+    // FIXME - stuff fields inside token
+
+    auto tk = new token;
+    if (!tk) {
+        print("new failed\n");
+        return nt_status::INSUFFICIENT_RESOURCES;
+    }
+
+    object_ref objref{*tk};
+
+    auto status = t.proc->add_handle(*tk, desired_access, true, h);
+    if (!success(status))
+        return status;
+
+    *token_handle = h;
+
+    return nt_status::SUCCESS;
 }
