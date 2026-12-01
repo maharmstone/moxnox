@@ -1,10 +1,15 @@
 module;
 
+#include <stddef.h>
+#include <memory>
+
 export module token;
 
 import nt;
 import objects;
 import object_ref;
+
+using namespace std;
 
 export class token : public object {
 public:
@@ -16,6 +21,8 @@ public:
     }
 
     TOKEN_TYPE token_type;
+    size_t num_privs = 0;
+    unique_ptr<LUID[]> privs;
 };
 
 export object_ref create_init_token();

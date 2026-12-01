@@ -13,6 +13,8 @@ import thread;
 import handle;
 import trace;
 import bsod;
+import mem;
+import config;
 
 using namespace std;
 
@@ -167,7 +169,8 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
             return nt_status::INVALID_PARAMETER;
     }
 
-    // FIXME - stuff fields inside token
+    if (privileges->PrivilegeCount * sizeof(LUID) > PAGE_SIZE)
+        return nt_status::INVALID_PARAMETER;
 
     auto tk = new token;
     if (!tk) {
@@ -178,6 +181,20 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     object_ref objref{*tk};
 
     tk->token_type = type;
+
+    tk->num_privs = privileges->PrivilegeCount;
+
+    if (tk->num_privs > 0) {
+        tk->privs.reset(new LUID[tk->num_privs]);
+        if (!tk->privs) {
+            print("new failed\n");
+            return nt_status::INSUFFICIENT_RESOURCES;
+        }
+
+        for (size_t i = 0; i < privileges->PrivilegeCount; i++) {
+            tk->privs[i] = privileges->Privileges[i].Luid;
+        }
+    }
 
     auto status = t.proc->add_handle(*tk, desired_access, true, h);
     if (!success(status))
