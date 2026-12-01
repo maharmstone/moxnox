@@ -2358,16 +2358,19 @@ nt_status user_NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     if (!copy_from_process(&source, us_source, sizeof(TOKEN_SOURCE)))
         return nt_status::ACCESS_VIOLATION;
 
-    status = copy_object_attributes(oa, us, object_attributes);
-    if (!success(status))
-        return status;
+    if (object_attributes) {
+        status = copy_object_attributes(oa, us, object_attributes);
+        if (!success(status))
+            return status;
+    }
 
-    status = NtCreateToken(&h, desired_access, &oa, type, &auth_id, &exp_time,
-                           &user, &groups, &privs, us_owner ? &owner : nullptr,
-                           &primary_group, us_default_dacl ? &default_dacl : nullptr,
-                           &source);
+    status = NtCreateToken(&h, desired_access, object_attributes ? &oa : nullptr,
+                           type, &auth_id, &exp_time, &user, &groups, &privs,
+                           us_owner ? &owner : nullptr, &primary_group,
+                           us_default_dacl ? &default_dacl : nullptr, &source);
 
-    free_object_attributes(oa);
+    if (object_attributes)
+        free_object_attributes(oa);
 
     if (success(status)) {
         if (!copy_to_process(token_handle, &h, sizeof(HANDLE)))
