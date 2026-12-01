@@ -112,21 +112,17 @@ static bool send_getpwuid_reply(client& c, gid_t gid, string_view name,
 }
 
 static bool handle_getpwuid(client& c, span<const uint8_t> buf) {
-    // FIXME - proper user database
-
-    static const string_view NAME = "root";
-    static const string_view DIR = "/root";
-    static const string_view SHELL = "/bin/bash.exe";
-
     if (buf.size() < sizeof(getpwuid_request))
         return false;
 
     auto& req = *(getpwuid_request*)buf.data();
 
-    if (req.uid != 0)
+    if (!users.contains(req.uid))
         return send_getpwuid_reply(c, 0, "", "", "");
 
-    return send_getpwuid_reply(c, 0, NAME, DIR, SHELL);
+    const auto& u = users.at(req.uid);
+
+    return send_getpwuid_reply(c, 0, u.name, u.dir, u.shell);
 }
 
 static void send_error(client& c) {
