@@ -12,7 +12,7 @@ import print;
 import thread;
 import handle;
 import trace;
-import object_ref;
+import bsod;
 
 using namespace std;
 
@@ -184,4 +184,12 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     *token_handle = h;
 
     return nt_status::SUCCESS;
+}
+
+object_ref create_init_token() {
+    auto tk = new token;
+    if (!tk)
+        bsod("failed to allocate token");
+
+    return object_ref{*tk};
 }

@@ -23,6 +23,7 @@ import rangelock;
 import rwsem;
 import section;
 import rbtree;
+import token;
 
 #ifdef __aarch64__
 import aarch64;
@@ -98,7 +99,7 @@ export struct handle_obj {
 
 export class process : public sync_object {
 public:
-    process(process_group& pg);
+    process(process_group& pg, token& tk);
     ~process();
 
     void release() {
@@ -209,6 +210,7 @@ public:
     list_entry wait_child_waiters = { &wait_child_waiters, &wait_child_waiters };
     bool is_init = false;
     list_entry sig_waiters = { &sig_waiters, &sig_waiters };
+    token& token;
 
     spinlock pg_lock;
     process_group* pg;
@@ -243,7 +245,8 @@ static_assert(offsetof(process, cr3) == PROCESS_CR3);
 
 export object_ref create_process(string_view fn, string_view curdir,
                                  u16string_view cmdline, object_ref& stdinobj,
-                                 object_ref& stdoutobj, object_ref& stderrobj);
+                                 object_ref& stdoutobj, object_ref& stderrobj,
+                                 token& tk);
 export void load_ntdll();
 export void create_time_page();
 export void create_zero_section();

@@ -382,7 +382,8 @@ static bool allocate_peb(process& proc, HANDLE stdinh, HANDLE stdouth,
 
 object_ref create_process(string_view fn, string_view curdir,
                           u16string_view cmdline, object_ref& stdinobj,
-                          object_ref& stdoutobj, object_ref& stderrobj) {
+                          object_ref& stdoutobj, object_ref& stderrobj,
+                          token& tk) {
     nt_status status;
     object_ref img_ref, curdir_ref;
     unsigned int create_result;
@@ -494,7 +495,7 @@ object_ref create_process(string_view fn, string_view curdir,
 
     pg->inserted = true;
 
-    auto pptr = new process(*pg);
+    auto pptr = new process(*pg, tk);
     if (!pptr) {
         print("new failed\n");
         pg->release();
@@ -701,9 +702,11 @@ object_ref create_process(string_view fn, string_view curdir,
     return p;
 }
 
-process::process(process_group& pg) : sync_object(object_type::process, false) {
+process::process(process_group& pg, ::token& tk) : sync_object(object_type::process, false), token(tk) {
     this->pg = &pg;
     pg.acquire();
+
+    tk.acquire();
 
     {
         lock_guard lock(pg.procs_lock);
@@ -831,6 +834,7 @@ process::~process() {
     }
 
     pg->release();
+    token.release();
 }
 
 #ifdef __aarch64__
@@ -3323,7 +3327,10 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
 
     auto* pg = static_cast<process&>(parent.get()).pg;
 
-    auto pptr = new process(*pg);
+    // FIXME - get token from handle if provided
+    auto& token = static_cast<process&>(parent.get()).token;
+
+    auto pptr = new process(*pg, token);
     if (!pptr)
         return nt_status::INSUFFICIENT_RESOURCES;
 
@@ -5197,8 +5204,10 @@ object_ref create_init_process() {
     utf8_to_utf16(span(init_cmdline + init_cmdline_pref.size(),
                        init_cmdline_len - init_cmdline_pref.size()), cmdline);
 
+    auto init_token = create_init_token();
+
     auto ref = create_process("/bin/init.exe", "/", u16string_view(init_cmdline, init_cmdline_len),
-                              initin, initout, initout);
+                              initin, initout, initout, static_cast<token&>(init_token.get()));
 
     free(init_cmdline);
 
@@ -7682,7 +7691,7 @@ nt_status process::do_fork(span<const uint8_t> buf) {
 
     // create process
 
-    auto pptr = new process(*this->pg);
+    auto pptr = new process(*this->pg, this->token);
     if (!pptr) {
         print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;
