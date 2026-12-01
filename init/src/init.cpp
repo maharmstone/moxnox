@@ -690,7 +690,7 @@ static unique_handle create_token() {
     TOKEN_PRIMARY_GROUP primary_group;
     TOKEN_SOURCE source;
 
-    static const MAX_SID ROOT_SID = { 1, 2, SID_AUTH, { 1, 0 } };
+    static constexpr auto ROOT_SID = uid_to_sid(0);
 
     exp_time.QuadPart = 0;
 

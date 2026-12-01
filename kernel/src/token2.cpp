@@ -249,7 +249,7 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
 }
 
 object_ref create_init_token() {
-    static const MAX_SID ROOT_SID = { 1, 2, SID_AUTH, { 1, 0 } };
+    static constexpr auto ROOT_SID = uid_to_sid(0);
 
     auto tk = new token;
     if (!tk)

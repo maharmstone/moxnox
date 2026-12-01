@@ -20,6 +20,10 @@ struct MAX_SID {
     uint32_t SubAuthority[SID_MAX_SUB_AUTHORITIES];
 };
 
+constexpr MAX_SID uid_to_sid(uid_t uid) {
+    return MAX_SID{ 1, 2, SID_AUTH, { 1, uid } }; // S-1-22-1-x
+}
+
 enum class secctl_type {
     error,
     getpwnam_request,
