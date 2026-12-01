@@ -4,9 +4,14 @@ module;
 
 export module secctl;
 
+import nt;
+
 export {
 
 constexpr char SECCTL_SOCKET_PATH[] = "/run/secctl";
+
+constexpr uid_t UID_NOBODY = -2;
+constexpr SID_IDENTIFIER_AUTHORITY SID_AUTH = { 0, 0, 0, 0, 0, 22 };
 
 enum class secctl_type {
     error,

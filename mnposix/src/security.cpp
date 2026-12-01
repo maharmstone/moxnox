@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 #include <unistd.h>
+#include <string.h>
 #include <grp.h>
 
+import nt;
 import ucrtbase;
+import secctl;
 
 #undef errno
 import errno;
@@ -13,9 +16,31 @@ static const char* grent_mem[] = { "root", nullptr };
 
 extern "C"
 uid_t getuid() {
-    // FIXME
+    nt_status status;
 
-    return 0;
+    struct {
+        TOKEN_USER user;
+        char sid[68];
+    } buf;
+
+    status = NtQueryInformationToken(NtCurrentProcessToken(),
+                                     TOKEN_INFORMATION_CLASS::User,
+                                     &buf, sizeof(buf), nullptr);
+    if (!success(status)) {
+        // can't return error
+        return UID_NOBODY;
+    }
+
+    auto& sid = *buf.user.User.Sid;
+
+    // S-1-22-1-x
+    if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&
+        !memcmp(&sid.IdentifierAuthority, &SID_AUTH, sizeof(SID_AUTH)) &&
+        sid.SubAuthority[0] == 1) {
+        return (uid_t)sid.SubAuthority[1];
+    }
+
+    return UID_NOBODY;
 }
 
 extern "C"

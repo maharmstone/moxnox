@@ -473,10 +473,17 @@ target_link_libraries(exec_nobuiltin PRIVATE nt_nobuiltin unique_handle_nobuilti
 add_library(secctl STATIC)
 target_sources(secctl PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cpp)
 target_compile_options(secctl PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(secctl PRIVATE nt)
 
 add_library(secctl_nobuiltin STATIC)
 target_sources(secctl_nobuiltin PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cpp)
 target_compile_options(secctl_nobuiltin PRIVATE -fno-builtin -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(secctl_nobuiltin PRIVATE nt_nobuiltin)
+
+add_library(secctl_kernel STATIC)
+target_sources(secctl_kernel PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cpp)
+target_compile_options(secctl_kernel PRIVATE -fno-exceptions ${KERNEL_CFLAGS})
+target_link_libraries(secctl_kernel PRIVATE nt_kernel)
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     add_library(aarch64 STATIC)

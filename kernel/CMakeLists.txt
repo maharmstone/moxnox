@@ -197,7 +197,7 @@ elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     set_source_files_properties(src/x86/framebuffer_avx512.cpp PROPERTIES COMPILE_OPTIONS "-mavx512f")
 endif()
 
-target_link_libraries(kernel format_kernel dwarf_kernel list_kernel unicode_kernel rbtree_kernel vt100_kernel cp437_kernel evdev_kernel nt_kernel ntdll_kernel pe_kernel loaderblock crt_kernel pagesize_kernel timepage_kernel moxnox_ioctls_kernel ws2_32_kernel ipv4_kernel ipv6_kernel smbios termios_kernel)
+target_link_libraries(kernel format_kernel dwarf_kernel list_kernel unicode_kernel rbtree_kernel vt100_kernel cp437_kernel evdev_kernel nt_kernel ntdll_kernel pe_kernel loaderblock crt_kernel pagesize_kernel timepage_kernel moxnox_ioctls_kernel ws2_32_kernel ipv4_kernel ipv6_kernel smbios termios_kernel secctl_kernel)
 
 target_compile_options(kernel PRIVATE ${KERNEL_CFLAGS} -Wno-unused-const-variable)
 # target_compile_options(kernel PRIVATE -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/= -ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=)

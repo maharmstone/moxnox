@@ -17,6 +17,7 @@ import trace;
 import bsod;
 import mem;
 import config;
+import secctl;
 
 using namespace std;
 
@@ -248,7 +249,7 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
 }
 
 object_ref create_init_token() {
-    static const MAX_SID ROOT_SID = { 1, 2, { 0, 0, 0, 0, 0, 22 }, { 1, 0 } };
+    static const MAX_SID ROOT_SID = { 1, 2, SID_AUTH, { 1, 0 } };
 
     auto tk = new token;
     if (!tk)
