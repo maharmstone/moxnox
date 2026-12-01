@@ -85,6 +85,14 @@ export void print_handle(HANDLE h) {
             print("NtCurrentProcessToken()");
             break;
 
+        case NtCurrentThreadToken():
+            print("NtCurrentThreadToken()");
+            break;
+
+        case NtCurrentThreadEffectiveToken():
+            print("NtCurrentThreadEffectiveToken()");
+            break;
+
         default:
             print("{}", h);
             break;

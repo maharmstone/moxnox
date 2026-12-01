@@ -536,6 +536,8 @@ span<char> do_format_arg(span<char> sp, string_view, nt_status arg) {
             return sp_strcpy(sp, "PROCEDURE_NOT_FOUND");
         case nt_status::INVALID_IMAGE_FORMAT:
             return sp_strcpy(sp, "INVALID_IMAGE_FORMAT");
+        case nt_status::NO_TOKEN:
+            return sp_strcpy(sp, "NO_TOKEN");
         case nt_status::DISK_FULL:
             return sp_strcpy(sp, "DISK_FULL");
         case nt_status::INTEGER_DIVIDE_BY_ZERO:

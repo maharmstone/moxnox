@@ -299,16 +299,24 @@ nt_status NtQueryInformationToken(HANDLE token_handle,
     TRACE4("NtQueryInformationToken", token_handle, token_information_class,
            token_information, token_information_length);
 
-    if (token_handle == NtCurrentProcessToken()) {
-        objref = get_token();
-        access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
-    } else {
-        objref = deref_handle(token_handle, access_mask);
-        if (!objref)
-            return nt_status::INVALID_HANDLE;
+    switch (token_handle) {
+        case NtCurrentProcessToken():
+        case NtCurrentThreadEffectiveToken():
+            objref = get_token();
+            access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
+            break;
 
-        if (objref.get().type != object_type::token)
-            return nt_status::OBJECT_TYPE_MISMATCH;
+        case NtCurrentThreadToken():
+            return nt_status::NO_TOKEN;
+
+        default:
+            objref = deref_handle(token_handle, access_mask);
+            if (!objref)
+                return nt_status::INVALID_HANDLE;
+
+            if (objref.get().type != object_type::token)
+                return nt_status::OBJECT_TYPE_MISMATCH;
+            break;
     }
 
     auto& tk = static_cast<token&>(objref.get());

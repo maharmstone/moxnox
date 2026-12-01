@@ -52,6 +52,7 @@ enum class nt_status : uint32_t {
     PRIVILEGE_NOT_HELD = 0xc0000061,
     PROCEDURE_NOT_FOUND = 0xc000007a,
     INVALID_IMAGE_FORMAT = 0xc000007b,
+    NO_TOKEN = 0xc000007c,
     DISK_FULL = 0xc000007f,
     INTEGER_DIVIDE_BY_ZERO = 0xc0000094,
     INSUFFICIENT_RESOURCES = 0xc000009a,
@@ -124,6 +125,14 @@ consteval HANDLE NtCurrentThread() {
 
 consteval HANDLE NtCurrentProcessToken() {
     return (HANDLE)-4;
+}
+
+consteval HANDLE NtCurrentThreadToken() {
+    return (HANDLE)-5;
+}
+
+consteval HANDLE NtCurrentThreadEffectiveToken() {
+    return (HANDLE)-6;
 }
 
 inline constexpr bool success(NTSTATUS val) {
