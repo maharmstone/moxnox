@@ -62,12 +62,6 @@ static bool send_getpwnam_reply(client& c, uid_t uid, gid_t gid, string_view nam
 }
 
 static bool handle_getpwnam(client& c, span<const uint8_t> buf) {
-    // FIXME - proper user database
-
-    static const string_view NAME = "root";
-    static const string_view DIR = "/root";
-    static const string_view SHELL = "/bin/bash.exe";
-
     if (buf.size() < offsetof(getpwnam_request, name))
         return false;
 
@@ -78,10 +72,12 @@ static bool handle_getpwnam(client& c, span<const uint8_t> buf) {
 
     auto sv = string_view(req.name, req.name_len);
 
-    if (sv != NAME)
-        return send_getpwnam_reply(c, 0, 0, "", "", "");
+    for (const auto& [uid, u] : users) {
+        if (u.name == sv)
+            return send_getpwnam_reply(c, uid, 0, u.name, u.dir, u.shell);
+    }
 
-    return send_getpwnam_reply(c, 0, 0, NAME, DIR, SHELL);
+    return send_getpwnam_reply(c, 0, 0, "", "", "");
 }
 
 static bool send_getpwuid_reply(client& c, gid_t gid, string_view name,
