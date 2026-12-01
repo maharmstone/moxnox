@@ -4,6 +4,7 @@ module;
 #include <string.h>
 #include <optional>
 #include <string_view>
+#include <span>
 #include "trace.h"
 
 module token;
@@ -290,11 +291,59 @@ nt_status NtQueryInformationToken(HANDLE token_handle,
                                   TOKEN_INFORMATION_CLASS token_information_class,
                                   void* token_information,
                                   uint32_t token_information_length,
-                                  uint32_t* /*return_length*/) {
+                                  uint32_t* return_length) {
+    ACCESS_MASK access_mask;
+    object_ref objref;
+
     TRACE4("NtQueryInformationToken", token_handle, token_information_class,
            token_information, token_information_length);
 
-    // FIXME
+    if (token_handle == NtCurrentProcessToken()) {
+        objref = get_token();
+        access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
+    } else {
+        objref = deref_handle(token_handle, access_mask);
+        if (!objref)
+            return nt_status::INVALID_HANDLE;
 
-    return nt_status::NOT_IMPLEMENTED;
+        if (objref.get().type != object_type::token)
+            return nt_status::OBJECT_TYPE_MISMATCH;
+    }
+
+    auto& tk = static_cast<token&>(objref.get());
+
+    return tk.query_info(token_information_class,
+                         span((uint8_t*)token_information, token_information_length),
+                         *return_length, access_mask);
+}
+
+nt_status token::query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> buffer,
+                            uint32_t& retlen, ACCESS_MASK access_mask) {
+    switch (info_class) {
+        case TOKEN_INFORMATION_CLASS::User: {
+            auto len = sid_length(*(SID*)&user);
+            auto reqlen = (uint32_t)(sizeof(TOKEN_USER) + len);
+
+            if (!(access_mask & TOKEN_QUERY))
+                return nt_status::ACCESS_DENIED;
+
+            if (buffer.size() < reqlen) {
+                retlen = reqlen;
+                return nt_status::BUFFER_TOO_SMALL;
+            }
+
+            auto& u = *(TOKEN_USER*)buffer.data();
+
+            u.User.Sid = (SID*)(buffer.data() + sizeof(TOKEN_USER));
+            u.User.Attributes = 0;
+
+            memcpy(u.User.Sid, &user, len);
+            retlen = reqlen;
+
+            return nt_status::SUCCESS;
+        }
+
+        default:
+            return nt_status::INVALID_INFO_CLASS;
+    }
 }

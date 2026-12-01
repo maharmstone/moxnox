@@ -2404,6 +2404,12 @@ nt_status user_NtQueryInformationToken(HANDLE token_handle,
                                      token_information_length > 0 ? buf.get() : nullptr,
                                      token_information_length, &retlen);
     if (success(status)) {
+        if (token_information_class == TOKEN_INFORMATION_CLASS::User) {
+            auto& u = *(TOKEN_USER*)buf.get();
+
+            u.User.Sid = (SID*)((uint8_t*)u.User.Sid - (uint8_t*)&u + (uint8_t*)token_information);
+        }
+
         if (retlen > 0) {
             if (!copy_to_process(token_information, buf.get(), retlen))
                 status = nt_status::ACCESS_VIOLATION;
