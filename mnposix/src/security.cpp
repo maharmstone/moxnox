@@ -52,9 +52,31 @@ gid_t getgid() {
 
 extern "C"
 uid_t geteuid() {
-    // FIXME
+    nt_status status;
 
-    return 0;
+    struct {
+        TOKEN_USER user;
+        char sid[68];
+    } buf;
+
+    status = NtQueryInformationToken(NtCurrentThreadEffectiveToken(),
+                                     TOKEN_INFORMATION_CLASS::User,
+                                     &buf, sizeof(buf), nullptr);
+    if (!success(status)) {
+        // can't return error
+        return UID_NOBODY;
+    }
+
+    auto& sid = *buf.user.User.Sid;
+
+    // S-1-22-1-x
+    if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&
+        !memcmp(&sid.IdentifierAuthority, &SID_AUTH, sizeof(SID_AUTH)) &&
+        sid.SubAuthority[0] == 1) {
+        return (uid_t)sid.SubAuthority[1];
+    }
+
+    return UID_NOBODY;
 }
 
 extern "C"
