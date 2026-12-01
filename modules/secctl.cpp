@@ -1,6 +1,7 @@
 module;
 
 #include <sys/types.h>
+#include <string.h>
 
 export module secctl;
 
@@ -22,6 +23,22 @@ struct MAX_SID {
 
 constexpr MAX_SID uid_to_sid(uid_t uid) {
     return MAX_SID{ 1, 2, SID_AUTH, { 1, uid } }; // S-1-22-1-x
+}
+
+constexpr uid_t sid_to_uid(const SID& sid) {
+    // S-1-22-1-x
+    if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&
+        sid.IdentifierAuthority.Value[0] == SID_AUTH.Value[0] &&
+        sid.IdentifierAuthority.Value[1] == SID_AUTH.Value[1] &&
+        sid.IdentifierAuthority.Value[2] == SID_AUTH.Value[2] &&
+        sid.IdentifierAuthority.Value[3] == SID_AUTH.Value[3] &&
+        sid.IdentifierAuthority.Value[4] == SID_AUTH.Value[4] &&
+        sid.IdentifierAuthority.Value[5] == SID_AUTH.Value[5] &&
+        sid.SubAuthority[0] == 1) {
+        return (uid_t)sid.SubAuthority[1];
+    }
+
+    return UID_NOBODY;
 }
 
 enum class secctl_type {

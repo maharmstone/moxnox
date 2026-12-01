@@ -31,16 +31,7 @@ uid_t getuid() {
         return UID_NOBODY;
     }
 
-    auto& sid = *buf.user.User.Sid;
-
-    // S-1-22-1-x
-    if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&
-        !memcmp(&sid.IdentifierAuthority, &SID_AUTH, sizeof(SID_AUTH)) &&
-        sid.SubAuthority[0] == 1) {
-        return (uid_t)sid.SubAuthority[1];
-    }
-
-    return UID_NOBODY;
+    return sid_to_uid(*buf.user.User.Sid);
 }
 
 extern "C"
@@ -67,16 +58,7 @@ uid_t geteuid() {
         return UID_NOBODY;
     }
 
-    auto& sid = *buf.user.User.Sid;
-
-    // S-1-22-1-x
-    if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&
-        !memcmp(&sid.IdentifierAuthority, &SID_AUTH, sizeof(SID_AUTH)) &&
-        sid.SubAuthority[0] == 1) {
-        return (uid_t)sid.SubAuthority[1];
-    }
-
-    return UID_NOBODY;
+    return sid_to_uid(*buf.user.User.Sid);
 }
 
 extern "C"
