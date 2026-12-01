@@ -54,6 +54,7 @@
     "netcat": ["openssh"],
     "nghttp2": [],
     "ninja": [],
+    "nlohmann-json": [],
     "openssh": ["openssl", "zlib"],
     "openssl": [],
     "pcre2": ["bzip2", "readline", "zlib"],

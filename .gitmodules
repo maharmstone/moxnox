@@ -295,3 +295,6 @@
 [submodule "ports/rust/filetime"]
 	path = ports/rust/filetime
 	url = https://github.com/alexcrichton/filetime
+[submodule "ports/nlohmann-json/repo"]
+	path = ports/nlohmann-json/repo
+	url = https://github.com/nlohmann/json
