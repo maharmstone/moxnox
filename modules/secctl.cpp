@@ -13,6 +13,13 @@ constexpr char SECCTL_SOCKET_PATH[] = "/run/secctl";
 constexpr uid_t UID_NOBODY = -2;
 constexpr SID_IDENTIFIER_AUTHORITY SID_AUTH = { 0, 0, 0, 0, 0, 22 };
 
+struct MAX_SID {
+    uint8_t Revision;
+    uint8_t SubAuthorityCount;
+    SID_IDENTIFIER_AUTHORITY IdentifierAuthority;
+    uint32_t SubAuthority[SID_MAX_SUB_AUTHORITIES];
+};
+
 enum class secctl_type {
     error,
     getpwnam_request,

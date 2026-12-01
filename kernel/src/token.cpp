@@ -9,15 +9,9 @@ export module token;
 import nt;
 import objects;
 import object_ref;
+import secctl;
 
 using namespace std;
-
-struct MAX_SID {
-    uint8_t Revision;
-    uint8_t SubAuthorityCount;
-    SID_IDENTIFIER_AUTHORITY IdentifierAuthority;
-    uint32_t SubAuthority[SID_MAX_SUB_AUTHORITIES];
-};
 
 export class token : public object {
 public:

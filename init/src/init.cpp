@@ -22,8 +22,10 @@ import evdev;
 import unicode;
 import pagesize;
 import init;
+import secctl;
 
 static span<char16_t> environment;
+static unique_handle token;
 
 static constexpr uint32_t bytes_to_pages(size_t bytes) {
     return (uint32_t)((bytes + PAGE_SIZE - 1) / PAGE_SIZE);
@@ -49,7 +51,8 @@ static size_t calc_environment_size(const char16_t* env) {
 static nt_status create_process(u16string_view exe, u16string_view cmdline,
                                 const char16_t* environment, optional<HANDLE> orig_stdin,
                                 optional<HANDLE> orig_stdout, optional<HANDLE> orig_stderr,
-                                unique_handle& proc, unique_handle& thread) {
+                                unique_handle& proc, unique_handle& thread,
+                                unique_handle& token) {
     HANDLE h, stdinh = 0, stdouth, stderrh, curdirh = 0;
     unique_handle file, sect;
     OBJECT_ATTRIBUTES oa;
@@ -100,7 +103,7 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
     // create process
 
     status = NtCreateProcess(&h, MAXIMUM_ALLOWED, nullptr, NtCurrentProcess(),
-                             false, sect.get(), 0, 0);
+                             false, sect.get(), 0, token.get());
     if (!success(status))
         return status;
 
@@ -359,7 +362,8 @@ static uint32_t do_serial(void*) {
         unique_handle proc, thread;
 
         status = create_process(u"/bin/usercon.exe", u"usercon.exe serial",
-                                environment.data(), h, h, h, proc, thread);
+                                environment.data(), h, h, h, proc, thread,
+                                token);
         if (!success(status)) {
             if (status == nt_status::SYSTEM_SHUTDOWN) {
                 while (true) {
@@ -676,6 +680,44 @@ static nt_status create_thread(uint32_t (*start)(void*), void* param,
     return nt_status::SUCCESS;
 }
 
+static unique_handle create_token() {
+    HANDLE h;
+    LUID auth_id = { 0, 0 };
+    LARGE_INTEGER exp_time;
+    TOKEN_USER user;
+    TOKEN_GROUPS groups;
+    TOKEN_PRIVILEGES privs;
+    TOKEN_PRIMARY_GROUP primary_group;
+    TOKEN_SOURCE source;
+
+    static const MAX_SID ROOT_SID = { 1, 2, SID_AUTH, { 1, 0 } };
+
+    exp_time.QuadPart = 0;
+
+    user.User.Sid = (SID*)&ROOT_SID;
+    user.User.Attributes = 0;
+
+    groups.GroupCount = 0;
+
+    privs.PrivilegeCount = 0;
+
+    primary_group.PrimaryGroup = (SID*)&ROOT_SID; // FIXME
+
+    strcpy(source.SourceName, "Moxnox");
+    source.SourceIdentifier = { 0, 0 };
+
+    auto status = NtCreateToken(&h, TOKEN_ASSIGN_PRIMARY, nullptr,
+                                TOKEN_TYPE::Primary, &auth_id, &exp_time, &user,
+                                &groups, &privs, nullptr, &primary_group,
+                                nullptr, &source);
+    if (!success(status)) {
+        print_stderr("NtCreateToken returned {}\n", status);
+        return unique_handle{};
+    }
+
+    return unique_handle{h};
+}
+
 int main(int argc, char** argv) {
     bool serial_mode = false;
 
@@ -766,6 +808,10 @@ int main(int argc, char** argv) {
 
     prepare_environment();
 
+    token = create_token();
+    if (!token)
+        return 1;
+
     if (!serial_mode) {
         unique_handle h;
 
@@ -786,7 +832,8 @@ int main(int argc, char** argv) {
             cmdline = u"usercon.exe";
 
         status = create_process(u"/bin/usercon.exe", cmdline, environment.data(),
-                                nullopt, nullopt, nullopt, proc, thread);
+                                nullopt, nullopt, nullopt, proc, thread,
+                                token);
         if (!success(status)) {
             if (status == nt_status::SYSTEM_SHUTDOWN) {
                 while (true) {
