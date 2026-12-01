@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+#include <sys/stat.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,8 +10,10 @@
 #include <algorithm>
 #include <mutex>
 #include <optional>
+#include <nlohmann/json.hpp>
 
 using namespace std;
+using nlohmann::json;
 
 import nt;
 import ntdll;
@@ -24,8 +27,23 @@ import pagesize;
 import init;
 import secctl;
 
+#undef errno
+import errno;
+
 static span<char16_t> environment;
 static unique_handle token;
+
+static const string_view default_config = R"({
+    "users": [
+        {
+            "dir": "/root",
+            "name": "root",
+            "shell": "/bin/bash.exe",
+            "uid": 0
+        }
+    ]
+}
+)";
 
 static constexpr uint32_t bytes_to_pages(size_t bytes) {
     return (uint32_t)((bytes + PAGE_SIZE - 1) / PAGE_SIZE);
@@ -718,6 +736,217 @@ static unique_handle create_token() {
     return unique_handle{h};
 }
 
+static bool load_config() {
+    NTSTATUS status;
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    FILE_STANDARD_INFORMATION fsi;
+    unique_handle file, section;
+    void* addr;
+    size_t size;
+
+    // FIXME - if file not found or malformed, read backup version instead
+    // FIXME - only use default if no valid config and no valid backup
+
+    static const u16string_view config_file = u"/etc/config";
+
+    if (auto ret = mkdir("/etc", 0755); ret == -1) {
+        if (*_errno() != EEXIST) {
+            print_stderr("mkdir returned {} for /etc (errno {})\n", ret,
+                         errno_to_string_view(*_errno()));
+            return false;
+        }
+    }
+
+    us.Length = us.MaximumLength = (uint16_t)(config_file.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)config_file.data();
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(OBJECT_ATTRIBUTES);
+    oa.ObjectName = &us;
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb,
+                              nullptr, 0, 0, FILE_OPEN_IF, 0, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status, config_file);
+            return false;
+        }
+
+        file.reset(h);
+    }
+
+    if (iosb.Information == FILE_CREATED) {
+        auto data = default_config;
+
+        while (true) {
+            status = NtWriteFile(file.get(), 0, nullptr, nullptr, &iosb,
+                                 data.data(), (uint32_t)data.size(), nullptr,
+                                 nullptr);
+            if (status == nt_status::USER_APC || status == nt_status::ALERTED)
+                continue;
+            else if (!success(status)) {
+                print_stderr("NtWriteFile returned {}\n", status);
+                return false;
+            }
+
+            if (iosb.Information == data.size())
+                break;
+
+            data = data.substr(iosb.Information);
+        }
+    }
+
+    status = NtQueryInformationFile(file.get(), &iosb, &fsi, sizeof(fsi),
+                                    FILE_INFORMATION_CLASS::StandardInformation);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationFile returned {}\n", status);
+        return false;
+    }
+
+    {
+        HANDLE h;
+
+        status = NtCreateSection(&h, SECTION_MAP_READ, nullptr, nullptr,
+                                 PAGE_READONLY, SEC_COMMIT, file.get());
+        if (!success(status)) {
+            print_stderr("NtCreateSection returned {}\n", status);
+            return false;
+        }
+
+        section.reset(h);
+    }
+
+    addr = nullptr;
+    size = 0;
+
+    status = NtMapViewOfSection(section.get(), NtCurrentProcess(), &addr, 0, 0,
+                                nullptr, &size, SECTION_INHERIT::ViewUnmap,
+                                0, PAGE_READONLY);
+
+    if (!success(status)) {
+        print_stderr("NtMapViewOfSection returned {}\n", status);
+        return false;
+    }
+
+    string_view config_data((char*)addr, fsi.EndOfFile.QuadPart);
+
+    auto j = json::parse(config_data, nullptr, false);
+
+    if (j.is_discarded()) {
+        // FIXME - replace with default
+
+        print_stderr("json::parse failed for config file\n");
+
+        status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
+        if (!success(status))
+            print_stderr("NtUnmapViewOfSection returned {}\n", status);
+
+        return false;
+    }
+
+    status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
+    if (!success(status))
+        print_stderr("NtUnmapViewOfSection returned {}\n", status);
+
+    // FIXME - use schema to validate
+
+    if (j.type() != json::value_t::object) {
+        print_stderr("config data $ was not an object\n");
+        return false;
+    }
+
+    if (auto uj = j.find("users"); uj != j.end()) {
+        if (uj->type() != json::value_t::array) {
+            print_stderr("config data $.users was not an array\n");
+            return false;
+        }
+
+        for (const auto& u : *uj) {
+            string dir, name, shell;
+            uid_t uid;
+
+            if (u.type() != json::value_t::object) {
+                print_stderr("config data $.users[] was not an object\n");
+                return false;
+            }
+
+            if (u.contains("dir")) {
+                auto& v = u.at("dir");
+
+                if (v.type() != json::value_t::string) {
+                    print_stderr("config data $.users[].dir was not a string\n");
+                    return false;
+                }
+
+                dir = (string)v;
+            }
+
+            if (u.contains("name")) {
+                auto& v = u.at("name");
+
+                if (v.type() != json::value_t::string) {
+                    print_stderr("config data $.users[].name was not a string\n");
+                    return false;
+                }
+
+                name = (string)v;
+
+                if (name.empty()) {
+                    print_stderr("config data $.users[].name was an empty string\n");
+                    return false;
+                }
+            } else {
+                print_stderr("config data $.users[].name missing\n");
+                return false;
+            }
+
+            if (u.contains("shell")) {
+                auto& v = u.at("shell");
+
+                if (v.type() != json::value_t::string) {
+                    print_stderr("config data $.users[].shell was not a string\n");
+                    return false;
+                }
+
+                shell = (string)v;
+            }
+
+            if (u.contains("uid")) {
+                auto& v = u.at("uid");
+
+                if (v.type() != json::value_t::number_unsigned) {
+                    print_stderr("config data $.users[].uid was not an unsigned integer\n");
+                    return false;
+                }
+
+                uid = (uid_t)v;
+            } else {
+                print_stderr("config data $.users[].uid missing\n");
+                return false;
+            }
+
+            auto s = user{
+                .name = name,
+                .dir = dir,
+                .shell = shell,
+            };
+
+            if (users.contains(uid)) {
+                print_stderr("config data $.users contains multiple entries with uid {}\n", uid);
+                return false;
+            }
+
+            users.emplace(uid, s);
+        }
+    }
+
+    return true;
+}
+
 int main(int argc, char** argv) {
     bool serial_mode = false;
 
@@ -771,6 +1000,9 @@ int main(int argc, char** argv) {
         if (!success(status))
             print_stderr("create_thread returned {}\n", status);
     }
+
+    if (!load_config())
+        return 1;
 
     {
         unique_handle h;
