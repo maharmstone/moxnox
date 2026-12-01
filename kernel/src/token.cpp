@@ -11,6 +11,13 @@ import object_ref;
 
 using namespace std;
 
+struct MAX_SID {
+    uint8_t Revision;
+    uint8_t SubAuthorityCount;
+    SID_IDENTIFIER_AUTHORITY IdentifierAuthority;
+    uint32_t SubAuthority[SID_MAX_SUB_AUTHORITIES];
+};
+
 export class token : public object {
 public:
     token() : object(object_type::token) { }
@@ -23,6 +30,7 @@ public:
     TOKEN_TYPE token_type;
     size_t num_privs = 0;
     unique_ptr<LUID[]> privs;
+    MAX_SID user;
 };
 
 export object_ref create_init_token();

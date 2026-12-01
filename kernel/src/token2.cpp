@@ -1,6 +1,7 @@
 module;
 
 #include <stdint.h>
+#include <string.h>
 #include <optional>
 #include <string_view>
 #include "trace.h"
@@ -164,6 +165,14 @@ static bool check_privilege(const LUID& priv) {
     return false;
 }
 
+static bool is_valid_sid(SID& sid) {
+    return sid.Revision == 1 && sid.SubAuthorityCount <= SID_MAX_SUB_AUTHORITIES;
+}
+
+static size_t sid_length(SID& sid) {
+    return offsetof(SID, SubAuthority) + (sid.SubAuthorityCount * sizeof(uint32_t));
+}
+
 extern "C"
 nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
                         const OBJECT_ATTRIBUTES* /*object_attributes*/,
@@ -199,6 +208,9 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     if (privileges->PrivilegeCount * sizeof(LUID) > PAGE_SIZE)
         return nt_status::INVALID_PARAMETER;
 
+    if (!user->User.Sid || !is_valid_sid(*user->User.Sid))
+        return nt_status::INVALID_PARAMETER;
+
     auto tk = new token;
     if (!tk) {
         print("new failed\n");
@@ -223,6 +235,8 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
         }
     }
 
+    memcpy(&tk->user, user->User.Sid, sid_length(*user->User.Sid));
+
     auto status = t.proc->add_handle(*tk, desired_access, true, h);
     if (!success(status))
         return status;
@@ -233,6 +247,8 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
 }
 
 object_ref create_init_token() {
+    static const MAX_SID ROOT_SID = { 1, 2, { 0, 0, 0, 0, 0, 22 }, { 1, 0 } };
+
     auto tk = new token;
     if (!tk)
         bsod("failed to allocate token");
@@ -245,6 +261,8 @@ object_ref create_init_token() {
         bsod("failed to allocate privileges in token");
 
     tk->privs[0] = create_token_privilege;
+
+    tk->user = ROOT_SID;
 
     return object_ref{*tk};
 }
