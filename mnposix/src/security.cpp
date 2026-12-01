@@ -70,11 +70,9 @@ gid_t getegid() {
 
 extern "C"
 int getresuid(uid_t* ruid, uid_t* euid, uid_t* suid) {
-    // FIXME
-
-    *ruid = 0;
-    *euid = 0;
-    *suid = 0;
+    *ruid = getuid();
+    *euid = geteuid();
+    *suid = *ruid;
 
     return 0;
 }
