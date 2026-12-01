@@ -115,7 +115,7 @@ syscall_func "NtQueryInformationFile", 5
 syscall_stub "NtQueryInformationPort"
 syscall_func "NtQueryInformationProcess", 5
 syscall_func "NtQueryInformationThread", 5
-syscall_stub "NtQueryInformationToken"
+syscall_func "NtQueryInformationToken", 5
 syscall_stub "NtQueryIntervalProfile"
 syscall_stub "NtQueryIoCompletion"
 syscall_stub "NtQueryKey"

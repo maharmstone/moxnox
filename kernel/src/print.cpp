@@ -72,10 +72,21 @@ export void end_deferred_print() {
 }
 
 export void print_handle(HANDLE h) {
-    if (h == NtCurrentProcess())
-        print("NtCurrentProcess()");
-    else if (h == NtCurrentThread())
-        print("NtCurrentThread()");
-    else
-        print("{}", h);
+    switch (h) {
+        case NtCurrentProcess():
+            print("NtCurrentProcess()");
+            break;
+
+        case NtCurrentThread():
+            print("NtCurrentThread()");
+            break;
+
+        case NtCurrentProcessToken():
+            print("NtCurrentProcessToken()");
+            break;
+
+        default:
+            print("{}", h);
+            break;
+    }
 }

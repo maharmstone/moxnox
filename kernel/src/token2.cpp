@@ -266,3 +266,35 @@ object_ref create_init_token() {
 
     return object_ref{*tk};
 }
+
+extern "C"
+void trace_NtQueryInformationToken(uintptr_t* args) {
+    auto token_handle = (HANDLE)args[0];
+    auto token_information_class = (TOKEN_INFORMATION_CLASS)args[1];
+    auto token_information = (void*)args[2];
+    auto token_information_length = (uint32_t)args[3];
+
+    start_deferred_print();
+
+    print("trace_NtQueryInformationToken: token_handle = ");
+    print_handle(token_handle);
+    print(", token_information_class = {}, token_information = {:x}, token_information_length = {}\n",
+          token_information_class, (uintptr_t)token_information,
+          token_information_length);
+
+    end_deferred_print();
+}
+
+extern "C"
+nt_status NtQueryInformationToken(HANDLE token_handle,
+                                  TOKEN_INFORMATION_CLASS token_information_class,
+                                  void* token_information,
+                                  uint32_t token_information_length,
+                                  uint32_t* /*return_length*/) {
+    TRACE4("NtQueryInformationToken", token_handle, token_information_class,
+           token_information, token_information_length);
+
+    // FIXME
+
+    return nt_status::NOT_IMPLEMENTED;
+}

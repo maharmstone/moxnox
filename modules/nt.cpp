@@ -122,6 +122,10 @@ consteval HANDLE NtCurrentThread() {
     return (HANDLE)-2;
 }
 
+consteval HANDLE NtCurrentProcessToken() {
+    return (HANDLE)-4;
+}
+
 inline constexpr bool success(NTSTATUS val) {
     return !((uint32_t)val & 0x80000000);
 }
@@ -1831,6 +1835,37 @@ struct TOKEN_SOURCE {
     LUID SourceIdentifier;
 };
 
+enum class TOKEN_INFORMATION_CLASS {
+    User = 1,
+    Groups,
+    Privileges,
+    Owner,
+    PrimaryGroup,
+    DefaultDacl,
+    Source,
+    Type,
+    ImpersonationLevel,
+    Statistics,
+    RestrictedSids,
+    SessionId,
+    GroupsAndPrivileges,
+    SessionReference,
+    SandBoxInert,
+    AuditPolicy,
+    Origin,
+    ElevationType,
+    LinkedToken,
+    Elevation,
+    HasRestrictions,
+    AccessInformation,
+    VirtualizationAllowed,
+    VirtualizationEnabled,
+    IntegrityLevel,
+    UIAccess,
+    MandatoryPolicy,
+    LogonSid,
+};
+
 extern "C" {
 
 NTSTATUS NtDisplayString(const UNICODE_STRING* string);
@@ -1989,6 +2024,11 @@ NTSTATUS NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
                        const TOKEN_PRIMARY_GROUP* primary_group,
                        const TOKEN_DEFAULT_DACL* default_dacl,
                        const TOKEN_SOURCE* source);
+NTSTATUS NtQueryInformationToken(HANDLE token_handle,
+                                 TOKEN_INFORMATION_CLASS token_information_class,
+                                 void* token_information,
+                                 uint32_t token_information_length,
+                                 uint32_t* return_length);
 };
 
 };

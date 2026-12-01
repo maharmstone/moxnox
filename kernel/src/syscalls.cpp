@@ -2377,6 +2377,47 @@ nt_status user_NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     return status;
 }
 
+
+extern "C"
+nt_status user_NtQueryInformationToken(HANDLE token_handle,
+                                       TOKEN_INFORMATION_CLASS token_information_class,
+                                       void* token_information,
+                                       uint32_t token_information_length,
+                                       uint32_t* return_length) {
+    NTSTATUS status;
+    unique_ptr<uint8_t[]> buf;
+    uint32_t retlen = 0;
+
+    if (!token_information)
+        token_information_length = 0;
+
+    if (token_information_length > 0) {
+        if (token_information_length > PAGE_SIZE)
+            token_information_length = PAGE_SIZE;
+
+        buf.reset(new uint8_t[token_information_length]);
+        if (!buf)
+            return nt_status::INSUFFICIENT_RESOURCES;
+    }
+
+    status = NtQueryInformationToken(token_handle, token_information_class,
+                                     token_information_length > 0 ? buf.get() : nullptr,
+                                     token_information_length, &retlen);
+    if (success(status)) {
+        if (retlen > 0) {
+            if (!copy_to_process(token_information, buf.get(), retlen))
+                status = nt_status::ACCESS_VIOLATION;
+        }
+    }
+
+    if (return_length) {
+        if (!copy_to_process(return_length, &retlen, sizeof(uint32_t)))
+            status = nt_status::ACCESS_VIOLATION;
+    }
+
+    return status;
+}
+
 extern "C"
 uint64_t maybe_yield_after_syscall(uint64_t syscall_ret) {
     // interrupts are disabled and sync_lock held

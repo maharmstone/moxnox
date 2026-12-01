@@ -2130,3 +2130,74 @@ template<>
 consteval bool format_spec_valid<LUID_AND_ATTRIBUTES>(string_view fmt) {
     return fmt.empty();
 }
+
+export span<char> do_format_arg(span<char> sp, string_view,
+                                TOKEN_INFORMATION_CLASS arg) {
+    switch (arg) {
+        using enum TOKEN_INFORMATION_CLASS;
+
+        case User:
+            return sp_strcpy(sp, "User");
+        case Groups:
+            return sp_strcpy(sp, "Groups");
+        case Privileges:
+            return sp_strcpy(sp, "Privileges");
+        case Owner:
+            return sp_strcpy(sp, "Owner");
+        case PrimaryGroup:
+            return sp_strcpy(sp, "PrimaryGroup");
+        case DefaultDacl:
+            return sp_strcpy(sp, "DefaultDacl");
+        case Source:
+            return sp_strcpy(sp, "Source");
+        case Type:
+            return sp_strcpy(sp, "Type");
+        case ImpersonationLevel:
+            return sp_strcpy(sp, "ImpersonationLevel");
+        case Statistics:
+            return sp_strcpy(sp, "Statistics");
+        case RestrictedSids:
+            return sp_strcpy(sp, "RestrictedSids");
+        case SessionId:
+            return sp_strcpy(sp, "SessionId");
+        case GroupsAndPrivileges:
+            return sp_strcpy(sp, "GroupsAndPrivileges");
+        case SessionReference:
+            return sp_strcpy(sp, "SessionReference");
+        case SandBoxInert:
+            return sp_strcpy(sp, "SandBoxInert");
+        case AuditPolicy:
+            return sp_strcpy(sp, "AuditPolicy");
+        case Origin:
+            return sp_strcpy(sp, "Origin");
+        case ElevationType:
+            return sp_strcpy(sp, "ElevationType");
+        case LinkedToken:
+            return sp_strcpy(sp, "LinkedToken");
+        case Elevation:
+            return sp_strcpy(sp, "Elevation");
+        case HasRestrictions:
+            return sp_strcpy(sp, "HasRestrictions");
+        case AccessInformation:
+            return sp_strcpy(sp, "AccessInformation");
+        case VirtualizationAllowed:
+            return sp_strcpy(sp, "VirtualizationAllowed");
+        case VirtualizationEnabled:
+            return sp_strcpy(sp, "VirtualizationEnabled");
+        case IntegrityLevel:
+            return sp_strcpy(sp, "IntegrityLevel");
+        case UIAccess:
+            return sp_strcpy(sp, "UIAccess");
+        case MandatoryPolicy:
+            return sp_strcpy(sp, "MandatoryPolicy");
+        case LogonSid:
+            return sp_strcpy(sp, "LogonSid");
+        default:
+            return do_format_arg(sp, "", (unsigned int)arg);
+    }
+}
+
+template<>
+consteval bool format_spec_valid<TOKEN_INFORMATION_CLASS>(string_view fmt) {
+    return fmt.empty();
+}
