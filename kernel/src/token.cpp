@@ -2,6 +2,7 @@ module;
 
 export module token;
 
+import nt;
 import objects;
 import object_ref;
 
@@ -13,6 +14,8 @@ public:
         if (--refcount == 0)
             delete this;
     }
+
+    TOKEN_TYPE token_type;
 };
 
 export object_ref create_init_token();

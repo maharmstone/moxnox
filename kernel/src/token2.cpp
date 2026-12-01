@@ -177,6 +177,8 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
 
     object_ref objref{*tk};
 
+    tk->token_type = type;
+
     auto status = t.proc->add_handle(*tk, desired_access, true, h);
     if (!success(status))
         return status;
@@ -190,6 +192,8 @@ object_ref create_init_token() {
     auto tk = new token;
     if (!tk)
         bsod("failed to allocate token");
+
+    tk->token_type = TOKEN_TYPE::Primary;
 
     return object_ref{*tk};
 }

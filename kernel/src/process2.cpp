@@ -3338,11 +3338,16 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
         if (!token)
             return nt_status::INVALID_HANDLE;
 
-        if (token.get().type != object_type::token)
+        auto& tk = static_cast<::token&>(token.get());
+
+        if (tk.type != object_type::token)
             return nt_status::OBJECT_TYPE_MISMATCH;
 
         if (!(token_access & TOKEN_ASSIGN_PRIMARY))
             return nt_status::ACCESS_DENIED;
+
+        if (tk.token_type != TOKEN_TYPE::Primary)
+            return nt_status::BAD_TOKEN_TYPE;
     } else {
         auto& tk = static_cast<process&>(parent.get()).token;
 

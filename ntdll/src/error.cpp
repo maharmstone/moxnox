@@ -187,6 +187,7 @@ uint32_t RtlNtStatusToDosErrorNoTeb(nt_status status) {
         case STACK_BUFFER_OVERRUN:
             return ERROR_STACK_BUFFER_OVERRUN;
         case PROTOCOL_NOT_SUPPORTED:
+        case BAD_TOKEN_TYPE:
             break;
     }
 
