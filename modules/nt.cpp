@@ -1874,7 +1874,7 @@ NTSTATUS NtWaitForMultipleObjects(uint32_t object_count, HANDLE* objects_array,
                                   const LARGE_INTEGER* time_out);
 NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK desired_access, const OBJECT_ATTRIBUTES* object_attributes,
                          HANDLE parent_process, bool inherit_object_table, HANDLE section_handle,
-                         HANDLE debug_port, HANDLE exception_port);
+                         HANDLE debug_port, HANDLE token_handle);
 NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, HANDLE target_process_handle,
                            HANDLE* target_handle, ACCESS_MASK desired_access, uint32_t handle_attributes,
                            uint32_t options);

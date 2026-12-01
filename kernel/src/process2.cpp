@@ -3257,6 +3257,7 @@ extern "C"
 void trace_NtCreateProcess(uintptr_t* args) {
     auto parent_process = (HANDLE)args[0];
     auto section_handle = (HANDLE)args[1];
+    auto token_handle = (HANDLE)args[2];
 
     start_deferred_print();
 
@@ -3264,6 +3265,8 @@ void trace_NtCreateProcess(uintptr_t* args) {
     print_handle(parent_process);
     print(", section_handle = ");
     print_handle(section_handle);
+    print(", token_handle = ");
+    print_handle(token_handle);
     print("\n");
 
     end_deferred_print();
@@ -3272,10 +3275,10 @@ void trace_NtCreateProcess(uintptr_t* args) {
 extern "C"
 NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRIBUTES*,
                          HANDLE parent_process, bool, HANDLE section_handle,
-                         HANDLE, HANDLE) {
+                         HANDLE, HANDLE token_handle) {
     object_ref parent;
 
-    TRACE2("NtCreateProcess", parent_process, section_handle);
+    TRACE3("NtCreateProcess", parent_process, section_handle, token_handle);
 
 #ifdef __aarch64__
     static const uint16_t this_arch = IMAGE_FILE_MACHINE_ARM64;
@@ -3287,7 +3290,6 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
     // FIXME - object_attributes
     // FIXME - inherit_object_table
     // FIXME - debug_port
-    // FIXME - exception_port
 
     if (disallow_new_processes)
         return nt_status::SYSTEM_SHUTDOWN;
@@ -3327,10 +3329,29 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
 
     auto* pg = static_cast<process&>(parent.get()).pg;
 
-    // FIXME - get token from handle if provided
-    auto& token = static_cast<process&>(parent.get()).token;
+    object_ref token;
 
-    auto pptr = new process(*pg, token);
+    if (token_handle != 0) {
+        ACCESS_MASK token_access;
+
+        token = deref_handle(token_handle, token_access);
+        if (!token)
+            return nt_status::INVALID_HANDLE;
+
+        if (token.get().type != object_type::token)
+            return nt_status::OBJECT_TYPE_MISMATCH;
+
+        if (!(token_access & TOKEN_ASSIGN_PRIMARY))
+            return nt_status::ACCESS_DENIED;
+    } else {
+        auto& tk = static_cast<process&>(parent.get()).token;
+
+        tk.acquire();
+
+        token = object_ref{tk};
+    }
+
+    auto pptr = new process(*pg, static_cast<::token&>(token.get()));
     if (!pptr)
         return nt_status::INSUFFICIENT_RESOURCES;
 
