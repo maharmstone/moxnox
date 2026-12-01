@@ -18,6 +18,8 @@ import config;
 
 using namespace std;
 
+static constexpr LUID create_token_privilege = { 2, 0 };
+
 static void print_sid_and_attributes(const SID_AND_ATTRIBUTES& saa) {
     print("[");
 
@@ -139,6 +141,29 @@ void trace_NtCreateToken(uintptr_t* args) {
     end_deferred_print();
 }
 
+static object_ref get_token() {
+    auto& t = *get_current_thread();
+
+    // FIXME - use impersonation token if set
+
+    auto& tk = t.proc->token;
+    tk.acquire();
+
+    return object_ref{tk};
+}
+
+static bool check_privilege(const LUID& priv) {
+    auto objref = get_token();
+    auto& tk = static_cast<token&>(objref.get());
+
+    for (size_t i = 0; i < tk.num_privs; i++) {
+        if (tk.privs[i].LowPart == priv.LowPart && tk.privs[i].HighPart == priv.HighPart)
+            return true;
+    }
+
+    return false;
+}
+
 extern "C"
 nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
                         const OBJECT_ATTRIBUTES* /*object_attributes*/,
@@ -157,7 +182,9 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     TRACE10("NtCreateToken", desired_access, type, auth_id, exp_time, user,
             groups, privileges, owner, primary_group, source);
 
-    // FIXME - check for privilege
+    if (!check_privilege(create_token_privilege))
+        return nt_status::PRIVILEGE_NOT_HELD;
+
     // FIXME - check desired_access is sane
 
     switch (type) {
@@ -211,6 +238,13 @@ object_ref create_init_token() {
         bsod("failed to allocate token");
 
     tk->token_type = TOKEN_TYPE::Primary;
+
+    tk->num_privs = 1;
+    tk->privs.reset(new LUID[1]);
+    if (!tk->privs)
+        bsod("failed to allocate privileges in token");
+
+    tk->privs[0] = create_token_privilege;
 
     return object_ref{*tk};
 }
