@@ -530,6 +530,8 @@ span<char> do_format_arg(span<char> sp, string_view, nt_status arg) {
             return sp_strcpy(sp, "INVALID_PAGE_PROTECTION");
         case nt_status::THREAD_IS_TERMINATING:
             return sp_strcpy(sp, "THREAD_IS_TERMINATING");
+        case nt_status::INVALID_OWNER:
+            return sp_strcpy(sp, "INVALID_OWNER");
         case nt_status::INVALID_PRIMARY_GROUP:
             return sp_strcpy(sp, "INVALID_PRIMARY_GROUP");
         case nt_status::PRIVILEGE_NOT_HELD:

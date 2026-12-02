@@ -32,6 +32,7 @@ public:
     size_t num_groups = 0;
     unique_ptr<MAX_SID[]> groups;
     MAX_SID primary_group;
+    MAX_SID owner;
 };
 
 export object_ref create_init_token();

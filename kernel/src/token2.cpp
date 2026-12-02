@@ -288,6 +288,31 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     memcpy(&tk->primary_group, primary_group->PrimaryGroup,
            sid_length(*primary_group->PrimaryGroup));
 
+    if (!owner || !owner->Owner)
+        tk->owner = tk->user;
+    else {
+        bool valid_owner;
+
+        if (!is_valid_sid(*owner->Owner))
+            return nt_status::INVALID_PARAMETER;
+
+        valid_owner = sid_equal(*user->User.Sid, *owner->Owner);
+
+        if (!valid_owner) {
+            for (size_t i = 0; i < tk->num_groups; i++) {
+                if (sid_equal(*(SID*)&tk->groups[i], *owner->Owner)) {
+                    valid_owner = true;
+                    break;
+                }
+            }
+        }
+
+        if (!valid_owner)
+            return nt_status::INVALID_OWNER;
+
+        memcpy(&tk->owner, owner->Owner, sid_length(*owner->Owner));
+    }
+
     auto status = t.proc->add_handle(*tk, desired_access, true, h);
     if (!success(status))
         return status;
@@ -324,6 +349,8 @@ object_ref create_init_token() {
     tk->groups[0] = ROOT_GROUP;
 
     tk->primary_group = ROOT_GROUP;
+
+    tk->owner = ROOT_SID;
 
     return object_ref{*tk};
 }
