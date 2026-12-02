@@ -2427,6 +2427,13 @@ nt_status user_NtQueryInformationToken(HANDLE token_handle,
                 break;
             }
 
+            case PrimaryGroup: {
+                auto& pg = *(TOKEN_PRIMARY_GROUP*)buf.get();
+
+                pg.PrimaryGroup = (SID*)((uint8_t*)pg.PrimaryGroup - (uint8_t*)&pg + (uint8_t*)token_information);
+                break;
+            }
+
             default:
                 break;
         }

@@ -445,6 +445,28 @@ nt_status token::query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> bu
             return nt_status::SUCCESS;
         }
 
+        case TOKEN_INFORMATION_CLASS::PrimaryGroup: {
+            auto len = sid_length(primary_group);
+            auto reqlen = (uint32_t)(sizeof(TOKEN_PRIMARY_GROUP) + len);
+
+            if (!(access_mask & TOKEN_QUERY))
+                return nt_status::ACCESS_DENIED;
+
+            if (buffer.size() < reqlen) {
+                retlen = reqlen;
+                return nt_status::BUFFER_TOO_SMALL;
+            }
+
+            auto& pg = *(TOKEN_PRIMARY_GROUP*)buffer.data();
+
+            pg.PrimaryGroup = (SID*)(buffer.data() + sizeof(TOKEN_PRIMARY_GROUP));
+
+            memcpy(pg.PrimaryGroup, &primary_group, len);
+            retlen = reqlen;
+
+            return nt_status::SUCCESS;
+        }
+
         default:
             return nt_status::INVALID_INFO_CLASS;
     }
