@@ -307,6 +307,72 @@ static bool handle_getgrgid(client& c, span<const uint8_t> buf) {
     return send_getgrgid_reply(c, g.name, members);
 }
 
+static bool send_getgrent_reply(client& c, gid_t gid, string_view name,
+                                const vector<string>& members) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    auto len = offsetof(getgrent_reply, buf) + name.size();
+
+    for (size_t i = 0; i < members.size(); i++) {
+        if (i != 0)
+            len++;
+
+        len += members[i].size();
+    }
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(getgrent_reply*)replybuf.get();
+
+    reply.type = secctl_type::getgrent_reply;
+    reply.gid = gid;
+    reply.name_len = name.size();
+    reply.num_members = members.size();
+
+    memcpy(reply.buf, name.data(), name.size());
+
+    auto ptr = reply.buf + name.size();
+
+    for (size_t i = 0; i < members.size(); i++) {
+        if (i != 0) {
+            *ptr = 0;
+            ptr++;
+        }
+
+        memcpy(ptr, members[i].data(), members[i].size());
+        ptr += members[i].size();
+    }
+
+    c.out.emplace_back(make_pair(move(replybuf), len));
+
+    return true;
+}
+
+static bool handle_getgrent(client& c, span<const uint8_t> buf) {
+    if (buf.size() < sizeof(getgrent_request))
+        return false;
+
+    auto& req = *(getgrent_request*)buf.data();
+
+    auto it = groups.lower_bound(req.gid);
+
+    if (it == groups.end())
+        return send_getgrent_reply(c, 0, "", {});
+
+    const auto& [gid, g] = *it;
+
+    vector<string> members;
+
+    members.reserve(g.members.size());
+    for (auto u : g.members) {
+        members.push_back(users.at(u).name);
+    }
+
+    return send_getgrent_reply(c, gid, g.name, members);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -456,6 +522,10 @@ unsigned int security_thread(void*) {
 
                             case getgrgid_request:
                                 okay = handle_getgrgid(c, span(buf, (size_t)ret));
+                                break;
+
+                            case getgrent_request:
+                                okay = handle_getgrent(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

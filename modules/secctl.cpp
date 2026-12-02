@@ -74,6 +74,8 @@ enum class secctl_type {
     getgrnam_reply,
     getgrgid_request,
     getgrgid_reply,
+    getgrent_request,
+    getgrent_reply,
 };
 
 struct secctl_msg {
@@ -136,6 +138,17 @@ struct getgrgid_request : secctl_msg {
 };
 
 struct getgrgid_reply : secctl_msg {
+    size_t name_len;
+    size_t num_members;
+    char buf[];
+};
+
+struct getgrent_request : secctl_msg {
+    gid_t gid;
+};
+
+struct getgrent_reply : secctl_msg {
+    gid_t gid;
     size_t name_len;
     size_t num_members;
     char buf[];
