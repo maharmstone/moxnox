@@ -76,6 +76,9 @@ enum class secctl_type {
     getgrgid_reply,
     getgrent_request,
     getgrent_reply,
+    login_request,
+    login_reply_incorrect_password,
+    login_reply_success,
 };
 
 struct secctl_msg {
@@ -152,6 +155,17 @@ struct getgrent_reply : secctl_msg {
     size_t name_len;
     size_t num_members;
     char buf[];
+};
+
+struct login_request : secctl_msg {
+    uid_t uid;
+    char password[];
+};
+
+struct login_reply_incorrect_password : secctl_msg {
+};
+
+struct login_reply_success : secctl_msg {
 };
 
 }

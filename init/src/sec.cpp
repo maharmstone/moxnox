@@ -20,17 +20,28 @@ import print;
 import unique_fd;
 import pagesize;
 import secctl;
+import moxnox_ioctls;
+import ucrtbase;
 
 #undef errno
 import errno;
 
 using namespace std;
 
+struct out_msg {
+    out_msg(unique_ptr<uint8_t[]>& data, size_t len) : data(move(data)), len(len) { }
+    out_msg(unique_ptr<uint8_t[]>& data, size_t len, unique_handle& h) : data(move(data)), len(len), h(move(h)) { }
+
+    unique_ptr<uint8_t[]> data;
+    size_t len;
+    unique_handle h;
+};
+
 struct client {
     client(int fd) : fd(fd) { }
 
     unique_fd fd;
-    list<pair<unique_ptr<uint8_t[]>, size_t>> out;
+    list<out_msg> out;
 };
 
 static bool send_getpwnam_reply(client& c, uid_t uid, gid_t gid, string_view name,
@@ -56,7 +67,7 @@ static bool send_getpwnam_reply(client& c, uid_t uid, gid_t gid, string_view nam
     memcpy(reply.buf + name.size(), dir.data(), dir.size());
     memcpy(reply.buf + name.size() + dir.size(), shell.data(), shell.size());
 
-    c.out.emplace_back(make_pair(move(replybuf), len));
+    c.out.emplace_back(replybuf, len);
 
     return true;
 }
@@ -105,7 +116,7 @@ static bool send_getpwuid_reply(client& c, gid_t gid, string_view name,
     memcpy(reply.buf + name.size(), dir.data(), dir.size());
     memcpy(reply.buf + name.size() + dir.size(), shell.data(), shell.size());
 
-    c.out.emplace_back(make_pair(move(replybuf), len));
+    c.out.emplace_back(replybuf, len);
 
     return true;
 }
@@ -147,7 +158,7 @@ static bool send_getpwent_reply(client& c, uid_t uid, gid_t gid, string_view nam
     memcpy(reply.buf + name.size(), dir.data(), dir.size());
     memcpy(reply.buf + name.size() + dir.size(), shell.data(), shell.size());
 
-    c.out.emplace_back(make_pair(move(replybuf), len));
+    c.out.emplace_back(replybuf, len);
 
     return true;
 }
@@ -206,7 +217,7 @@ static bool send_getgrnam_reply(client& c, gid_t gid, string_view name,
         ptr += members[i].size();
     }
 
-    c.out.emplace_back(make_pair(move(replybuf), len));
+    c.out.emplace_back(replybuf, len);
 
     return true;
 }
@@ -278,7 +289,7 @@ static bool send_getgrgid_reply(client& c, string_view name,
         ptr += members[i].size();
     }
 
-    c.out.emplace_back(make_pair(move(replybuf), len));
+    c.out.emplace_back(replybuf, len);
 
     return true;
 }
@@ -345,7 +356,7 @@ static bool send_getgrent_reply(client& c, gid_t gid, string_view name,
         ptr += members[i].size();
     }
 
-    c.out.emplace_back(make_pair(move(replybuf), len));
+    c.out.emplace_back(replybuf, len);
 
     return true;
 }
@@ -373,6 +384,99 @@ static bool handle_getgrent(client& c, span<const uint8_t> buf) {
     return send_getgrent_reply(c, gid, g.name, members);
 }
 
+static bool handle_login(client& c, span<const uint8_t> buf) {
+    nt_status status;
+    LUID auth_id = { 0, 0 };
+    LARGE_INTEGER exp_time;
+    unique_handle token;
+    TOKEN_PRIVILEGES privs;
+    TOKEN_SOURCE source;
+    TOKEN_USER user;
+    unique_ptr<uint8_t[]> tgbuf;
+    unique_ptr<MAX_SID[]> sidsbuf;
+    TOKEN_PRIMARY_GROUP primary_group;
+    MAX_SID user_sid, group_sid;
+    unique_ptr<uint8_t[]> replybuf;
+
+    // FIXME - require other side to have privilege in order to do this?
+
+    if (buf.size() < sizeof(login_request))
+        return false;
+
+    auto& req = *(login_request*)buf.data();
+    // auto password = string_view(req.password, buf.size() - offsetof(login_request, password));
+
+    auto it = users.find(req.uid);
+    if (it == users.end())
+        return false;
+
+    const auto& [uid, u] = *it;
+
+    // FIXME - check password
+
+    user_sid = uid_to_sid(req.uid);
+    group_sid = gid_to_sid(u.gid);
+
+    exp_time.QuadPart = 0;
+
+    user.User.Sid = (SID*)&user_sid;
+    user.User.Attributes = 0;
+
+    tgbuf.reset(new uint8_t[offsetof(TOKEN_GROUPS, Groups) + (u.groups.size() * sizeof(SID_AND_ATTRIBUTES))]);
+    if (!tgbuf)
+        return false;
+
+    auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+    tg.GroupCount = (uint32_t)u.groups.size();
+
+    if (!u.groups.empty()) {
+        sidsbuf.reset(new MAX_SID[u.groups.size()]);
+        if (!sidsbuf)
+            return false;
+    }
+
+    for (size_t i = 0; i < u.groups.size(); i++) {
+        sidsbuf[i] = gid_to_sid(u.groups[i]);
+
+        tg.Groups[i].Sid = (SID*)&sidsbuf[i];
+        tg.Groups[i].Attributes = 0;
+    }
+
+    privs.PrivilegeCount = 0;
+
+    primary_group.PrimaryGroup = (SID*)&group_sid;
+
+    strcpy(source.SourceName, "Moxnox");
+    source.SourceIdentifier = { 0, 0 };
+
+    {
+        HANDLE h;
+
+        status = NtCreateToken(&h, TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_QUERY_SOURCE,
+                               nullptr, TOKEN_TYPE::Primary, &auth_id, &exp_time,
+                               &user, &tg, &privs, nullptr, &primary_group,
+                               nullptr, &source);
+        if (!success(status))
+            return false;
+
+        token = unique_handle{h};
+    }
+
+    // FIXME - reply sending FD
+    replybuf.reset(new uint8_t[sizeof(login_reply_success)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(login_reply_success*)replybuf.get();
+
+    reply.type = secctl_type::login_reply_success;
+
+    c.out.emplace_back(replybuf, sizeof(login_reply_success), token);
+
+    return true;
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -386,7 +490,7 @@ static void send_error(client& c) {
 
     msg.type = secctl_type::error;
 
-    c.out.emplace_back(make_pair(move(replybuf), sizeof(secctl_msg)));
+    c.out.emplace_back(replybuf, sizeof(secctl_msg));
 }
 
 unsigned int security_thread(void*) {
@@ -528,6 +632,10 @@ unsigned int security_thread(void*) {
                                 okay = handle_getgrent(c, span(buf, (size_t)ret));
                                 break;
 
+                            case login_request:
+                                okay = handle_login(c, span(buf, (size_t)ret));
+                                break;
+
                             default:
                                 break;
                         }
@@ -545,18 +653,58 @@ unsigned int security_thread(void*) {
 
             if (pfds[i].revents & POLLOUT) {
                 while (!c.out.empty()) {
-                    const auto& [msg, len] = c.out.front();
+                    if (c.out.front().h) {
+                        size_t sent_bytes = 0;
+                        iovec vec;
+                        nt_status status;
+                        IO_STATUS_BLOCK iosb;
+                        alignas(MOXNOX_SOCKET_SENDMSG) uint8_t buf[offsetof(MOXNOX_SOCKET_SENDMSG, handles) + sizeof(HANDLE)];
 
-                    auto ret = send(c.fd.get(), (char*)msg.get(), (int)len, 0);
-                    if (ret < 0) {
-                        if (*_errno() == EAGAIN)
+                        auto& p = *(MOXNOX_SOCKET_SENDMSG*)buf;
+
+                        vec.iov_base = c.out.front().data.get();
+                        vec.iov_len = c.out.front().len;
+
+                        p.vec = &vec;
+                        p.vec_count = 1;
+                        p.flags = 0;
+                        p.to = nullptr;
+                        p.tolen = 0;
+                        p.sent_bytes = &sent_bytes;
+                        p.num_handles = 1;
+                        p.handles[0] = c.out.front().h.get();
+
+                        auto h = _get_osfhandle(c.fd.get());
+                        if (h == -1)
                             break;
 
-                        print_stderr("send failed (errno {})\n",
-                                     errno_to_string_view(*_errno()));
+                        status = NtDeviceIoControlFile((HANDLE)h, 0, nullptr, nullptr, &iosb,
+                                                       IOCTL_MOXNOX_SOCKET_SENDMSG, &p,
+                                                       (uint32_t)(offsetof(MOXNOX_SOCKET_SENDMSG, handles) + sizeof(HANDLE)),
+                                                       nullptr, 0);
+                        if (!success(status)) {
+                            if (status == nt_status::CANT_WAIT)
+                                break;
 
-                        pfds[i].revents |= POLLHUP; // so we drop the FD
-                        break;
+                            print_stderr("IOCTL_MOXNOX_SOCKET_SENDMSG returned {}\n",
+                                        status);
+
+                            pfds[i].revents |= POLLHUP; // so we drop the FD
+                            break;
+                        }
+                    } else {
+                        auto ret = send(c.fd.get(), (char*)c.out.front().data.get(),
+                                        (int)c.out.front().len, 0);
+                        if (ret < 0) {
+                            if (*_errno() == EAGAIN)
+                                break;
+
+                            print_stderr("send failed (errno {})\n",
+                                        errno_to_string_view(*_errno()));
+
+                            pfds[i].revents |= POLLHUP; // so we drop the FD
+                            break;
+                        }
                     }
 
                     c.out.pop_front();

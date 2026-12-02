@@ -977,6 +977,7 @@ static bool load_users(const json& j) {
             .dir = dir,
             .shell = shell,
             .gid = gid,
+            .groups = {},
         };
 
         if (users.contains(uid)) {
@@ -1020,6 +1021,7 @@ static bool resolve_group_members(const map<gid_t, vector<string>>& group_member
             }
 
             g.members.push_back(it->second);
+            users.at(it->second).groups.push_back(gid);
         }
     }
 
