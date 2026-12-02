@@ -2434,6 +2434,13 @@ nt_status user_NtQueryInformationToken(HANDLE token_handle,
                 break;
             }
 
+            case Owner: {
+                auto& o = *(TOKEN_OWNER*)buf.get();
+
+                o.Owner = (SID*)((uint8_t*)o.Owner - (uint8_t*)&o + (uint8_t*)token_information);
+                break;
+            }
+
             default:
                 break;
         }

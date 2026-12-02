@@ -494,6 +494,28 @@ nt_status token::query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> bu
             return nt_status::SUCCESS;
         }
 
+        case TOKEN_INFORMATION_CLASS::Owner: {
+            auto len = sid_length(owner);
+            auto reqlen = (uint32_t)(sizeof(TOKEN_OWNER) + len);
+
+            if (!(access_mask & TOKEN_QUERY))
+                return nt_status::ACCESS_DENIED;
+
+            if (buffer.size() < reqlen) {
+                retlen = reqlen;
+                return nt_status::BUFFER_TOO_SMALL;
+            }
+
+            auto& o = *(TOKEN_OWNER*)buffer.data();
+
+            o.Owner = (SID*)(buffer.data() + sizeof(TOKEN_OWNER));
+
+            memcpy(o.Owner, &owner, len);
+            retlen = reqlen;
+
+            return nt_status::SUCCESS;
+        }
+
         default:
             return nt_status::INVALID_INFO_CLASS;
     }
