@@ -21,9 +21,11 @@ using namespace std;
 static char static_buf[1024];
 static char static_buf2[1024];
 
-static size_t user_index = 0;
+static uid_t next_uid = 0;
 static struct passwd pwent;
 static char pwent_buf[1024];
+
+static int getpwent_socket = -1;
 
 extern "C"
 int getpwuid_r(uid_t uid, struct passwd* pwd, char* buf, size_t size,
@@ -313,32 +315,114 @@ char* getlogin(void) {
 
 extern "C"
 void endpwent() {
-    // nop
+    if (getpwent_socket != -1) {
+        close(getpwent_socket);
+        getpwent_socket = -1;
+    }
 
-    user_index = 0;
+    next_uid = 0;
 }
 
 extern "C"
 struct passwd* getpwent(void) {
-    struct passwd* res;
+    getpwent_request req;
+    uint8_t reply[PAGE_SIZE];
 
-    // FIXME
+    if (getpwent_socket == -1) {
+        sockaddr_un un;
 
-    if (user_index > 0)
-        return nullptr;
+        un.sun_family = AF_UNIX;
+        strcpy(un.sun_path, SECCTL_SOCKET_PATH);
 
-    auto ret = getpwuid_r(0, &pwent, pwent_buf, sizeof(pwent_buf), &res);
-    if (ret) {
-        *_errno() = ret;
+        auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+        if (fd < 0)
+            return nullptr;
+
+        if (connect(fd, (sockaddr*)&un, sizeof(un))) {
+            close(fd);
+            return nullptr;
+        }
+
+        getpwent_socket = fd;
+    }
+
+    req.type = secctl_type::getpwent_request;
+    req.uid = next_uid;
+
+    if (auto ret = send(getpwent_socket, (char*)&req, (int)sizeof(req), 0); ret < 0) {
+        close(getpwent_socket);
+        getpwent_socket = -1;
         return nullptr;
     }
 
-    user_index++;
+    auto bytes = recv(getpwent_socket, (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        close(getpwent_socket);
+        getpwent_socket = -1;
+        return nullptr;
+    }
 
-    return res;
+    if ((size_t)bytes < sizeof(secctl_msg)) {
+        close(getpwent_socket);
+        getpwent_socket = -1;
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (msg.type != secctl_type::getpwent_reply) {
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    auto& msg2 = *(getpwent_reply*)reply;
+
+    if ((size_t)bytes < offsetof(getpwent_reply, buf)) {
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    if ((size_t)bytes < offsetof(getpwent_reply, buf) + msg2.name_len + msg2.dir_len + msg2.shell_len) {
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    auto reply_name = string_view(msg2.buf, msg2.name_len);
+    auto reply_dir = string_view(msg2.buf + msg2.name_len, msg2.dir_len);
+    auto reply_shell = string_view(msg2.buf + msg2.name_len + msg2.dir_len,
+                                   msg2.shell_len);
+
+    if (reply_name.empty()) // no such user
+        return nullptr;
+
+    if (sizeof(pwent_buf) < reply_name.size() + 1 + reply_dir.size() + 1 + reply_shell.size() + 1) {
+        *_errno() = ERANGE;
+        return nullptr;
+    }
+
+    memcpy(pwent_buf, reply_name.data(), reply_name.size());
+    pwent_buf[reply_name.size()] = 0;
+
+    memcpy(pwent_buf + reply_name.size() + 1, reply_dir.data(), reply_dir.size());
+    pwent_buf[reply_name.size() + 1 + reply_dir.size()] = 0;
+
+    memcpy(pwent_buf + reply_name.size() + 1 + reply_dir.size() + 1, reply_shell.data(),
+           reply_shell.size());
+    pwent_buf[reply_name.size() + 1 + reply_dir.size() + 1 + reply_shell.size()] = 0;
+
+    pwent.pw_name = pwent_buf;
+    pwent.pw_uid = msg2.uid;
+    pwent.pw_gid = msg2.gid;
+    pwent.pw_dir = pwent_buf + reply_name.size() + 1;
+    pwent.pw_shell = pwent_buf + reply_name.size() + 1 + reply_dir.size() + 1;
+
+    next_uid = msg2.uid + 1;
+
+    return &pwent;
 }
 
 extern "C"
 void setpwent() {
-    user_index = 0;
+    next_uid = 0;
 }
