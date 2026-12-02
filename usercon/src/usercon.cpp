@@ -14,6 +14,7 @@
 #include <pwd.h>
 #include <cmath>
 #include <xkbcommon/xkbcommon.h>
+#include <sys/un.h>
 
 import nt;
 import ntdll;
@@ -33,6 +34,13 @@ import harfbuzz;
 import freetype;
 import emoji;
 import moxnox_ioctls;
+import pe;
+import secctl;
+import unique_fd;
+import ucrtbase;
+
+#undef errno
+import errno;
 
 using namespace std;
 
@@ -196,6 +204,11 @@ static uint32_t bg_colour_index = 0, fg_colour_index = 7;
 static bool bg_bright = false, fg_bright = false, bold = false, italic = false;
 static uint32_t bg_colour = DEFAULT_BG_COLOUR, fg_colour = DEFAULT_FG_COLOUR;
 static bool reverse_video = false;
+
+struct login_thread_context {
+    HANDLE console;
+    unique_handle token;
+};
 
 void do_print(string_view s) {
     auto teb = NtCurrentTeb();
@@ -2005,7 +2018,8 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
                                 const char16_t* environment, optional<HANDLE> orig_stdin,
                                 optional<HANDLE> orig_stdout, optional<HANDLE> orig_stderr,
                                 bool create_suspended, optional<u16string_view> curdir,
-                                unique_handle& proc, unique_handle& thread) {
+                                unique_handle& proc, unique_handle& thread,
+                                HANDLE token) {
     HANDLE h, stdinh = 0, stdouth, stderrh, curdirh = 0;
     unique_handle file, sect, curdiruh;
     OBJECT_ATTRIBUTES oa;
@@ -2056,7 +2070,7 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
     // create process
 
     status = NtCreateProcess(&h, MAXIMUM_ALLOWED, nullptr, NtCurrentProcess(),
-                             false, sect.get(), 0, 0);
+                             false, sect.get(), 0, token);
     if (!success(status))
         return status;
 
@@ -2340,7 +2354,7 @@ static void handle_ctrl_alt_delete(HANDLE client_handle) {
 
     status = create_process(u"/bin/reboot.exe", u"reboot.exe", nullptr,
                             client_handle, client_handle, client_handle,
-                            false, nullopt, proc, thread);
+                            false, nullopt, proc, thread, 0);
     if (!success(status))
         print_stderr("create_process returned {} for reboot.exe\n", status);
 }
@@ -2356,6 +2370,300 @@ static string_view get_os_version() {
     return sv;
 }
 
+static void thread_start(uint32_t (*func)(void*), void* param) {
+    auto ret = func(param);
+
+    RtlExitUserThread((nt_status)ret);
+}
+
+static nt_status create_thread(uint32_t (*start)(void*), void* param,
+                               unique_handle& handle) {
+    nt_status status;
+    HANDLE h;
+    CLIENT_ID client_id;
+    CONTEXT context;
+    INITIAL_TEB initial_teb;
+    void* stack = nullptr;
+    size_t stack_size;
+
+    memset(&initial_teb, 0, sizeof(initial_teb));
+
+    {
+        auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
+        auto& dos_header = *(IMAGE_DOS_HEADER*)peb.ImageBaseAddress;
+        auto& nt_header = *(IMAGE_NT_HEADERS*)((uint8_t*)&dos_header + dos_header.e_lfanew);
+
+        stack_size = 0x100000;
+
+        if (nt_header.OptionalHeader32.Magic == IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+            stack_size = max(stack_size, (size_t)nt_header.OptionalHeader64.SizeOfStackReserve);
+        else
+            stack_size = max(stack_size, (size_t)nt_header.OptionalHeader32.SizeOfStackReserve);
+    }
+
+    status = NtAllocateVirtualMemory(NtCurrentProcess(), &stack, 0, &stack_size,
+                                     MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+    if (!success(status)) {
+        print_stderr("NtAllocateVirtualMemory returned {}\n", status);
+        return status;
+    }
+
+    initial_teb.OldStackBase = nullptr;
+    initial_teb.OldStackLimit = nullptr;
+    initial_teb.StackBase = (uint8_t*)stack + stack_size;
+    initial_teb.StackLimit = (uint8_t*)stack + stack_size;
+    initial_teb.StackAllocationBase = stack;
+
+    memset(&context, 0, sizeof(context));
+#ifdef __aarch64__
+    context.Pc = (uintptr_t)thread_start;
+    context.Sp = (uintptr_t)initial_teb.StackBase - 0x10;
+    context.X0 = (uintptr_t)start;
+    context.X1 = (uintptr_t)param;
+#elifdef __x86_64__
+    context.Rip = (uintptr_t)thread_start;
+    context.Rsp = (uintptr_t)initial_teb.StackBase - 0x28; // 0x20 bytes for MS ABI, 0x8 for return pointer
+    context.EFlags = 0x200;
+    context.Rcx = (uintptr_t)start;
+    context.Rdx = (uintptr_t)param;
+#endif
+    context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
+
+    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, NtCurrentProcess(), &client_id, &context,
+                            &initial_teb, true);
+
+    if (!success(status)) {
+        print_stderr("NtCreateThread returned {}\n", status);
+        return status;
+    }
+
+    handle.reset(h);
+
+    status = NtResumeThread(h, nullptr);
+    if (!success(status)) {
+        print_stderr("NtResumeThread returned {}\n", status);
+        return status;
+    }
+
+    return nt_status::SUCCESS;
+}
+
+template <typename... Args>
+void print_to_handle(HANDLE h, type_identity_t<checker<type_identity_t<Args>...>> fmt, Args&&... args) {
+    char buf[4096];
+    IO_STATUS_BLOCK iosb;
+
+    auto sp = span(buf, sizeof(buf));
+
+    sp = format_to(sp, fmt.sv, forward_as_tuple(std::forward<Args>(args)...));
+
+    auto sv = string_view(buf, (size_t)(sp.data() - buf));
+
+    while (true) {
+        auto status = NtWriteFile(h, 0, nullptr, nullptr, &iosb, sv.data(),
+                                  (uint32_t)sv.size(), nullptr, nullptr);
+
+        if (status == nt_status::USER_APC)
+            continue;
+        else if (!success(status) || iosb.Information == sv.size())
+            return;
+
+        sv = string_view(sv.data() + iosb.Information, sv.size() - iosb.Information);
+    }
+};
+
+static unique_handle get_login_token(HANDLE h, uid_t uid) {
+    unique_fd sock;
+    sockaddr_un un;
+    login_request req;
+    uint8_t reply[PAGE_SIZE];
+    MOXNOX_SOCKET_RECVMSG p;
+    iovec vec;
+    size_t bytes, num_handles;
+    HANDLE token;
+    IO_STATUS_BLOCK iosb;
+    nt_status status;
+    unique_handle ret;
+
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0) {
+        print_to_handle(h, "socket failed (errno {})\n", errno_to_string_view(*_errno()));
+        return {};
+    } else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un))) {
+        print_to_handle(h, "connect failed (errno {})\n", errno_to_string_view(*_errno()));
+        return {};
+    }
+
+    req.type = secctl_type::login_request;
+    req.uid = uid;
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0) {
+        print_to_handle(h, "send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return {};
+    }
+
+    vec.iov_base = reply;
+    vec.iov_len = sizeof(reply);
+
+    num_handles = 1;
+
+    p.vec = &vec;
+    p.vec_count = 1;
+    p.flags = 0;
+    p.from = nullptr;
+    p.fromlen = nullptr;
+    p.recv_bytes = &bytes;
+    p.num_handles = &num_handles;
+    p.handles = &token;
+
+    auto sockh = _get_osfhandle(sock.get());
+    if (sockh == -1) {
+        print_to_handle(h, "failed to get HANDLE for socket\n");
+        return {};
+    }
+
+    while (true) {
+        status = NtDeviceIoControlFile((HANDLE)sockh, 0, nullptr, nullptr, &iosb,
+                                       IOCTL_MOXNOX_SOCKET_RECVMSG, &p,
+                                       sizeof(MOXNOX_SOCKET_RECVMSG), nullptr, 0);
+        if ((status == nt_status::USER_APC && bytes == 0) || status == nt_status::ALERTED)
+            continue;
+        else if (!success(status)) {
+            print_to_handle(h, "IOCTL_MOXNOX_SOCKET_RECVMSG returned {}\n",
+                            status);
+            return {};
+        }
+
+        break;
+    }
+
+    if (bytes < sizeof(secctl_msg)) {
+        print_to_handle(h, "received {} bytes, expected at least {}\n",
+                        bytes, sizeof(secctl_msg));
+        return {};
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (num_handles > 0)
+        ret = unique_handle{token};
+
+    switch (msg.type) {
+        using enum secctl_type;
+
+        case error:
+            print_to_handle(h, "Unspecified error.\n");
+            return {};
+
+        case login_reply_incorrect_password:
+            print_to_handle(h, "Incorrect password.\n");
+            return {};
+
+        case login_reply_success:
+            if (num_handles == 0) {
+                print_to_handle(h, "login succeeded but failed to provide token HANDLE\n");
+                return {};
+            }
+
+            return ret;
+
+        default:
+            print_to_handle(h, "Unhandled message type.\n");
+            return {};
+    }
+}
+
+static uint32_t login_thread(void* ctx) {
+    auto& context = *(login_thread_context*)ctx;
+    char usernamebuf[256];
+    string_view username;
+
+    auto read_line = [&context](span<char> s) -> size_t {
+        IO_STATUS_BLOCK iosb;
+        size_t read = 0;
+
+        while (!s.empty()) {
+            auto status = NtReadFile(context.console, 0, nullptr, nullptr, &iosb,
+                                     s.data(), (uint32_t)s.size(), nullptr,
+                                     nullptr);
+            if (status == nt_status::ALERTED)
+                continue;
+            else if (!success(status)) {
+                print_to_handle(context.console, "NtReadFile returned {}\n", status);
+                return 0;
+            }
+
+            read += iosb.Information;
+
+            if (iosb.Information >= s.size())
+                break;
+
+            bool nl = false;
+            for (size_t i = 0; i < iosb.Information; i++) {
+                if (s[i] == '\n') {
+                    nl = true;
+                    break;
+                }
+            }
+
+            if (nl)
+                break;
+
+            s = span(s.data() + iosb.Information, s.size() - iosb.Information);
+        }
+
+        return read;
+    };
+
+    while (true) {
+        passwd pwd, *res;
+        char buf[PAGE_SIZE];
+
+        // FIXME - also solicit password
+
+        print_to_handle(context.console, "Username: ");
+
+        auto bytes = read_line(span(usernamebuf, sizeof(usernamebuf) - 1));
+
+        username = string_view(usernamebuf, bytes);
+
+        if (auto nl = username.find('\n'); nl != string_view::npos)
+            username = string_view(username.data(), nl);
+
+        if (username.empty())
+            continue;
+
+        usernamebuf[username.size()] = 0;
+
+        auto ret = getpwnam_r(usernamebuf, &pwd, buf, sizeof(buf), &res);
+        if (ret) {
+            print_to_handle(context.console, "\ngetpwnam_r returned {}\n\n",
+                            errno_to_string_view(ret));
+            continue;
+        }
+
+        if (!res) {
+            print_to_handle(context.console, "\nNo such user.\n\n");
+            continue;
+        }
+
+        auto token = get_login_token(context.console, pwd.pw_uid);
+        if (!token) {
+            print_to_handle(context.console, "\n");
+            continue;
+        }
+
+        swap(context.token, token);
+
+        return 0;
+    }
+}
+
 static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
                       void (*flush_func)(), bool& decckm, uint16_t cols,
                       uint16_t rows, HANDLE& console_server_handle) {
@@ -2367,6 +2675,7 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
     NTSTATUS status;
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_IN ptyparams;
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_OUT ptyinfo;
+    unique_handle login_thread_uh;
 
     auto kmsg_recv_func = [recv_func](string_view msg) {
         while (!msg.empty()) {
@@ -2509,13 +2818,13 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
     recv_func(welcome_message2);
     flush_func();
 
-    auto do_run_shell = [&exe, &proc, &client_handle]() -> bool {
+    auto do_run_shell = [&exe, &proc, &client_handle](HANDLE token) -> bool {
         unique_ptr<char16_t[]> u16home;
         size_t u16homelen;
         unique_handle thread;
         nt_status status;
 
-        auto home = getenv("HOME");
+        auto home = getenv("HOME"); // FIXME
         if (home && home[0]) {
             u16homelen = utf8_to_utf16_len(home);
 
@@ -2531,7 +2840,7 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
         status = create_process(exe, exe, nullptr, client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
                                 u16home ? u16string_view(u16home.get(), u16homelen) : optional<u16string_view>{nullopt},
-                                proc, thread);
+                                proc, thread, token);
         if (!success(status)) {
             print_stderr("create_process returned {}\n", status);
             return false;
@@ -2565,151 +2874,218 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
         return true;
     };
 
-    if (!do_run_shell())
-        return;
-
     console_server_handle = server_handle.get();
 
     do {
-        array<HANDLE, 4> objs;
+        login_thread_context ctx;
+        bool quit = false;
 
-        objs[0] = kmsg.get();
-        objs[1] = keyboard_pipe.get();
-        objs[2] = server_handle.get();
-        objs[3] = proc.get();
+        ctx.console = client_handle.get();
 
-        status = NtWaitForMultipleObjects(objs.size(), objs.data(), true,
-                                          true, nullptr);
-        if (status == nt_status::ALERTED)
-            continue;
-
+        status = create_thread(login_thread, &ctx, login_thread_uh);
         if (!success(status)) {
-            print("NtWaitForMultipleObjects returned {}\n", status);
+            print_stderr("create_thread returned {}\n", status);
             return;
         }
 
-        switch ((unsigned int)status - (unsigned int)nt_status::SUCCESS) {
-            case 0: {
-                char s[PAGE_SIZE];
+        do {
+            array<HANDLE, 4> objs;
 
-                // print kmsg data
+            objs[0] = kmsg.get();
+            objs[1] = keyboard_pipe.get();
+            objs[2] = server_handle.get();
 
-                status = NtReadFile(kmsg.get(), 0, nullptr, nullptr,
-                                    &iosb, s, sizeof(s), nullptr, nullptr);
-                if (status == nt_status::ALERTED)
-                    continue;
-                else if (!success(status)) {
-                    print("NtReadFile returned {}\n", status);
-                    return;
+            if (login_thread_uh)
+                objs[3] = login_thread_uh.get();
+            else
+                objs[3] = proc.get();
+
+            status = NtWaitForMultipleObjects(objs.size(), objs.data(), true,
+                                            true, nullptr);
+            if (status == nt_status::ALERTED)
+                continue;
+
+            if (!success(status)) {
+                print("NtWaitForMultipleObjects returned {}\n", status);
+
+                if (login_thread_uh) {
+                    NtTerminateThread(login_thread_uh.get(), status);
+                    NtWaitForSingleObject(login_thread_uh.get(), false, nullptr);
                 }
 
-                if (iosb.Information != 0) {
-                    kmsg_recv_func(string_view(s, iosb.Information));
-                    flush_func();
-                }
-
-                break;
+                return;
             }
 
-            case 1: {
-                input_event_with_id ev;
-                bool cad = false;
+            switch ((unsigned int)status - (unsigned int)nt_status::SUCCESS) {
+                case 0: {
+                    char s[PAGE_SIZE];
 
-                status = NtReadFile(keyboard_pipe.get(), 0, nullptr, nullptr,
-                                    &iosb, &ev, sizeof(ev), nullptr, nullptr);
+                    // print kmsg data
 
-                if (status == nt_status::ALERTED)
-                    continue;
-                else if (!success(status)) {
-                    print("NtReadFile returned {}\n", status);
-                    return;
+                    status = NtReadFile(kmsg.get(), 0, nullptr, nullptr,
+                                        &iosb, s, sizeof(s), nullptr, nullptr);
+                    if (status == nt_status::ALERTED)
+                        continue;
+                    else if (!success(status)) {
+                        print("NtReadFile returned {}\n", status);
+
+                        if (login_thread_uh) {
+                            NtTerminateThread(login_thread_uh.get(), status);
+                            NtWaitForSingleObject(login_thread_uh.get(), false, nullptr);
+                        }
+
+                        return;
+                    }
+
+                    if (iosb.Information != 0) {
+                        kmsg_recv_func(string_view(s, iosb.Information));
+                        flush_func();
+                    }
+
+                    break;
                 }
 
-                span<const char8_t> sp;
-                char8_t k[64];
+                case 1: {
+                    input_event_with_id ev;
+                    bool cad = false;
 
-                if (ev.ev.type == evdev_type::EV_KEY) {
-                    sp = handle_keyboard_event(ev, keymap.get(), keyboard_pipe.get(),
-                                               cad, decckm, k);
-                }
+                    status = NtReadFile(keyboard_pipe.get(), 0, nullptr, nullptr,
+                                        &iosb, &ev, sizeof(ev), nullptr, nullptr);
 
-                if (cad)
-                    handle_ctrl_alt_delete(client_handle.get());
+                    if (status == nt_status::ALERTED)
+                        continue;
+                    else if (!success(status)) {
+                        print("NtReadFile returned {}\n", status);
 
-                if (!sp.empty()) {
-                    IO_STATUS_BLOCK iosb;
-
-                    while (!sp.empty()) {
-                        auto status = NtWriteFile(server_handle.get(), 0, nullptr,
-                                                  nullptr, &iosb, sp.data(),
-                                                  (uint32_t)sp.size(), nullptr,
+                        if (login_thread_uh) {
+                            NtTerminateThread(login_thread_uh.get(), status);
+                            NtWaitForSingleObject(login_thread_uh.get(), false,
                                                   nullptr);
+                        }
+
+                        return;
+                    }
+
+                    span<const char8_t> sp;
+                    char8_t k[64];
+
+                    if (ev.ev.type == evdev_type::EV_KEY) {
+                        sp = handle_keyboard_event(ev, keymap.get(), keyboard_pipe.get(),
+                                                cad, decckm, k);
+                    }
+
+                    if (cad)
+                        handle_ctrl_alt_delete(client_handle.get());
+
+                    if (!sp.empty()) {
+                        IO_STATUS_BLOCK iosb;
+
+                        while (!sp.empty()) {
+                            auto status = NtWriteFile(server_handle.get(), 0, nullptr,
+                                                    nullptr, &iosb, sp.data(),
+                                                    (uint32_t)sp.size(), nullptr,
+                                                    nullptr);
+                            if (status == nt_status::ALERTED)
+                                continue;
+                            else if (!success(status)) {
+                                print("NtWriteFile returned {}\n", status);
+
+                                if (login_thread_uh) {
+                                    NtTerminateThread(login_thread_uh.get(), status);
+                                    NtWaitForSingleObject(login_thread_uh.get(),
+                                                          false, nullptr);
+                                }
+
+                                return;
+                            }
+
+                            if (iosb.Information >= sp.size())
+                                break;
+
+                            sp = span(sp.data() + iosb.Information,
+                                    sp.size() - iosb.Information);
+                        }
+                    }
+
+                    break;
+                }
+
+                case 2: {
+                    do {
+                        char s[PAGE_SIZE];
+                        LARGE_INTEGER timeout;
+
+                        // print pipe data
+
+                        status = NtReadFile(server_handle.get(), 0, nullptr, nullptr,
+                                            &iosb, s, sizeof(s), nullptr, nullptr);
                         if (status == nt_status::ALERTED)
-                            continue;
+                            break;
                         else if (!success(status)) {
-                            print("NtWriteFile returned {}\n", status);
+                            print("NtReadFile returned {}\n", status);
+
+                            if (login_thread_uh) {
+                                NtTerminateThread(login_thread_uh.get(), status);
+                                NtWaitForSingleObject(login_thread_uh.get(),
+                                                      false, nullptr);
+                            }
+
                             return;
                         }
 
-                        if (iosb.Information >= sp.size())
-                            break;
+                        recv_func(string_view(s, iosb.Information));
 
-                        sp = span(sp.data() + iosb.Information,
-                                  sp.size() - iosb.Information);
-                    }
+                        timeout.QuadPart = 0;
+
+                        // go again if still data pending
+                        status = NtWaitForSingleObject(server_handle.get(), true,
+                                                    &timeout);
+                        if (status == nt_status::ALERTED || status == nt_status::TIMEOUT)
+                            break;
+                        else if (!success(status)) {
+                            print("NtWaitForSingleObject returned {}\n", status);
+
+                            if (login_thread_uh) {
+                                NtTerminateThread(login_thread_uh.get(), status);
+                                NtWaitForSingleObject(login_thread_uh.get(),
+                                                      false, nullptr);
+                            }
+
+                            return;
+                        }
+                    } while (false);
+
+                    flush_func();
+
+                    if (status == nt_status::ALERTED)
+                        continue;
+
+                    break;
                 }
 
-                break;
-            }
+                case 3: {
+                    if (login_thread_uh) {
+                        // login thread terminated, launch shell
 
-            case 2: {
-                do {
-                    char s[PAGE_SIZE];
-                    LARGE_INTEGER timeout;
+                        login_thread_uh.reset();
 
-                    // print pipe data
+                        if (!ctx.token) {
+                            // something went wrong, launch login thread again
+                            quit = true;
+                            break;
+                        }
 
-                    status = NtReadFile(server_handle.get(), 0, nullptr, nullptr,
-                                        &iosb, s, sizeof(s), nullptr, nullptr);
-                    if (status == nt_status::ALERTED)
-                        break;
-                    else if (!success(status)) {
-                        print("NtReadFile returned {}\n", status);
-                        return;
+                        if (!do_run_shell(ctx.token.get()))
+                            return;
+                    } else {
+                        // process terminated, start from login thread again
+                        quit = true;
                     }
 
-                    recv_func(string_view(s, iosb.Information));
-
-                    timeout.QuadPart = 0;
-
-                    // go again if still data pending
-                    status = NtWaitForSingleObject(server_handle.get(), true,
-                                                   &timeout);
-                    if (status == nt_status::ALERTED || status == nt_status::TIMEOUT)
-                        break;
-                    else if (!success(status)) {
-                        print("NtWaitForSingleObject returned {}\n", status);
-                        return;
-                    }
-                } while (false);
-
-                flush_func();
-
-                if (status == nt_status::ALERTED)
-                    continue;
-
-                break;
+                    break;
+                }
             }
-
-            case 3: {
-                // process terminated, start again
-
-                if (!do_run_shell())
-                    return;
-
-                break;
-            }
-        }
+        } while (!quit);
     } while (true);
 
     console_server_handle = 0;
@@ -2925,7 +3301,7 @@ static int do_serial_console(const char16_t* exe) {
         status = create_process(exe, exe, nullptr, client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
                                 u16home ? u16string_view(u16home.get(), u16homelen) : optional<u16string_view>{nullopt},
-                                proc, thread);
+                                proc, thread, 0);
         if (!success(status)) {
             print_stderr("create_process returned {}\n", status);
             return false;
