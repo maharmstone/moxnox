@@ -3307,7 +3307,7 @@ nt_status socket::do_recvmsg(span<const uint8_t> inbuf, bool nonblock) {
             return status;
     }
 
-    if (received_handles > 0) {
+    if (received_handles > 0 && num_handles > 0) {
         status2 = t.proc->write_vm(params.handles, hbuf,
                                    (uint32_t)(min(num_handles, received_handles) * sizeof(HANDLE)),
                                    nullptr);
