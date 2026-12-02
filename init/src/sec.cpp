@@ -241,6 +241,72 @@ static bool handle_getgrnam(client& c, span<const uint8_t> buf) {
     return send_getgrnam_reply(c, gid, g.name, members);
 }
 
+static bool send_getgrgid_reply(client& c, string_view name,
+                                const vector<string>& members) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    auto len = offsetof(getgrgid_reply, buf) + name.size();
+
+    for (size_t i = 0; i < members.size(); i++) {
+        if (i != 0)
+            len++;
+
+        len += members[i].size();
+    }
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(getgrgid_reply*)replybuf.get();
+
+    reply.type = secctl_type::getgrgid_reply;
+    reply.name_len = name.size();
+    reply.num_members = members.size();
+
+    memcpy(reply.buf, name.data(), name.size());
+
+    auto ptr = reply.buf + name.size();
+
+    for (size_t i = 0; i < members.size(); i++) {
+        if (i != 0) {
+            *ptr = 0;
+            ptr++;
+        }
+
+        memcpy(ptr, members[i].data(), members[i].size());
+        ptr += members[i].size();
+    }
+
+    c.out.emplace_back(make_pair(move(replybuf), len));
+
+    return true;
+}
+
+static bool handle_getgrgid(client& c, span<const uint8_t> buf) {
+    if (buf.size() < sizeof(getgrgid_request))
+        return false;
+
+    auto& req = *(getgrgid_request*)buf.data();
+
+    auto it = groups.find(req.gid);
+
+    if (it == groups.end())
+        return send_getgrgid_reply(c, "", {});
+
+    auto& g = it->second;
+    vector<string> members;
+
+    members.reserve(g.members.size());
+    for (auto u : g.members) {
+        members.push_back(users.at(u).name);
+    }
+
+    // FIXME - what if message too large for AF_UNIX?
+
+    return send_getgrgid_reply(c, g.name, members);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -386,6 +452,10 @@ unsigned int security_thread(void*) {
 
                             case getgrnam_request:
                                 okay = handle_getgrnam(c, span(buf, (size_t)ret));
+                                break;
+
+                            case getgrgid_request:
+                                okay = handle_getgrgid(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
