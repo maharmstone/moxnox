@@ -2407,10 +2407,28 @@ nt_status user_NtQueryInformationToken(HANDLE token_handle,
                                      token_information_length > 0 ? buf.get() : nullptr,
                                      token_information_length, &retlen);
     if (success(status)) {
-        if (token_information_class == TOKEN_INFORMATION_CLASS::User) {
-            auto& u = *(TOKEN_USER*)buf.get();
+        switch (token_information_class) {
+            using enum TOKEN_INFORMATION_CLASS;
 
-            u.User.Sid = (SID*)((uint8_t*)u.User.Sid - (uint8_t*)&u + (uint8_t*)token_information);
+            case User: {
+                auto& u = *(TOKEN_USER*)buf.get();
+
+                u.User.Sid = (SID*)((uint8_t*)u.User.Sid - (uint8_t*)&u + (uint8_t*)token_information);
+                break;
+            }
+
+            case Groups: {
+                auto& g = *(TOKEN_GROUPS*)buf.get();
+
+                for (uint32_t i = 0; i < g.GroupCount; i++) {
+                    g.Groups[i].Sid = (SID*)((uint8_t*)g.Groups[i].Sid - (uint8_t*)&g + (uint8_t*)token_information);
+                }
+
+                break;
+            }
+
+            default:
+                break;
         }
 
         if (retlen > 0) {

@@ -167,12 +167,16 @@ static bool check_privilege(const LUID& priv) {
     return false;
 }
 
-static bool is_valid_sid(SID& sid) {
+static bool is_valid_sid(const SID& sid) {
     return sid.Revision == 1 && sid.SubAuthorityCount <= SID_MAX_SUB_AUTHORITIES;
 }
 
-static size_t sid_length(SID& sid) {
+static size_t sid_length(const SID& sid) {
     return offsetof(SID, SubAuthority) + (sid.SubAuthorityCount * sizeof(uint32_t));
+}
+
+static size_t sid_length(const MAX_SID& sid) {
+    return sid_length(*(SID*)&sid);
 }
 
 static bool sid_equal(SID& sid1, SID& sid2) {
@@ -385,7 +389,7 @@ nt_status token::query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> bu
                             uint32_t& retlen, ACCESS_MASK access_mask) {
     switch (info_class) {
         case TOKEN_INFORMATION_CLASS::User: {
-            auto len = sid_length(*(SID*)&user);
+            auto len = sid_length(user);
             auto reqlen = (uint32_t)(sizeof(TOKEN_USER) + len);
 
             if (!(access_mask & TOKEN_QUERY))
@@ -402,6 +406,40 @@ nt_status token::query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> bu
             u.User.Attributes = 0;
 
             memcpy(u.User.Sid, &user, len);
+            retlen = reqlen;
+
+            return nt_status::SUCCESS;
+        }
+
+        case TOKEN_INFORMATION_CLASS::Groups: {
+            if (!(access_mask & TOKEN_QUERY))
+                return nt_status::ACCESS_DENIED;
+
+            auto reqlen = (uint32_t)(offsetof(TOKEN_GROUPS, Groups) + (sizeof(SID_AND_ATTRIBUTES) * num_groups));
+
+            for (size_t i = 0; i < num_groups; i++) {
+                reqlen += (uint32_t)sid_length(groups[i]);
+            }
+
+            if (buffer.size() < reqlen) {
+                retlen = reqlen;
+                return nt_status::BUFFER_TOO_SMALL;
+            }
+
+            auto& g = *(TOKEN_GROUPS*)buffer.data();
+
+            g.GroupCount = (uint32_t)num_groups;
+
+            auto ptr = buffer.data() + offsetof(TOKEN_GROUPS, Groups) + (sizeof(SID_AND_ATTRIBUTES) * num_groups);
+
+            for (size_t i = 0; i < num_groups; i++) {
+                g.Groups[i].Attributes = 0;
+                g.Groups[i].Sid = (SID*)ptr;
+
+                memcpy(ptr, &groups[i], sid_length(groups[i]));
+                ptr += sid_length(groups[i]);
+            }
+
             retlen = reqlen;
 
             return nt_status::SUCCESS;
