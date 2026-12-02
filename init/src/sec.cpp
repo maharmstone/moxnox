@@ -168,6 +168,79 @@ static bool handle_getpwent(client& c, span<const uint8_t> buf) {
     return send_getpwent_reply(c, uid, u.gid, u.name, u.dir, u.shell);
 }
 
+static bool send_getgrnam_reply(client& c, gid_t gid, string_view name,
+                                const vector<string>& members) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    auto len = offsetof(getgrnam_reply, buf) + name.size();
+
+    for (size_t i = 0; i < members.size(); i++) {
+        if (i != 0)
+            len++;
+
+        len += members[i].size();
+    }
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(getgrnam_reply*)replybuf.get();
+
+    reply.type = secctl_type::getgrnam_reply;
+    reply.gid = gid;
+    reply.name_len = name.size();
+    reply.num_members = members.size();
+
+    memcpy(reply.buf, name.data(), name.size());
+
+    auto ptr = reply.buf + name.size();
+
+    for (size_t i = 0; i < members.size(); i++) {
+        if (i != 0) {
+            *ptr = 0;
+            ptr++;
+        }
+
+        memcpy(ptr, members[i].data(), members[i].size());
+        ptr += members[i].size();
+    }
+
+    c.out.emplace_back(make_pair(move(replybuf), len));
+
+    return true;
+}
+
+static bool handle_getgrnam(client& c, span<const uint8_t> buf) {
+    if (buf.size() < offsetof(getgrnam_request, name))
+        return false;
+
+    auto& req = *(getgrnam_request*)buf.data();
+
+    if (req.name_len > buf.size() - offsetof(getgrnam_request, name))
+        return false;
+
+    auto sv = string_view(req.name, req.name_len);
+
+    auto it = group_lookup.find(sv);
+
+    if (it == group_lookup.end())
+        return send_getgrnam_reply(c, 0, "", {});
+
+    auto gid = it->second;
+    auto& g = groups.at(gid);
+    vector<string> members;
+
+    members.reserve(g.members.size());
+    for (auto u : g.members) {
+        members.push_back(users.at(u).name);
+    }
+
+    // FIXME - what if message too large for AF_UNIX?
+
+    return send_getgrnam_reply(c, gid, g.name, members);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -309,6 +382,10 @@ unsigned int security_thread(void*) {
 
                             case getpwent_request:
                                 okay = handle_getpwent(c, span(buf, (size_t)ret));
+                                break;
+
+                            case getgrnam_request:
+                                okay = handle_getgrnam(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

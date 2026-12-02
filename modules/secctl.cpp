@@ -70,6 +70,8 @@ enum class secctl_type {
     getpwuid_reply,
     getpwent_request,
     getpwent_reply,
+    getgrnam_request,
+    getgrnam_reply,
 };
 
 struct secctl_msg {
@@ -112,6 +114,18 @@ struct getpwent_reply : secctl_msg {
     size_t name_len;
     size_t dir_len;
     size_t shell_len;
+    char buf[];
+};
+
+struct getgrnam_request : secctl_msg {
+    size_t name_len;
+    char name[];
+};
+
+struct getgrnam_reply : secctl_msg {
+    gid_t gid;
+    size_t name_len;
+    size_t num_members;
     char buf[];
 };
 
