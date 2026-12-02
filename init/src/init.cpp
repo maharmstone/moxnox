@@ -924,6 +924,11 @@ static bool load_config() {
                 }
 
                 uid = (uid_t)v;
+
+                if (uid == 4294967295) { // so getpwent doesn't wrap
+                    print_stderr("config data $.users[].uid has invalid value\n");
+                    return false;
+                }
             } else {
                 print_stderr("config data $.users[].uid missing\n");
                 return false;

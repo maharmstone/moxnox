@@ -121,6 +121,50 @@ static bool handle_getpwuid(client& c, span<const uint8_t> buf) {
     return send_getpwuid_reply(c, 0, u.name, u.dir, u.shell);
 }
 
+static bool send_getpwent_reply(client& c, uid_t uid, gid_t gid, string_view name,
+                                string_view dir, string_view shell) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    auto len = offsetof(getpwent_reply, buf) + name.size() + dir.size() + shell.size();
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(getpwent_reply*)replybuf.get();
+
+    reply.type = secctl_type::getpwent_reply;
+    reply.uid = uid;
+    reply.gid = gid;
+    reply.name_len = name.size();
+    reply.dir_len = dir.size();
+    reply.shell_len = shell.size();
+
+    memcpy(reply.buf, name.data(), name.size());
+    memcpy(reply.buf + name.size(), dir.data(), dir.size());
+    memcpy(reply.buf + name.size() + dir.size(), shell.data(), shell.size());
+
+    c.out.emplace_back(make_pair(move(replybuf), len));
+
+    return true;
+}
+
+static bool handle_getpwent(client& c, span<const uint8_t> buf) {
+    if (buf.size() < sizeof(getpwent_request))
+        return false;
+
+    auto& req = *(getpwent_request*)buf.data();
+
+    auto it = users.lower_bound(req.uid);
+
+    if (it == users.end())
+        return send_getpwent_reply(c, 0, 0, "", "", "");
+
+    const auto& [uid, u] = *it;
+
+    return send_getpwent_reply(c, uid, 0, u.name, u.dir, u.shell);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -250,12 +294,18 @@ unsigned int security_thread(void*) {
                         auto& msg = *(secctl_msg*)buf;
 
                         switch (msg.type) {
-                            case secctl_type::getpwnam_request:
+                            using enum secctl_type;
+
+                            case getpwnam_request:
                                 okay = handle_getpwnam(c, span(buf, (size_t)ret));
                                 break;
 
-                            case secctl_type::getpwuid_request:
+                            case getpwuid_request:
                                 okay = handle_getpwuid(c, span(buf, (size_t)ret));
+                                break;
+
+                            case getpwent_request:
+                                okay = handle_getpwent(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
