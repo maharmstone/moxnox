@@ -41,6 +41,10 @@ constexpr uid_t sid_to_uid(const SID& sid) {
     return UID_NOBODY;
 }
 
+constexpr MAX_SID gid_to_sid(gid_t gid) {
+    return MAX_SID{ 1, 2, SID_AUTH, { 2, gid } }; // S-1-22-2-x
+}
+
 enum class secctl_type {
     error,
     getpwnam_request,

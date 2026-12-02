@@ -715,17 +715,20 @@ static unique_handle create_token() {
     TOKEN_SOURCE source;
 
     static constexpr auto ROOT_SID = uid_to_sid(0);
+    static constexpr auto ROOT_GROUP_SID = gid_to_sid(0);
 
     exp_time.QuadPart = 0;
 
     user.User.Sid = (SID*)&ROOT_SID;
     user.User.Attributes = 0;
 
-    groups.GroupCount = 0;
+    groups.GroupCount = 1;
+    groups.Groups[0].Sid = (SID*)&ROOT_GROUP_SID;
+    groups.Groups[0].Attributes = 0;
 
     privs.PrivilegeCount = 0;
 
-    primary_group.PrimaryGroup = (SID*)&ROOT_SID; // FIXME
+    primary_group.PrimaryGroup = (SID*)&ROOT_GROUP_SID;
 
     strcpy(source.SourceName, "Moxnox");
     source.SourceIdentifier = { 0, 0 };
