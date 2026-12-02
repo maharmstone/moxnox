@@ -29,6 +29,9 @@ public:
     size_t num_privs = 0;
     unique_ptr<LUID[]> privs;
     MAX_SID user;
+    size_t num_groups = 0;
+    unique_ptr<MAX_SID[]> groups;
+    MAX_SID primary_group;
 };
 
 export object_ref create_init_token();

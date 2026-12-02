@@ -175,6 +175,16 @@ static size_t sid_length(SID& sid) {
     return offsetof(SID, SubAuthority) + (sid.SubAuthorityCount * sizeof(uint32_t));
 }
 
+static bool sid_equal(SID& sid1, SID& sid2) {
+    auto len1 = sid_length(sid1);
+    auto len2 = sid_length(sid2);
+
+    if (len1 != len2)
+        return false;
+
+    return !memcmp(&sid1, &sid2, len1);
+}
+
 extern "C"
 nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
                         const OBJECT_ATTRIBUTES* /*object_attributes*/,
@@ -188,6 +198,7 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
                         const TOKEN_SOURCE* source) {
     auto& t = *get_current_thread();
     handle_t h;
+    bool found_primary = false;
 
     // FIXME - also trace default_dacl
     TRACE10("NtCreateToken", desired_access, type, auth_id, exp_time, user,
@@ -211,6 +222,9 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
         return nt_status::INVALID_PARAMETER;
 
     if (!user->User.Sid || !is_valid_sid(*user->User.Sid))
+        return nt_status::INVALID_PARAMETER;
+
+    if (!primary_group->PrimaryGroup || !is_valid_sid(*primary_group->PrimaryGroup))
         return nt_status::INVALID_PARAMETER;
 
     auto tk = new token;
@@ -239,6 +253,37 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
 
     memcpy(&tk->user, user->User.Sid, sid_length(*user->User.Sid));
 
+    tk->num_groups = groups->GroupCount;
+
+    if (tk->num_groups > 0) {
+        tk->groups.reset(new MAX_SID[tk->num_groups]);
+        if (!tk->groups) {
+            print("new failed\n");
+            return nt_status::INSUFFICIENT_RESOURCES;
+        }
+
+        for (size_t i = 0; i < groups->GroupCount; i++) {
+            if (!groups->Groups[i].Sid || !is_valid_sid(*groups->Groups[i].Sid))
+                return nt_status::INVALID_PARAMETER;
+
+            memcpy(&tk->groups[i], groups->Groups[i].Sid,
+                   sid_length(*groups->Groups[i].Sid));
+
+            if (sid_equal(*groups->Groups[i].Sid, *primary_group->PrimaryGroup))
+                found_primary = true;
+        }
+
+    }
+
+    if (!found_primary)
+        found_primary = sid_equal(*user->User.Sid, *primary_group->PrimaryGroup);
+
+    if (!found_primary)
+        return nt_status::INVALID_PRIMARY_GROUP;
+
+    memcpy(&tk->primary_group, primary_group->PrimaryGroup,
+           sid_length(*primary_group->PrimaryGroup));
+
     auto status = t.proc->add_handle(*tk, desired_access, true, h);
     if (!success(status))
         return status;
@@ -250,6 +295,7 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
 
 object_ref create_init_token() {
     static constexpr auto ROOT_SID = uid_to_sid(0);
+    static constexpr auto ROOT_GROUP = gid_to_sid(0);
 
     auto tk = new token;
     if (!tk)
@@ -265,6 +311,15 @@ object_ref create_init_token() {
     tk->privs[0] = create_token_privilege;
 
     tk->user = ROOT_SID;
+
+    tk->num_groups = 1;
+    tk->groups.reset(new MAX_SID[1]);
+    if (!tk->groups)
+        bsod("failed to allocate groups in token");
+
+    tk->groups[0] = ROOT_GROUP;
+
+    tk->primary_group = ROOT_GROUP;
 
     return object_ref{*tk};
 }
