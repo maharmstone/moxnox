@@ -36,9 +36,22 @@ uid_t getuid() {
 
 extern "C"
 gid_t getgid() {
-    // FIXME
+    nt_status status;
 
-    return 0;
+    struct {
+        TOKEN_PRIMARY_GROUP group;
+        char sid[68];
+    } buf;
+
+    status = NtQueryInformationToken(NtCurrentProcessToken(),
+                                     TOKEN_INFORMATION_CLASS::PrimaryGroup,
+                                     &buf, sizeof(buf), nullptr);
+    if (!success(status)) {
+        // can't return error
+        return GID_NOBODY;
+    }
+
+    return sid_to_gid(*buf.group.PrimaryGroup);
 }
 
 extern "C"

@@ -12,6 +12,7 @@ export {
 constexpr char SECCTL_SOCKET_PATH[] = "/run/secctl";
 
 constexpr uid_t UID_NOBODY = -2;
+constexpr gid_t GID_NOBODY = -2;
 constexpr SID_IDENTIFIER_AUTHORITY SID_AUTH = { 0, 0, 0, 0, 0, 22 };
 
 struct MAX_SID {
@@ -43,6 +44,22 @@ constexpr uid_t sid_to_uid(const SID& sid) {
 
 constexpr MAX_SID gid_to_sid(gid_t gid) {
     return MAX_SID{ 1, 2, SID_AUTH, { 2, gid } }; // S-1-22-2-x
+}
+
+constexpr gid_t sid_to_gid(const SID& sid) {
+    // S-1-22-2-x
+    if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&
+        sid.IdentifierAuthority.Value[0] == SID_AUTH.Value[0] &&
+        sid.IdentifierAuthority.Value[1] == SID_AUTH.Value[1] &&
+        sid.IdentifierAuthority.Value[2] == SID_AUTH.Value[2] &&
+        sid.IdentifierAuthority.Value[3] == SID_AUTH.Value[3] &&
+        sid.IdentifierAuthority.Value[4] == SID_AUTH.Value[4] &&
+        sid.IdentifierAuthority.Value[5] == SID_AUTH.Value[5] &&
+        sid.SubAuthority[0] == 2) {
+        return (gid_t)sid.SubAuthority[1];
+    }
+
+    return GID_NOBODY;
 }
 
 enum class secctl_type {
