@@ -2,20 +2,26 @@
 #include <unistd.h>
 #include <string.h>
 #include <grp.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #include <memory>
+#include <string_view>
 
 import nt;
 import ucrtbase;
 import secctl;
+import pagesize;
 
 #undef errno
 import errno;
 
 using namespace std;
 
-static size_t group_index = 0;
+static gid_t next_gid = 0;
 static struct group grent;
-static const char* grent_mem[] = { "root", nullptr };
+alignas(8) static char grent_buf[1024];
+
+static int getgrent_socket = -1;
 
 extern "C"
 uid_t getuid() {
@@ -117,30 +123,136 @@ int getresgid(gid_t* rgid, gid_t* egid, gid_t* sgid) {
 
 extern "C"
 void endgrent() {
-    // nop
+    if (getgrent_socket != -1) {
+        close(getgrent_socket);
+        getgrent_socket = -1;
+    }
 
-    group_index = 0;
+    next_gid = 0;
 }
 
 extern "C"
 struct group* getgrent() {
-    // FIXME
+    getgrent_request req;
+    uint8_t reply[PAGE_SIZE];
+    size_t needed_size;
 
-    if (group_index > 0)
+    if (getgrent_socket == -1) {
+        sockaddr_un un;
+
+        un.sun_family = AF_UNIX;
+        strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+        auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+        if (fd < 0)
+            return nullptr;
+
+        if (connect(fd, (sockaddr*)&un, sizeof(un))) {
+            close(fd);
+            return nullptr;
+        }
+
+        getgrent_socket = fd;
+    }
+
+    req.type = secctl_type::getgrent_request;
+    req.gid = next_gid;
+
+    if (auto ret = send(getgrent_socket, (char*)&req, (int)sizeof(req), 0); ret < 0) {
+        close(getgrent_socket);
+        getgrent_socket = -1;
+        return nullptr;
+    }
+
+    auto bytes = recv(getgrent_socket, (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        close(getgrent_socket);
+        getgrent_socket = -1;
+        return nullptr;
+    }
+
+    if ((size_t)bytes < sizeof(secctl_msg)) {
+        close(getgrent_socket);
+        getgrent_socket = -1;
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (msg.type != secctl_type::getgrent_reply) {
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    auto& msg2 = *(getgrent_reply*)reply;
+
+    if ((size_t)bytes < offsetof(getgrent_reply, buf)) {
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    if ((size_t)bytes < offsetof(getgrent_reply, buf) + msg2.name_len) {
+        *_errno() = EIO;
+        return nullptr;
+    }
+
+    auto reply_name = string_view(msg2.buf, msg2.name_len);
+    auto reply_members = string_view(msg2.buf + msg2.name_len, bytes - offsetof(getgrent_reply, buf) - msg2.name_len);
+
+    if (reply_name.empty()) // no such group
         return nullptr;
 
-    grent.gr_name = (char*)"root";
-    grent.gr_gid = 0;
-    grent.gr_mem = (char**)grent_mem;
+    needed_size = reply_name.size() + 1;
+    needed_size += (msg2.num_members + 1) * sizeof(char*);
 
-    group_index++;
+    if (msg2.num_members > 0)
+        needed_size += reply_members.size() + 1;
+
+    if (sizeof(grent_buf) < needed_size) {
+        *_errno() = ERANGE;
+        return nullptr;
+    }
+
+    auto members = (char**)grent_buf;
+
+    auto ptr = grent_buf + (sizeof(char*) * (msg2.num_members + 1));
+    auto m = reply_members;
+
+    for (size_t i = 0; i < msg2.num_members; i++) {
+        members[i] = ptr;
+
+        auto zero = m.find('\0');
+
+        if (zero == string_view::npos) {
+            memcpy(ptr, m.data(), m.size());
+            ptr[m.size()] = 0;
+            ptr += m.size() + 1;
+        } else {
+            memcpy(ptr, m.data(), zero + 1);
+            ptr += zero + 1;
+
+            m = string_view(m.data() + zero + 1, m.size() - zero - 1);
+        }
+    }
+
+    members[msg2.num_members] = nullptr;
+
+    grent.gr_name = ptr;
+    grent.gr_gid = msg2.gid;
+    grent.gr_mem = members;
+
+    memcpy(grent.gr_name, reply_name.data(), reply_name.size());
+    grent.gr_name[reply_name.size()] = 0;
+
+    next_gid = msg2.gid + 1;
 
     return &grent;
 }
 
 extern "C"
 void setgrent() {
-    group_index = 0;
+    next_gid = 0;
 }
 
 extern "C"
