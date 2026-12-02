@@ -105,11 +105,9 @@ int getresuid(uid_t* ruid, uid_t* euid, uid_t* suid) {
 
 extern "C"
 int getresgid(gid_t* rgid, gid_t* egid, gid_t* sgid) {
-    // FIXME
-
-    *rgid = 0;
-    *egid = 0;
-    *sgid = 0;
+    *rgid = getgid();
+    *egid = getegid();
+    *sgid = *rgid;
 
     return 0;
 }
