@@ -2,6 +2,7 @@
 #include <unistd.h>
 #include <string.h>
 #include <grp.h>
+#include <memory>
 
 import nt;
 import ucrtbase;
@@ -9,6 +10,8 @@ import secctl;
 
 #undef errno
 import errno;
+
+using namespace std;
 
 static size_t group_index = 0;
 static struct group grent;
@@ -233,13 +236,71 @@ int setresgid(gid_t rgid, gid_t egid, gid_t sgid) {
 }
 
 extern "C"
-int getgroups(int gidsetsize, gid_t* /*grouplist*/) {
+int getgroups(int gidsetsize, gid_t* grouplist) {
+    nt_status status;
+    uint32_t retlen;
+    gid_t primary_group = getgid();
+    unique_ptr<uint8_t[]> buf;
+
     if (gidsetsize < 0) {
         *_errno() = EINVAL;
         return -1;
     }
 
-    // FIXME
+    status = NtQueryInformationToken(NtCurrentProcessToken(),
+                                     TOKEN_INFORMATION_CLASS::Groups,
+                                     nullptr, 0, &retlen);
+    if (status != nt_status::BUFFER_TOO_SMALL) {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
 
-    return 0;
+    buf.reset(new uint8_t[retlen]);
+    if (!buf) {
+        *_errno() = ENOMEM;
+        return -1;
+    }
+
+    status = NtQueryInformationToken(NtCurrentProcessToken(),
+                                     TOKEN_INFORMATION_CLASS::Groups,
+                                     buf.get(), retlen, nullptr);
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    auto& g = *(TOKEN_GROUPS*)buf.get();
+    size_t count = 0;
+
+    for (uint32_t i = 0; i < g.GroupCount; i++) {
+        auto gid = sid_to_gid(*g.Groups[i].Sid);
+
+        if (gid == GID_NOBODY || gid == primary_group)
+            continue;
+
+        count++;
+    }
+
+    if (count == 0)
+        return 0;
+
+    if (gidsetsize == 0)
+        return (int)count;
+
+    if ((size_t)gidsetsize < count) {
+        *_errno() = EINVAL;
+        return -1;
+    }
+
+    for (uint32_t i = 0; i < g.GroupCount; i++) {
+        auto gid = sid_to_gid(*g.Groups[i].Sid);
+
+        if (gid == GID_NOBODY || gid == primary_group)
+            continue;
+
+        *grouplist = gid;
+        grouplist++;
+    }
+
+    return (int)count;
 }
