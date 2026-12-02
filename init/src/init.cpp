@@ -799,6 +799,11 @@ static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members
                 print_stderr("config data $.groups[].name was an empty string\n");
                 return false;
             }
+
+            if (name.find('\0') != string::npos) {
+                print_stderr("config data $.groups[].name contains NUL\n");
+                return false;
+            }
         } else {
             print_stderr("config data $.groups[].name missing\n");
             return false;
