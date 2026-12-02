@@ -219,28 +219,96 @@ struct passwd* getpwnam(const char* name) {
 extern "C"
 int getgrgid_r(gid_t gid, struct group* grp, char* buf, size_t size,
                struct group** result) {
-    static const char NAME[] = "root";
-    static const char MEMBER[] = "root";
+    unique_fd sock;
+    sockaddr_un un;
+    uint8_t reply[PAGE_SIZE];
+    size_t needed_size;
+    getgrgid_request req;
 
-    if (gid != 0) {
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0)
+        return *_errno();
+    else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un)))
+        return *_errno();
+
+    req.type = secctl_type::getgrgid_request;
+    req.gid = gid;
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0)
+        return *_errno();
+
+    auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+    if (bytes < 0)
+        return *_errno();
+
+    if ((size_t)bytes < sizeof(secctl_msg))
+        return EIO;
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (msg.type != secctl_type::getgrgid_reply)
+        return EIO;
+
+    auto& msg2 = *(getgrgid_reply*)reply;
+
+    if ((size_t)bytes < offsetof(getgrgid_reply, buf))
+        return EIO;
+
+    if ((size_t)bytes < offsetof(getgrgid_reply, buf) + msg2.name_len)
+        return EIO;
+
+    auto reply_name = string_view(msg2.buf, msg2.name_len);
+    auto reply_members = string_view(msg2.buf + msg2.name_len, bytes - offsetof(getgrgid_reply, buf) - msg2.name_len);
+
+    if (reply_name.empty()) { // no such group
         *result = nullptr;
         return 0;
     }
 
-    // FIXME - gr_mem array ought to be aligned
+    needed_size = reply_name.size() + 1;
+    needed_size += (msg2.num_members + 1) * sizeof(char*);
 
-    if (size < sizeof(NAME) + sizeof(MEMBER) + (2 * sizeof(char*)))
+    if (msg2.num_members > 0)
+        needed_size += reply_members.size() + 1;
+
+    if (size < needed_size)
         return ERANGE;
 
-    memcpy(buf, NAME, sizeof(NAME));
-    memcpy(buf + sizeof(NAME), MEMBER, sizeof(MEMBER));
+    auto members = (char**)buf;
 
-    grp->gr_name = buf;
+    auto ptr = buf + (sizeof(char*) * (msg2.num_members + 1));
+    auto m = reply_members;
+
+    for (size_t i = 0; i < msg2.num_members; i++) {
+        members[i] = ptr;
+
+        auto zero = m.find('\0');
+
+        if (zero == string_view::npos) {
+            memcpy(ptr, m.data(), m.size());
+            ptr[m.size()] = 0;
+            ptr += m.size() + 1;
+        } else {
+            memcpy(ptr, m.data(), zero + 1);
+            ptr += zero + 1;
+
+            m = string_view(m.data() + zero + 1, m.size() - zero - 1);
+        }
+    }
+
+    members[msg2.num_members] = nullptr;
+
+    grp->gr_name = ptr;
     grp->gr_gid = gid;
-    grp->gr_mem = (char**)(buf + sizeof(NAME) + sizeof(MEMBER));
+    grp->gr_mem = members;
 
-    grp->gr_mem[0] = buf + sizeof(NAME);
-    grp->gr_mem[1] = nullptr;
+    memcpy(grp->gr_name, reply_name.data(), reply_name.size());
+    grp->gr_name[reply_name.size()] = 0;
 
     *result = grp;
 
@@ -370,7 +438,7 @@ struct group* getgrgid(gid_t gid) {
 extern "C"
 struct group* getgrnam(const char* name) {
     static struct group grp;
-    static char buf[1024];
+    alignas(8) static char buf[1024];
     struct group* result;
 
     if (getgrnam_r(name, &grp, buf, sizeof(buf), &result) != 0)
