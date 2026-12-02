@@ -40,6 +40,12 @@ static const string_view default_config = R"({
             "name": "root",
             "shell": "/bin/bash.exe",
             "uid": 0
+        },
+        {
+            "dir": "/",
+            "name": "nobody",
+            "shell": "/bin/false.exe",
+            "uid": 4294967294
         }
     ]
 }
