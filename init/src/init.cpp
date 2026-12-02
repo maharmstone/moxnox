@@ -34,15 +34,34 @@ static span<char16_t> environment;
 static unique_handle token;
 
 static const string_view default_config = R"({
+    "groups": [
+        {
+            "gid": 0,
+            "name": "root",
+            "members": ["root"]
+        },
+        {
+            "gid": 1000,
+            "name": "users",
+            "members": []
+        },
+        {
+            "gid": 4294967294,
+            "name": "nobody",
+            "members": ["nobody"]
+        }
+    ],
     "users": [
         {
             "dir": "/root",
+            "group": "root",
             "name": "root",
             "shell": "/bin/bash.exe",
             "uid": 0
         },
         {
             "dir": "/",
+            "group": "nobody",
             "name": "nobody",
             "shell": "/bin/false.exe",
             "uid": 4294967294
@@ -745,6 +764,263 @@ static unique_handle create_token() {
     return unique_handle{h};
 }
 
+static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members) {
+    auto gj = j.find("groups");
+
+    if (gj == j.end())
+        return true;
+
+    if (gj->type() != json::value_t::array) {
+        print_stderr("config data $.groups was not an array\n");
+        return false;
+    }
+
+    for (const auto& g : *gj) {
+        string name;
+        gid_t gid;
+        vector<string> members;
+
+        if (g.type() != json::value_t::object) {
+            print_stderr("config data $.groups[] was not an object\n");
+            return false;
+        }
+
+        if (g.contains("name")) {
+            auto& v = g.at("name");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.groups[].name was not a string\n");
+                return false;
+            }
+
+            name = (string)v;
+
+            if (name.empty()) {
+                print_stderr("config data $.groups[].name was an empty string\n");
+                return false;
+            }
+        } else {
+            print_stderr("config data $.groups[].name missing\n");
+            return false;
+        }
+
+        if (g.contains("gid")) {
+            auto& v = g.at("gid");
+
+            if (v.type() != json::value_t::number_unsigned) {
+                print_stderr("config data $.groups[].gid was not an unsigned integer\n");
+                return false;
+            }
+
+            gid = (gid_t)v;
+
+            if (gid == 4294967295) { // so getgrent doesn't wrap
+                print_stderr("config data $.groups[].gid has invalid value\n");
+                return false;
+            }
+        } else {
+            print_stderr("config data $.groups[].gid missing\n");
+            return false;
+        }
+
+        if (g.contains("members")) {
+            auto& v = g.at("members");
+
+            if (v.type() != json::value_t::array) {
+                print_stderr("config data $.groups[].members was not an array\n");
+                return false;
+            }
+
+            for (const auto& s : v) {
+                if (s.type() != json::value_t::string) {
+                    print_stderr("config data $.groups[].members[] was not a string\n");
+                    return false;
+                }
+
+                members.emplace_back((string)s);
+            }
+        }
+
+        auto s = group{
+            .name = name,
+            .members = {},
+        };
+
+        if (groups.contains(gid)) {
+            print_stderr("config data $.groups contains multiple entries with gid {}\n", gid);
+            return false;
+        }
+
+        if (group_lookup.contains(name)) {
+            print_stderr("config data $.groups contains multiple entries called {}\n", string_view(name));
+            return false;
+        }
+
+        groups.emplace(gid, s);
+        group_lookup.emplace(name, gid);
+
+        group_members.emplace(gid, move(members));
+    }
+
+    return true;
+}
+
+static bool load_users(const json& j) {
+    auto uj = j.find("users");
+
+    if (uj == j.end())
+        return true;
+
+    if (uj->type() != json::value_t::array) {
+        print_stderr("config data $.users was not an array\n");
+        return false;
+    }
+
+    for (const auto& u : *uj) {
+        string dir, name, shell;
+        uid_t uid;
+        gid_t gid;
+
+        if (u.type() != json::value_t::object) {
+            print_stderr("config data $.users[] was not an object\n");
+            return false;
+        }
+
+        if (u.contains("dir")) {
+            auto& v = u.at("dir");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.users[].dir was not a string\n");
+                return false;
+            }
+
+            dir = (string)v;
+        }
+
+        if (u.contains("name")) {
+            auto& v = u.at("name");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.users[].name was not a string\n");
+                return false;
+            }
+
+            name = (string)v;
+
+            if (name.empty()) {
+                print_stderr("config data $.users[].name was an empty string\n");
+                return false;
+            }
+        } else {
+            print_stderr("config data $.users[].name missing\n");
+            return false;
+        }
+
+        if (u.contains("shell")) {
+            auto& v = u.at("shell");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.users[].shell was not a string\n");
+                return false;
+            }
+
+            shell = (string)v;
+        }
+
+        if (u.contains("uid")) {
+            auto& v = u.at("uid");
+
+            if (v.type() != json::value_t::number_unsigned) {
+                print_stderr("config data $.users[].uid was not an unsigned integer\n");
+                return false;
+            }
+
+            uid = (uid_t)v;
+
+            if (uid == 4294967295) { // so getpwent doesn't wrap
+                print_stderr("config data $.users[].uid has invalid value\n");
+                return false;
+            }
+        } else {
+            print_stderr("config data $.users[].uid missing\n");
+            return false;
+        }
+
+        if (u.contains("group")) {
+            auto& v = u.at("group");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.users[].group was not a string\n");
+                return false;
+            }
+
+            auto it = group_lookup.find((string)v);
+
+            if (it == group_lookup.end()) {
+                print_stderr("config data $.users[].group referred to unknown group {}\n", string_view((string)v));
+                return false;
+            }
+
+            gid = it->second;
+        } else {
+            print_stderr("config data $.users[].group missing\n");
+            return false;
+        }
+
+        auto s = user{
+            .name = name,
+            .dir = dir,
+            .shell = shell,
+            .gid = gid,
+        };
+
+        if (users.contains(uid)) {
+            print_stderr("config data $.users contains multiple entries with uid {}\n", uid);
+            return false;
+        }
+
+        if (user_lookup.contains(name)) {
+            print_stderr("config data $.users contains multiple entries called {}\n", string_view(name));
+            return false;
+        }
+
+        users.emplace(uid, s);
+        user_lookup.emplace(name, uid);
+    }
+
+    return true;
+}
+
+static bool resolve_group_members(const map<gid_t, vector<string>>& group_members) {
+    for (auto& [gid, g] : groups) {
+        auto& m = group_members.at(gid);
+
+        g.members.reserve(m.size());
+
+        for (const auto& name : m) {
+            auto it = user_lookup.find(name);
+
+            if (it == user_lookup.end()) {
+                print_stderr("group {} has unknown member {}\n",
+                             string_view(g.name), string_view(name));
+                return false;
+            }
+
+            for (auto uid : g.members) {
+                if (uid == it->second) {
+                    print_stderr("group {} has member {} multiple times\n",
+                                 string_view(g.name), string_view(name));
+                    return false;
+                }
+            }
+
+            g.members.push_back(it->second);
+        }
+    }
+
+    return true;
+}
+
 static bool load_config() {
     NTSTATUS status;
     UNICODE_STRING us;
@@ -754,6 +1030,7 @@ static bool load_config() {
     unique_handle file, section;
     void* addr;
     size_t size;
+    map<gid_t, vector<string>> group_members;
 
     // FIXME - if file not found or malformed, read backup version instead
     // FIXME - only use default if no valid config and no valid backup
@@ -868,93 +1145,30 @@ static bool load_config() {
         return false;
     }
 
-    if (auto uj = j.find("users"); uj != j.end()) {
-        if (uj->type() != json::value_t::array) {
-            print_stderr("config data $.users was not an array\n");
-            return false;
+    if (!load_groups(j, group_members))
+        return false;
+
+    if (!load_users(j))
+        return false;
+
+    if (!resolve_group_members(group_members))
+        return false;
+
+    for (const auto& [uid, u] : users) {
+        const auto& g = groups.at(u.gid);
+        bool found = false;
+
+        for (auto m : g.members) {
+            if (m == uid) {
+                found = true;
+                break;
+            }
         }
 
-        for (const auto& u : *uj) {
-            string dir, name, shell;
-            uid_t uid;
-
-            if (u.type() != json::value_t::object) {
-                print_stderr("config data $.users[] was not an object\n");
-                return false;
-            }
-
-            if (u.contains("dir")) {
-                auto& v = u.at("dir");
-
-                if (v.type() != json::value_t::string) {
-                    print_stderr("config data $.users[].dir was not a string\n");
-                    return false;
-                }
-
-                dir = (string)v;
-            }
-
-            if (u.contains("name")) {
-                auto& v = u.at("name");
-
-                if (v.type() != json::value_t::string) {
-                    print_stderr("config data $.users[].name was not a string\n");
-                    return false;
-                }
-
-                name = (string)v;
-
-                if (name.empty()) {
-                    print_stderr("config data $.users[].name was an empty string\n");
-                    return false;
-                }
-            } else {
-                print_stderr("config data $.users[].name missing\n");
-                return false;
-            }
-
-            if (u.contains("shell")) {
-                auto& v = u.at("shell");
-
-                if (v.type() != json::value_t::string) {
-                    print_stderr("config data $.users[].shell was not a string\n");
-                    return false;
-                }
-
-                shell = (string)v;
-            }
-
-            if (u.contains("uid")) {
-                auto& v = u.at("uid");
-
-                if (v.type() != json::value_t::number_unsigned) {
-                    print_stderr("config data $.users[].uid was not an unsigned integer\n");
-                    return false;
-                }
-
-                uid = (uid_t)v;
-
-                if (uid == 4294967295) { // so getpwent doesn't wrap
-                    print_stderr("config data $.users[].uid has invalid value\n");
-                    return false;
-                }
-            } else {
-                print_stderr("config data $.users[].uid missing\n");
-                return false;
-            }
-
-            auto s = user{
-                .name = name,
-                .dir = dir,
-                .shell = shell,
-            };
-
-            if (users.contains(uid)) {
-                print_stderr("config data $.users contains multiple entries with uid {}\n", uid);
-                return false;
-            }
-
-            users.emplace(uid, s);
+        if (!found) {
+            print_stderr("user {} had primary group of {} despite not being a member\n",
+                         string_view(u.name), string_view(g.name));
+            return false;
         }
     }
 

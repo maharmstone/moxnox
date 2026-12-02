@@ -1,6 +1,7 @@
 module;
 
 #include <string>
+#include <vector>
 #include <map>
 
 export module init;
@@ -13,9 +14,18 @@ export struct user {
     string name;
     string dir;
     string shell;
+    gid_t gid;
+};
+
+export struct group {
+    string name;
+    vector<uid_t> members;
 };
 
 export map<uid_t, user> users;
+export map<gid_t, group> groups;
+export map<string, uid_t, less<>> user_lookup;
+export map<string, gid_t, less<>> group_lookup;
 
 // log.cpp
 export unsigned int log_thread(void*);

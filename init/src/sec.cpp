@@ -72,12 +72,15 @@ static bool handle_getpwnam(client& c, span<const uint8_t> buf) {
 
     auto sv = string_view(req.name, req.name_len);
 
-    for (const auto& [uid, u] : users) {
-        if (u.name == sv)
-            return send_getpwnam_reply(c, uid, 0, u.name, u.dir, u.shell);
-    }
+    auto it = user_lookup.find(sv);
 
-    return send_getpwnam_reply(c, 0, 0, "", "", "");
+    if (it == user_lookup.end())
+        return send_getpwnam_reply(c, 0, 0, "", "", "");
+
+    auto uid = it->second;
+    auto& u = users.at(uid);
+
+    return send_getpwnam_reply(c, uid, u.gid, u.name, u.dir, u.shell);
 }
 
 static bool send_getpwuid_reply(client& c, gid_t gid, string_view name,
@@ -118,7 +121,7 @@ static bool handle_getpwuid(client& c, span<const uint8_t> buf) {
 
     const auto& u = users.at(req.uid);
 
-    return send_getpwuid_reply(c, 0, u.name, u.dir, u.shell);
+    return send_getpwuid_reply(c, u.gid, u.name, u.dir, u.shell);
 }
 
 static bool send_getpwent_reply(client& c, uid_t uid, gid_t gid, string_view name,
@@ -162,7 +165,7 @@ static bool handle_getpwent(client& c, span<const uint8_t> buf) {
 
     const auto& [uid, u] = *it;
 
-    return send_getpwent_reply(c, uid, 0, u.name, u.dir, u.shell);
+    return send_getpwent_reply(c, uid, u.gid, u.name, u.dir, u.shell);
 }
 
 static void send_error(client& c) {
