@@ -208,6 +208,7 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
                         const TOKEN_DEFAULT_DACL* /*default_dacl*/,
                         const TOKEN_SOURCE* source) {
     auto& t = *get_current_thread();
+    nt_status status;
     handle_t h;
     bool found_primary = false;
 
@@ -218,7 +219,9 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     if (!check_privilege(create_token_privilege))
         return nt_status::PRIVILEGE_NOT_HELD;
 
-    // FIXME - check desired_access is sane
+    status = resolve_access_mask<token>(desired_access);
+    if (!success(status))
+        return status;
 
     switch (type) {
         case TOKEN_TYPE::Primary:
@@ -320,7 +323,7 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
         memcpy(&tk->owner, owner->Owner, sid_length(*owner->Owner));
     }
 
-    auto status = t.proc->add_handle(*tk, desired_access, true, h);
+    status = t.proc->add_handle(*tk, desired_access, true, h);
     if (!success(status))
         return status;
 

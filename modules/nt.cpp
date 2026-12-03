@@ -1772,6 +1772,11 @@ inline constexpr ACCESS_MASK TOKEN_ADJUST_PRIVILEGES = 0x0020;
 inline constexpr ACCESS_MASK TOKEN_ADJUST_GROUPS = 0x0040;
 inline constexpr ACCESS_MASK TOKEN_ADJUST_DEFAULT = 0x0080;
 inline constexpr ACCESS_MASK TOKEN_ADJUST_SESSIONID = 0x0100;
+inline constexpr ACCESS_MASK TOKEN_ALL_ACCESS = DELETE | READ_CONTROL | WRITE_DAC | WRITE_OWNER |
+                                            TOKEN_ASSIGN_PRIMARY | TOKEN_DUPLICATE | TOKEN_IMPERSONATE |
+                                            TOKEN_QUERY | TOKEN_QUERY_SOURCE | TOKEN_ADJUST_PRIVILEGES |
+                                            TOKEN_ADJUST_GROUPS | TOKEN_ADJUST_SESSIONID |
+                                            TOKEN_ADJUST_DEFAULT;
 
 enum class TOKEN_TYPE {
     Primary = 1,

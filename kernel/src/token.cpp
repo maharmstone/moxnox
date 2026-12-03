@@ -17,6 +17,12 @@ export class token : public object {
 public:
     token() : object(object_type::token) { }
 
+    static constexpr ACCESS_MASK generic_read = READ_CONTROL | TOKEN_QUERY_SOURCE | TOKEN_QUERY | TOKEN_DUPLICATE;
+    static constexpr ACCESS_MASK generic_write = READ_CONTROL | TOKEN_ADJUST_SESSIONID | TOKEN_ADJUST_DEFAULT | TOKEN_ADJUST_GROUPS | TOKEN_ADJUST_PRIVILEGES;
+    static constexpr ACCESS_MASK generic_execute = READ_CONTROL | TOKEN_IMPERSONATE | TOKEN_ASSIGN_PRIMARY;
+    static constexpr ACCESS_MASK generic_all = TOKEN_ALL_ACCESS;
+    static constexpr ACCESS_MASK valid_access_mask = TOKEN_ALL_ACCESS;
+
     void release() {
         if (--refcount == 0)
             delete this;
