@@ -2568,23 +2568,23 @@ static unique_handle get_login_token(HANDLE h, uid_t uid, string_view password) 
         using enum secctl_type;
 
         case error:
-            print_to_handle(h, "Unspecified error.\n");
+            print_to_handle(h, "\nUnspecified error.\n");
             return {};
 
         case login_reply_incorrect_password:
-            print_to_handle(h, "Incorrect password.\n");
+            print_to_handle(h, "\nLogin incorrect.\n");
             return {};
 
         case login_reply_success:
             if (num_handles == 0) {
-                print_to_handle(h, "login succeeded but failed to provide token HANDLE\n");
+                print_to_handle(h, "\nlogin succeeded but failed to provide token HANDLE\n");
                 return {};
             }
 
             return ret;
 
         default:
-            print_to_handle(h, "Unhandled message type.\n");
+            print_to_handle(h, "\nUnhandled message type.\n");
             return {};
     }
 }
@@ -2680,20 +2680,6 @@ static uint32_t login_thread(void* ctx) {
 
         usernamebuf[username.size()] = 0;
 
-        // translate to uid
-
-        auto ret = getpwnam_r(usernamebuf, &pwd, buf, sizeof(buf), &res);
-        if (ret) {
-            print_to_handle(context.console, "\ngetpwnam_r returned {}\n\n",
-                            errno_to_string_view(ret));
-            continue;
-        }
-
-        if (!res) {
-            print_to_handle(context.console, "\nNo such user.\n\n");
-            continue;
-        }
-
         // get password
 
         print_to_handle(context.console, "Password: ");
@@ -2709,6 +2695,20 @@ static uint32_t login_thread(void* ctx) {
 
         if (auto nl = password.find('\n'); nl != string_view::npos)
             password = string_view(password.data(), nl);
+
+        // translate to uid
+
+        auto ret = getpwnam_r(usernamebuf, &pwd, buf, sizeof(buf), &res);
+        if (ret) {
+            print_to_handle(context.console, "\ngetpwnam_r returned {}\n\n",
+                            errno_to_string_view(ret));
+            continue;
+        }
+
+        if (!res) {
+            print_to_handle(context.console, "\nLogin incorrect.\n\n");
+            continue;
+        }
 
         auto token = get_login_token(context.console, pwd.pw_uid, password);
         if (!token) {
