@@ -51,7 +51,8 @@ public:
                     ACCESS_MASK access_mask) override;
 
 private:
-    nt_status ioctl_set_cursor(span<const uint8_t> inbuf);
+    nt_status ioctl_set_cursor(span<const uint8_t> inbuf,
+                               ACCESS_MASK access_mask);
     nt_status ioctl_move_cursor(span<const uint8_t> inbuf);
     nt_status ioctl_create_framebuffer(span<uint8_t> outbuf, uintptr_t& written,
                                        ACCESS_MASK access_mask);
@@ -558,7 +559,7 @@ nt_status framebuffer_cache<BOOT>::ioctl(uint32_t code, span<const uint8_t> inbu
                                          ACCESS_MASK access_mask) {
     switch (code) {
         case IOCTL_MOXNOX_FB_SET_CURSOR:
-            return ioctl_set_cursor(inbuf);
+            return ioctl_set_cursor(inbuf, access_mask);
 
         case IOCTL_MOXNOX_FB_MOVE_CURSOR:
             return ioctl_move_cursor(inbuf);
@@ -593,7 +594,11 @@ void framebuffer_cache<BOOT>::flush_scanlines(int16_t top, int16_t bottom) {
 }
 
 template<bool BOOT>
-nt_status framebuffer_cache<BOOT>::ioctl_set_cursor(span<const uint8_t> inbuf) {
+nt_status framebuffer_cache<BOOT>::ioctl_set_cursor(span<const uint8_t> inbuf,
+                                                    ACCESS_MASK access_mask) {
+    if (!(access_mask & SECTION_MAP_WRITE))
+        return nt_status::ACCESS_DENIED;
+
     if (inbuf.size() < sizeof(MOXNOX_IOCTL_FB_SET_CURSOR))
         return nt_status::INVALID_PARAMETER;
 
