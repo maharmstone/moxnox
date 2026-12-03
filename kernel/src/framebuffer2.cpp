@@ -53,7 +53,8 @@ public:
 private:
     nt_status ioctl_set_cursor(span<const uint8_t> inbuf);
     nt_status ioctl_move_cursor(span<const uint8_t> inbuf);
-    nt_status ioctl_create_framebuffer(span<uint8_t> outbuf, uintptr_t& written);
+    nt_status ioctl_create_framebuffer(span<uint8_t> outbuf, uintptr_t& written,
+                                       ACCESS_MASK access_mask);
     nt_status ioctl_set_active();
     void flush_scanlines(int16_t top, int16_t bottom);
     span<uint32_t> buffer;
@@ -451,7 +452,8 @@ void create_other_framebuffer_section() {
 
 template<bool BOOT>
 nt_status framebuffer_cache<BOOT>::ioctl_create_framebuffer(span<uint8_t> outbuf,
-                                                            uintptr_t& written) {
+                                                            uintptr_t& written,
+                                                            ACCESS_MASK access_mask) {
     auto& t = *get_current_thread();
     nt_status status;
     handle_t h;
@@ -512,7 +514,7 @@ nt_status framebuffer_cache<BOOT>::ioctl_create_framebuffer(span<uint8_t> outbuf
 
     c->gpu_ctx = new_ctx;
 
-    status = t.proc->add_handle(*s, 0, true, h);
+    status = t.proc->add_handle(*s, access_mask, true, h);
     if (!success(status)) {
         s->release();
         return status;
@@ -553,7 +555,7 @@ nt_status framebuffer_cache<BOOT>::ioctl_set_active() {
 template<bool BOOT>
 nt_status framebuffer_cache<BOOT>::ioctl(uint32_t code, span<const uint8_t> inbuf,
                                          span<uint8_t> outbuf, uintptr_t& written,
-                                         ACCESS_MASK /*access_mask*/) {
+                                         ACCESS_MASK access_mask) {
     switch (code) {
         case IOCTL_MOXNOX_FB_SET_CURSOR:
             return ioctl_set_cursor(inbuf);
@@ -562,7 +564,7 @@ nt_status framebuffer_cache<BOOT>::ioctl(uint32_t code, span<const uint8_t> inbu
             return ioctl_move_cursor(inbuf);
 
         case IOCTL_MOXNOX_FB_CREATE_FRAMEBUFFER:
-            return ioctl_create_framebuffer(outbuf, written);
+            return ioctl_create_framebuffer(outbuf, written, access_mask);
 
         case IOCTL_MOXNOX_FB_SET_ACTIVE:
             return ioctl_set_active();
