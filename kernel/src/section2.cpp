@@ -590,17 +590,66 @@ static void print_allocation_attributes(uint32_t allocation_attributes) {
         print("0");
 }
 
+static void print_access_mask(ACCESS_MASK access_mask) {
+    static constexpr pair<ACCESS_MASK, string_view> values[] = {
+        { SECTION_ALL_ACCESS, "SECTION_ALL_ACCESS" },
+        { SECTION_QUERY, "SECTION_QUERY" },
+        { SECTION_MAP_WRITE, "SECTION_MAP_WRITE" },
+        { SECTION_MAP_READ, "SECTION_MAP_READ" },
+        { SECTION_MAP_EXECUTE, "SECTION_MAP_EXECUTE" },
+        { SECTION_EXTEND_SIZE, "SECTION_EXTEND_SIZE" },
+        { SECTION_MAP_EXECUTE_EXPLICIT, "SECTION_MAP_EXECUTE_EXPLICIT" },
+        { DELETE, "DELETE" },
+        { READ_CONTROL, "READ_CONTROL" },
+        { WRITE_DAC, "WRITE_DAC" },
+        { WRITE_OWNER, "WRITE_OWNER" },
+        { SYNCHRONIZE, "SYNCHRONIZE" },
+        { ACCESS_SYSTEM_SECURITY, "ACCESS_SYSTEM_SECURITY" },
+        { MAXIMUM_ALLOWED, "MAXIMUM_ALLOWED" },
+        { GENERIC_ALL, "GENERIC_ALL" },
+        { GENERIC_EXECUTE, "GENERIC_EXECUTE" },
+        { GENERIC_WRITE, "GENERIC_WRITE" },
+        { GENERIC_READ, "GENERIC_READ" },
+    };
+
+    bool first = true;
+
+    for (auto& v : values) {
+        if ((access_mask & v.first) == v.first) {
+            access_mask &= ~v.first;
+
+            if (!first)
+                print(" | ");
+
+            print("{}", v.second);
+            first = false;
+        }
+    }
+
+    if (access_mask != 0) {
+        if (!first)
+            print(" | ");
+
+        print("{:x}", access_mask);
+    }
+
+    if (first && access_mask == 0)
+        print("0");
+}
+
 extern "C"
 void trace_NtCreateSection(uintptr_t* args) {
-    auto maximum_size = (const LARGE_INTEGER*)args[0];
-    auto section_page_protection = (uint32_t)args[1];
-    auto allocation_attributes = (uint32_t)args[2];
-    auto file_handle = (HANDLE)args[3];
+    auto desired_access = (ACCESS_MASK)args[0];
+    auto maximum_size = (const LARGE_INTEGER*)args[1];
+    auto section_page_protection = (uint32_t)args[2];
+    auto allocation_attributes = (uint32_t)args[3];
+    auto file_handle = (HANDLE)args[4];
 
     start_deferred_print();
 
-    print("NtCreateSection: maximum_size = {}, section_page_protection = ",
-          maximum_size);
+    print("NtCreateSection: desired_access = ");
+    print_access_mask(desired_access);
+    print(", maximum_size = {}, section_page_protection = ", maximum_size);
     print_protect(section_page_protection);
     print(", allocation_attributes = ");
     print_allocation_attributes(allocation_attributes);
@@ -610,8 +659,9 @@ void trace_NtCreateSection(uintptr_t* args) {
 }
 
 extern "C"
-NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK, const OBJECT_ATTRIBUTES*,
-                         const LARGE_INTEGER* maximum_size, uint32_t section_page_protection,
+NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK desired_access,
+                         const OBJECT_ATTRIBUTES*, const LARGE_INTEGER* maximum_size,
+                         uint32_t section_page_protection,
                          uint32_t allocation_attributes, HANDLE file_handle) {
     nt_status status;
     auto t = get_current_thread();
@@ -620,10 +670,13 @@ NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK, const OBJECT_ATTRI
     object_ref file;
     uint32_t needed_access;
 
-    TRACE4("NtCreateSection", maximum_size, section_page_protection,
-           allocation_attributes, file_handle);
+    TRACE5("NtCreateSection", desired_access, maximum_size,
+           section_page_protection, allocation_attributes, file_handle);
 
-    // FIXME - desired_access
+    status = resolve_access_mask<section>(desired_access);
+    if (!success(status))
+        return status;
+
     // FIXME - object_attributes
     // FIXME - allocation_attributes that aren't SEC_IMAGE
 
@@ -673,7 +726,7 @@ NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK, const OBJECT_ATTRI
 
     handle_t h;
 
-    status = p->add_handle(secth.get(), 0, true, h); // FIXME - access mask
+    status = p->add_handle(secth.get(), desired_access, true, h);
     if (!success(status))
         return status;
 
@@ -1234,53 +1287,6 @@ nt_status section::flush(uint64_t page_num, uint64_t num_pages) {
         else
             return nt_status::SUCCESS;
     }, get_cache());
-}
-
-static void print_access_mask(ACCESS_MASK access_mask) {
-    static constexpr pair<ACCESS_MASK, string_view> values[] = {
-        { SECTION_ALL_ACCESS, "SECTION_ALL_ACCESS" },
-        { SECTION_QUERY, "SECTION_QUERY" },
-        { SECTION_MAP_WRITE, "SECTION_MAP_WRITE" },
-        { SECTION_MAP_READ, "SECTION_MAP_READ" },
-        { SECTION_MAP_EXECUTE, "SECTION_MAP_EXECUTE" },
-        { SECTION_EXTEND_SIZE, "SECTION_EXTEND_SIZE" },
-        { SECTION_MAP_EXECUTE_EXPLICIT, "SECTION_MAP_EXECUTE_EXPLICIT" },
-        { DELETE, "DELETE" },
-        { READ_CONTROL, "READ_CONTROL" },
-        { WRITE_DAC, "WRITE_DAC" },
-        { WRITE_OWNER, "WRITE_OWNER" },
-        { SYNCHRONIZE, "SYNCHRONIZE" },
-        { ACCESS_SYSTEM_SECURITY, "ACCESS_SYSTEM_SECURITY" },
-        { MAXIMUM_ALLOWED, "MAXIMUM_ALLOWED" },
-        { GENERIC_ALL, "GENERIC_ALL" },
-        { GENERIC_EXECUTE, "GENERIC_EXECUTE" },
-        { GENERIC_WRITE, "GENERIC_WRITE" },
-        { GENERIC_READ, "GENERIC_READ" },
-    };
-
-    bool first = true;
-
-    for (auto& v : values) {
-        if ((access_mask & v.first) == v.first) {
-            access_mask &= ~v.first;
-
-            if (!first)
-                print(" | ");
-
-            print("{}", v.second);
-            first = false;
-        }
-    }
-
-    if (access_mask != 0) {
-        if (!first)
-            print(" | ");
-
-        print("{:x}", access_mask);
-    }
-
-    if (first && access_mask == 0)
-        print("0");
 }
 
 extern "C"

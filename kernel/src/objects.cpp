@@ -98,7 +98,7 @@ nt_status resolve_access_mask(ACCESS_MASK& access_mask) {
         // FIXME - should also include ACCESS_SYSTEM_SECURITY if token allows it
     }
 
-    if (access_mask & ~T::generic_all)
+    if (access_mask & ~T::valid_access_mask)
         return nt_status::ACCESS_DENIED;
 
     return nt_status::SUCCESS;

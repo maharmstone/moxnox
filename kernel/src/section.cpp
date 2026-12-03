@@ -82,6 +82,12 @@ public:
     section() : object(object_type::section) { }
     ~section();
 
+    static constexpr ACCESS_MASK generic_read = READ_CONTROL | SECTION_QUERY | SECTION_MAP_READ;
+    static constexpr ACCESS_MASK generic_write = READ_CONTROL | SECTION_MAP_WRITE;
+    static constexpr ACCESS_MASK generic_execute = READ_CONTROL | SECTION_MAP_EXECUTE;
+    static constexpr ACCESS_MASK generic_all = SECTION_ALL_ACCESS;
+    static constexpr ACCESS_MASK valid_access_mask = SECTION_ALL_ACCESS | SECTION_MAP_EXECUTE_EXPLICIT;
+
     void release() {
         if (--refcount == 0)
             delete this;

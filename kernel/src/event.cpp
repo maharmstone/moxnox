@@ -24,6 +24,7 @@ public:
     static constexpr ACCESS_MASK generic_write = READ_CONTROL | EVENT_MODIFY_STATE;
     static constexpr ACCESS_MASK generic_execute = READ_CONTROL | SYNCHRONIZE;
     static constexpr ACCESS_MASK generic_all = EVENT_ALL_ACCESS;
+    static constexpr ACCESS_MASK valid_access_mask = EVENT_ALL_ACCESS;
 
     void on_wake();
     void set_holding_sync_lock();

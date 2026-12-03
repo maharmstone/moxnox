@@ -33,6 +33,7 @@ public:
     static constexpr ACCESS_MASK generic_write = READ_CONTROL | TIMER_MODIFY_STATE;
     static constexpr ACCESS_MASK generic_execute = READ_CONTROL | SYNCHRONIZE;
     static constexpr ACCESS_MASK generic_all = TIMER_ALL_ACCESS;
+    static constexpr ACCESS_MASK valid_access_mask = TIMER_ALL_ACCESS;
 
     void release() {
         if (--refcount == 0)
