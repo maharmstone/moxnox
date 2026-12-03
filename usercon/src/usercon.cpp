@@ -616,7 +616,8 @@ static span<uint32_t> init_framebuffer(bool& not_found) {
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtOpenSection(&sect, SECTION_MAP_READ | SECTION_MAP_WRITE, &oa);
+    status = NtOpenSection(&sect, SECTION_QUERY | SECTION_MAP_READ | SECTION_MAP_WRITE,
+                           &oa);
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
         not_found = true;
         return {};
@@ -2057,8 +2058,8 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
 
     // create section
 
-    status = NtCreateSection(&h, 0, nullptr, nullptr, PAGE_READONLY, SEC_IMAGE,
-                             file.get());
+    status = NtCreateSection(&h, SECTION_QUERY | SECTION_MAP_EXECUTE, nullptr,
+                             nullptr, PAGE_READONLY, SEC_IMAGE, file.get());
     if (!success(status))
         return status;
 

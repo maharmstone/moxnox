@@ -642,7 +642,8 @@ export span<uint16_t> init_text_console() {
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtOpenSection(&sect, SECTION_MAP_READ | SECTION_MAP_WRITE, &oa);
+    status = NtOpenSection(&sect, SECTION_QUERY | SECTION_MAP_READ | SECTION_MAP_WRITE,
+                           &oa);
     if (!success(status)) {
         print("NtOpenSection returned {}\n", status);
         return {};
