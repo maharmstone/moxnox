@@ -152,7 +152,7 @@ static void take_screenshot() {
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtOpenSection(&sect, SECTION_MAP_READ, &oa);
+    status = NtOpenSection(&sect, SECTION_QUERY | SECTION_MAP_READ, &oa);
     if (!success(status)) {
         print_stderr("NtOpenSection returned {}\n", status);
         return;
