@@ -438,13 +438,18 @@ NTSTATUS NtCreateThread(HANDLE* thread_handle, ACCESS_MASK desired_access,
                         const OBJECT_ATTRIBUTES* object_attributes, HANDLE process_handle,
                         CLIENT_ID* client_id, const CONTEXT* thread_context,
                         const INITIAL_TEB* initial_teb, bool create_suspended) {
+    nt_status status;
     object_ref objrw;
 
     TRACE5("NtCreateThread", desired_access, object_attributes, process_handle,
            thread_context, create_suspended);
 
-    auto status = deref_handle_check(process_handle, object_type::process, 0,
-                                     objrw);
+    status = resolve_access_mask<thread>(desired_access);
+    if (!success(status))
+        return status;
+
+    status = deref_handle_check(process_handle, object_type::process, 0,
+                                objrw);
     if (!success(status))
         return status;
 

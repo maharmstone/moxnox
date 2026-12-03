@@ -75,6 +75,15 @@ public:
     thread() : sync_object(object_type::thread, false) { }
     ~thread();
 
+    static constexpr ACCESS_MASK generic_read = READ_CONTROL | THREAD_QUERY_INFORMATION | THREAD_GET_CONTEXT;
+    static constexpr ACCESS_MASK generic_write = READ_CONTROL | THREAD_SET_LIMITED_INFORMATION | THREAD_SET_INFORMATION |
+                                                 THREAD_SET_CONTEXT | THREAD_SUSPEND_RESUME | THREAD_TERMINATE |
+                                                 THREAD_ALERT;
+    static constexpr ACCESS_MASK generic_execute = READ_CONTROL | SYNCHRONIZE | THREAD_RESUME |
+                                                   THREAD_QUERY_LIMITED_INFORMATION;
+    static constexpr ACCESS_MASK generic_all = THREAD_ALL_ACCESS;
+    static constexpr ACCESS_MASK valid_access_mask = THREAD_ALL_ACCESS;
+
 #ifdef __x86_64__
     static void* operator new(size_t) {
         return ::operator new(offsetof(::thread, xsave) + XSAVE_SIZE,

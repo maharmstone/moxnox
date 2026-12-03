@@ -4268,9 +4268,9 @@ object_ref process::get_stderr() {
     return this->deref_handle(params.StandardError);
 }
 
-NTSTATUS process::create_thread(optional<reference_wrapper<handle_t>> thread_handle, ACCESS_MASK,
-                                const OBJECT_ATTRIBUTES*, CLIENT_ID& client_id,
-                                const CONTEXT& thread_context,
+NTSTATUS process::create_thread(optional<reference_wrapper<handle_t>> thread_handle,
+                                ACCESS_MASK desired_access, const OBJECT_ATTRIBUTES*,
+                                CLIENT_ID& client_id, const CONTEXT& thread_context,
                                 const INITIAL_TEB& initial_teb, bool create_suspended) {
     CONTEXT start_context;
     mn_image_info ntdll_info, img_info;
@@ -4516,7 +4516,7 @@ NTSTATUS process::create_thread(optional<reference_wrapper<handle_t>> thread_han
 
         handle_t h;
 
-        auto status = p.add_handle(t, 0, true, h); // FIXME - access mask
+        auto status = p.add_handle(t, desired_access, true, h);
         if (!success(status))
             return status;
 
