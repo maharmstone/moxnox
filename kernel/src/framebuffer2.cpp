@@ -57,7 +57,7 @@ private:
                                 ACCESS_MASK access_mask);
     nt_status ioctl_create_framebuffer(span<uint8_t> outbuf, uintptr_t& written,
                                        ACCESS_MASK access_mask);
-    nt_status ioctl_set_active();
+    nt_status ioctl_set_active(ACCESS_MASK access_mask);
     void flush_scanlines(int16_t top, int16_t bottom);
     span<uint32_t> buffer;
     void* gpu_ctx = nullptr;
@@ -531,7 +531,10 @@ nt_status framebuffer_cache<BOOT>::ioctl_create_framebuffer(span<uint8_t> outbuf
 }
 
 template<bool BOOT>
-nt_status framebuffer_cache<BOOT>::ioctl_set_active() {
+nt_status framebuffer_cache<BOOT>::ioctl_set_active(ACCESS_MASK access_mask) {
+    if (!(access_mask & SECTION_MAP_WRITE))
+        return nt_status::ACCESS_DENIED;
+
     auto* c = static_cast<custom_section_cache*>(this);
 
     {
@@ -569,7 +572,7 @@ nt_status framebuffer_cache<BOOT>::ioctl(uint32_t code, span<const uint8_t> inbu
             return ioctl_create_framebuffer(outbuf, written, access_mask);
 
         case IOCTL_MOXNOX_FB_SET_ACTIVE:
-            return ioctl_set_active();
+            return ioctl_set_active(access_mask);
 
         default:
             return nt_status::NOT_SUPPORTED;
