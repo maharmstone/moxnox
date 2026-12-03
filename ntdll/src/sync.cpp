@@ -91,8 +91,8 @@ nt_status RtlWaitOnAddress(const void* addr, const void* cmp,
     {
         HANDLE h;
 
-        status = NtCreateEvent(&h, 0, nullptr, EVENT_TYPE::SynchronizationEvent,
-                               false);
+        status = NtCreateEvent(&h, EVENT_MODIFY_STATE | SYNCHRONIZE, nullptr,
+                               EVENT_TYPE::SynchronizationEvent, false);
         if (!success(status))
             return status;
 
