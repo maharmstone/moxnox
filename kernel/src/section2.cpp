@@ -28,7 +28,7 @@ import trace;
 
 using namespace std;
 
-nt_status create_section(const optional<reference_wrapper<file>>& file, bool image,
+nt_status create_section(object_ref& file, bool image,
                          size_t size, uint32_t page_protection, object_ref& ref) {
     auto sptr = new section;
     if (!sptr) {
@@ -41,12 +41,14 @@ nt_status create_section(const optional<reference_wrapper<file>>& file, bool ima
     s.page_protection = page_protection;
 
     if (file) {
-        if (file->get().ino.type != object_type::inode) {
+        auto& f = static_cast<::file&>(file.get());
+
+        if (f.ino.type != object_type::inode) {
             s.release();
             return nt_status::INVALID_PARAMETER;
         }
 
-        s.file = file;
+        s.file = f;
         s.file->get().acquire();
 
         if (image) {
@@ -68,7 +70,7 @@ nt_status create_section(const optional<reference_wrapper<file>>& file, bool ima
         } else {
             s.type = section_type::file;
 
-            auto& ino = static_cast<inode&>(file->get().ino);
+            auto& ino = static_cast<inode&>(f.ino);
 
             {
                 shared_lock lock(ino.inode_lock);
@@ -611,10 +613,11 @@ extern "C"
 NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK, const OBJECT_ATTRIBUTES*,
                          const LARGE_INTEGER* maximum_size, uint32_t section_page_protection,
                          uint32_t allocation_attributes, HANDLE file_handle) {
+    nt_status status;
     auto t = get_current_thread();
     auto p = t->proc;
     uint64_t size;
-    optional<reference_wrapper<file>> f;
+    object_ref file;
     uint32_t needed_access;
 
     TRACE4("NtCreateSection", maximum_size, section_page_protection,
@@ -655,36 +658,16 @@ NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK, const OBJECT_ATTRI
     size = maximum_size ? (uint64_t)maximum_size->QuadPart : 0;
 
     if (file_handle) {
-        ACCESS_MASK file_access_mask;
-
-        auto objrw = deref_handle(file_handle, file_access_mask);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        if ((file_access_mask & needed_access) != needed_access)
-            return nt_status::ACCESS_DENIED;
-
-        if (objrw.get().type == object_type::file) {
-            auto& f2 = *static_cast<file*>(&objrw.get());
-
-            if (f2.ino.type == object_type::inode)
-                f = f2;
-        }
-
-        if (!f)
-            return nt_status::INVALID_HANDLE;
-
-        f->get().acquire();
+        status = deref_handle_check(file_handle, object_type::file, needed_access,
+                                    file);
+        if (!success(status))
+            return status;
     }
 
     object_ref secth;
 
-    auto status = create_section(f, allocation_attributes & SEC_IMAGE, size,
-                                 section_page_protection, secth);
-
-    if (f)
-        f->get().release();
-
+    status = create_section(file, allocation_attributes & SEC_IMAGE, size,
+                            section_page_protection, secth);
     if (!success(status))
         return status;
 

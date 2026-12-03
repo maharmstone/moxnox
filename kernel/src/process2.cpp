@@ -518,8 +518,7 @@ object_ref create_process(string_view fn, string_view curdir,
 
     object_ref imgh;
 
-    status = create_section(static_cast<file&>(img_ref.get()), true, 0,
-                            PAGE_READWRITE, imgh);
+    status = create_section(img_ref, true, 0, PAGE_READWRITE, imgh);
     if (!success(status)) {
         print("create_section returned {}\n", status);
         p.release();
@@ -1832,8 +1831,7 @@ void load_ntdll() {
     if (drw)
         ntdll_file->dentry = &drw->get();
 
-    status = create_section(static_cast<file&>(f.get()), true, 0,
-                            PAGE_READWRITE, ntdllh);
+    status = create_section(f, true, 0, PAGE_READWRITE, ntdllh);
     if (!success(status))
         bsod_format("create_section returned {} for ntdll.dll", status);
 
