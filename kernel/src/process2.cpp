@@ -3208,19 +3208,12 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
     object_ref token;
 
     if (token_handle != 0) {
-        ACCESS_MASK token_access;
-
-        token = deref_handle(token_handle, token_access);
-        if (!token)
-            return nt_status::INVALID_HANDLE;
+        status = deref_handle_check(token_handle, object_type::token,
+                                    TOKEN_ASSIGN_PRIMARY, token);
+        if (!success(status))
+            return status;
 
         auto& tk = static_cast<::token&>(token.get());
-
-        if (tk.type != object_type::token)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        if (!(token_access & TOKEN_ASSIGN_PRIMARY))
-            return nt_status::ACCESS_DENIED;
 
         if (tk.token_type != TOKEN_TYPE::Primary)
             return nt_status::BAD_TOKEN_TYPE;
