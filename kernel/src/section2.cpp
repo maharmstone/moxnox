@@ -1312,10 +1312,14 @@ NTSTATUS NtOpenSection(HANDLE* section_handle, ACCESS_MASK desired_access,
 
     TRACE2("NtOpenSection", desired_access, object_attributes);
 
+    status = resolve_access_mask<section>(desired_access);
+    if (!success(status))
+        return status;
+
     if (!p)
         return nt_status::INVALID_PARAMETER;
 
-    // FIXME - check permissions
+    // FIXME - check permissions (also handle MAXIMUM_ALLOWED)
 
     if (!object_attributes || !section_handle)
         return nt_status::INVALID_PARAMETER;
