@@ -1240,16 +1240,24 @@ nt_status pty_client::get_info_stream(span<uint8_t> outbuf) {
         insert_tail_list(info_streams, info->le);
     }
 
-    handle_t h;
-
-    status = t.proc->add_handle(*info, FILE_READ_DATA | FILE_WRITE_DATA,
-                                true, h);
-    if (!success(status)) {
+    auto f = new file(*info, 0, FILE_READ_DATA | FILE_WRITE_DATA);
+    if (!f) {
+        print("new failed\n");
         info->release();
-        return status;
+        return nt_status::INSUFFICIENT_RESOURCES;
     }
 
     info->release();
+
+    handle_t h;
+
+    status = t.proc->add_handle(*f, FILE_READ_DATA | FILE_WRITE_DATA, true, h);
+    if (!success(status)) {
+        f->release();
+        return status;
+    }
+
+    f->release();
 
     *(HANDLE*)outbuf.data() = h;
 
