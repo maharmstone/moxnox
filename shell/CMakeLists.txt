@@ -11,30 +11,6 @@ add_compile_definitions(_GLIBCXX_NO_ASSERTIONS)
 
 ###
 
-# set(SRC_FILES src/shell.cpp)
-#
-# add_executable(shell ${SRC_FILES})
-# target_sources(shell PUBLIC FILE_SET CXX_MODULES FILES
-#     src/cd.cpp
-# )
-#
-# target_compile_options(shell PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
-#
-# if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
-#     target_compile_options(shell PRIVATE -masm=intel)
-# endif()
-#
-# target_link_libraries(shell moxnox print unicode unique_handle list pagesize termios errno win32error)
-# target_link_libraries(shell format)
-# target_link_libraries(shell readline)
-#
-# install(TARGETS shell DESTINATION ${CMAKE_INSTALL_PREFIX}/bin
-#     COMPONENT core
-#     CXX_MODULES_BMI EXCLUDE_FROM_ALL
-# )
-
-###
-
 add_executable(mnecho src/echo.cpp)
 
 target_compile_options(mnecho PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
