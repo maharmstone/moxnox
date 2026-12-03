@@ -775,12 +775,6 @@ NTSTATUS NtMapViewOfSection(HANDLE section_handle, HANDLE process_handle, void**
 
     auto& p = static_cast<process&>(proc.get());
 
-    status = deref_handle_check(section_handle, object_type::section, 0, objrw);
-    if (!success(status))
-        return status;
-
-    auto& sect = static_cast<section&>(objrw.get());
-
     if (win32_protect & PAGE_NOCACHE) {
         print("NtMapViewOfSection: FIXME - PAGE_NOCACHE\n");
         return nt_status::INVALID_PARAMETER;
@@ -791,42 +785,56 @@ NTSTATUS NtMapViewOfSection(HANDLE section_handle, HANDLE process_handle, void**
 
     enum mapping_type protect;
     bool cow = false;
+    ACCESS_MASK required;
 
     switch (win32_protect) {
         case PAGE_EXECUTE_READ:
             protect = mapping_type::read_execute;
             cow = false;
+            required = SECTION_MAP_READ | SECTION_MAP_EXECUTE;
             break;
 
         case PAGE_EXECUTE_READWRITE:
             protect = mapping_type::read_write_execute;
             cow = false;
+            required = SECTION_MAP_READ | SECTION_MAP_WRITE | SECTION_MAP_EXECUTE;
             break;
 
         case PAGE_EXECUTE_WRITECOPY:
             protect = mapping_type::read_write_execute;
             cow = true;
+            required = SECTION_MAP_READ;
             break;
 
         case PAGE_READONLY:
             protect = mapping_type::read_only;
             cow = false;
+            required = SECTION_MAP_READ;
             break;
 
         case PAGE_READWRITE:
             protect = mapping_type::read_write;
             cow = false;
+            required = SECTION_MAP_READ | SECTION_MAP_WRITE;
             break;
 
         case PAGE_WRITECOPY:
             protect = mapping_type::read_write;
             cow = true;
+            required = SECTION_MAP_READ;
             break;
 
         default:
             print("NtMapViewOfSection: unrecognized protection flags {:x}\n", win32_protect);
             return nt_status::INVALID_PARAMETER;
     }
+
+    status = deref_handle_check(section_handle, object_type::section,
+                                required, objrw);
+    if (!success(status))
+        return status;
+
+    auto& sect = static_cast<section&>(objrw.get());
 
     if (sect.type != section_type::image) {
         if (protect == mapping_type::read_write_execute ||
