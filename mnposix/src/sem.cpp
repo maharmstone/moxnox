@@ -82,7 +82,8 @@ int sem_wait(sem_t* sem) {
         if (event_handle == 0) {
             HANDLE h;
 
-            status = NtCreateEvent(&h, 0, nullptr, EVENT_TYPE::SynchronizationEvent,
+            status = NtCreateEvent(&h, EVENT_MODIFY_STATE | SYNCHRONIZE,
+                                   nullptr, EVENT_TYPE::SynchronizationEvent,
                                    false);
             if (!success(status)) {
                 *_errno() = nt_status_to_errno(status);
