@@ -448,8 +448,8 @@ static nt_status try_shebang(unique_handle& file, unique_handle& sect,
 
     swap(file, new_file);
 
-    status = NtCreateSection(&h, 0, nullptr, nullptr, PAGE_READONLY, SEC_IMAGE,
-                             file.get());
+    status = NtCreateSection(&h, SECTION_QUERY | SECTION_MAP_EXECUTE, nullptr,
+                             nullptr, PAGE_READONLY, SEC_IMAGE, file.get());
     if (!success(status))
         return status;
 
@@ -572,8 +572,8 @@ export int do_exec(const char* path, char* const* argv, char* const* envp,
 
     // create section
 
-    status = NtCreateSection(&h, 0, nullptr, nullptr, PAGE_READONLY, SEC_IMAGE,
-                             file.get());
+    status = NtCreateSection(&h, SECTION_QUERY | SECTION_MAP_EXECUTE, nullptr,
+                             nullptr, PAGE_READONLY, SEC_IMAGE, file.get());
     if (success(status))
         sect.reset(h);
     else if (status == nt_status::INVALID_IMAGE_FORMAT) {
