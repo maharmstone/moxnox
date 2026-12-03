@@ -189,6 +189,9 @@ export int nt_status_to_errno(nt_status status) {
         case nt_status::PROTOCOL_NOT_SUPPORTED:
             return EPROTOTYPE;
 
+        case nt_status::INVALID_FILE_FOR_SECTION:
+            return ENODEV;
+
         default:
             return EINVAL;
     }

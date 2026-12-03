@@ -45,7 +45,7 @@ nt_status create_section(object_ref& file, bool image,
 
         if (f.ino.type != object_type::inode) {
             s.release();
-            return nt_status::INVALID_PARAMETER;
+            return nt_status::INVALID_FILE_FOR_SECTION;
         }
 
         s.file = f;
