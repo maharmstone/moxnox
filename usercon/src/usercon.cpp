@@ -16,6 +16,7 @@
 #include <cmath>
 #include <xkbcommon/xkbcommon.h>
 #include <sys/un.h>
+#include <termios.h>
 
 import nt;
 import ntdll;
@@ -2473,10 +2474,10 @@ void print_to_handle(HANDLE h, type_identity_t<checker<type_identity_t<Args>...>
     }
 };
 
-static unique_handle get_login_token(HANDLE h, uid_t uid) {
+static unique_handle get_login_token(HANDLE h, uid_t uid, string_view password) {
     unique_fd sock;
     sockaddr_un un;
-    login_request req;
+    unique_ptr<uint8_t[]> buf;
     uint8_t reply[PAGE_SIZE];
     MOXNOX_SOCKET_RECVMSG p;
     iovec vec;
@@ -2500,10 +2501,19 @@ static unique_handle get_login_token(HANDLE h, uid_t uid) {
         return {};
     }
 
+    buf.reset(new uint8_t[offsetof(login_request, password) + password.size()]);
+    if (!buf) {
+        print_to_handle(h, "new failed\n");
+        return {};
+    }
+
+    auto& req = *(login_request*)buf.get();
+
     req.type = secctl_type::login_request;
     req.uid = uid;
+    memcpy(req.password, password.data(), password.size());
 
-    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0) {
+    if (auto ret = send(sock.get(), (char*)&req, (int)(offsetof(login_request, password) + password.size()), 0); ret < 0) {
         print_to_handle(h, "send failed (errno {})\n", errno_to_string_view(*_errno()));
         return {};
     }
@@ -2579,10 +2589,39 @@ static unique_handle get_login_token(HANDLE h, uid_t uid) {
     }
 }
 
+static void enable_echoing(HANDLE h, bool enable) {
+    IO_STATUS_BLOCK iosb;
+    termios term;
+    nt_status status;
+
+    status = NtDeviceIoControlFile(h, 0, nullptr, nullptr, &iosb,
+                                   IOCTL_MOXNOX_PTY_TCGETATTR, nullptr, 0,
+                                   &term, sizeof(term));
+    if (!success(status)) {
+        print_stderr("IOCTL_MOXNOX_PTY_TCGETATTR returned {}\n", status);
+        return;
+    }
+
+    if (enable)
+        term.c_lflag |= ECHO;
+    else
+        term.c_lflag &= ~((tcflag_t)ECHO);
+
+    status = NtDeviceIoControlFile(h, 0, nullptr, nullptr, &iosb,
+                                   IOCTL_MOXNOX_PTY_TCSETATTR, &term,
+                                   sizeof(term), nullptr, 0);
+    if (!success(status)) {
+        print_stderr("IOCTL_MOXNOX_PTY_TCSETATTR returned {}\n", status);
+        return;
+    }
+}
+
 static uint32_t login_thread(void* ctx) {
     auto& context = *(login_thread_context*)ctx;
-    char usernamebuf[256];
-    string_view username;
+    char usernamebuf[256], passwordbuf[256];
+    string_view username, password;
+
+    // FIXME - make sure passwords can't be snooped from memory
 
     auto read_line = [&context](span<char> s) -> size_t {
         IO_STATUS_BLOCK iosb;
@@ -2625,7 +2664,7 @@ static uint32_t login_thread(void* ctx) {
         passwd pwd, *res;
         char buf[PAGE_SIZE];
 
-        // FIXME - also solicit password
+        // get username
 
         print_to_handle(context.console, "Username: ");
 
@@ -2641,6 +2680,8 @@ static uint32_t login_thread(void* ctx) {
 
         usernamebuf[username.size()] = 0;
 
+        // translate to uid
+
         auto ret = getpwnam_r(usernamebuf, &pwd, buf, sizeof(buf), &res);
         if (ret) {
             print_to_handle(context.console, "\ngetpwnam_r returned {}\n\n",
@@ -2653,13 +2694,31 @@ static uint32_t login_thread(void* ctx) {
             continue;
         }
 
-        auto token = get_login_token(context.console, pwd.pw_uid);
+        // get password
+
+        print_to_handle(context.console, "Password: ");
+
+        enable_echoing(context.console, false);
+
+        bytes = read_line(span(passwordbuf, sizeof(passwordbuf)));
+
+        enable_echoing(context.console, true);
+        print_to_handle(context.console, "\n");
+
+        password = string_view(passwordbuf, bytes);
+
+        if (auto nl = password.find('\n'); nl != string_view::npos)
+            password = string_view(password.data(), nl);
+
+        auto token = get_login_token(context.console, pwd.pw_uid, password);
         if (!token) {
             print_to_handle(context.console, "\n");
             continue;
         }
 
         swap(context.token, token);
+
+        print_to_handle(context.console, "\n");
 
         return 0;
     }
