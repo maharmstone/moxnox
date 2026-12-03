@@ -3182,7 +3182,8 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
     if (disallow_new_processes)
         return nt_status::SYSTEM_SHUTDOWN;
 
-    status = deref_handle_check(section_handle, object_type::section, 0, sect);
+    status = deref_handle_check(section_handle, object_type::section,
+                                SECTION_MAP_EXECUTE, sect);
     if (!success(status))
         return status;
 
