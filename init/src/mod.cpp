@@ -16,6 +16,7 @@ export struct user {
     string shell;
     gid_t gid;
     vector<gid_t> groups;
+    string password;
 };
 
 export struct group {

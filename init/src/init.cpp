@@ -978,6 +978,7 @@ static bool load_users(const json& j) {
             .shell = shell,
             .gid = gid,
             .groups = {},
+            .password = "",
         };
 
         if (users.contains(uid)) {
@@ -1182,6 +1183,118 @@ static bool load_config() {
     return true;
 }
 
+static void load_secrets() {
+    NTSTATUS status;
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    FILE_STANDARD_INFORMATION fsi;
+    unique_handle file, section;
+    void* addr;
+    size_t size;
+
+    static const u16string_view secrets_file = u"/etc/secrets";
+
+    us.Length = us.MaximumLength = (uint16_t)(secrets_file.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)secrets_file.data();
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(OBJECT_ATTRIBUTES);
+    oa.ObjectName = &us;
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, 0, 0,
+                              FILE_OPEN, 0, nullptr, 0);
+        if (!success(status)) {
+            if (status != nt_status::OBJECT_NAME_NOT_FOUND)
+                print_stderr("NtCreateFile returned {} for {}\n", status, secrets_file);
+
+            return;
+        }
+
+        file.reset(h);
+    }
+
+    status = NtQueryInformationFile(file.get(), &iosb, &fsi, sizeof(fsi),
+                                    FILE_INFORMATION_CLASS::StandardInformation);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationFile returned {}\n", status);
+        return;
+    }
+
+    {
+        HANDLE h;
+
+        status = NtCreateSection(&h, SECTION_MAP_READ, nullptr, nullptr,
+                                 PAGE_READONLY, SEC_COMMIT, file.get());
+        if (!success(status)) {
+            print_stderr("NtCreateSection returned {}\n", status);
+            return;
+        }
+
+        section.reset(h);
+    }
+
+    addr = nullptr;
+    size = 0;
+
+    status = NtMapViewOfSection(section.get(), NtCurrentProcess(), &addr, 0, 0,
+                                nullptr, &size, SECTION_INHERIT::ViewUnmap,
+                                0, PAGE_READONLY);
+
+    if (!success(status)) {
+        print_stderr("NtMapViewOfSection returned {}\n", status);
+        return;
+    }
+
+    string_view secrets_data((char*)addr, fsi.EndOfFile.QuadPart);
+
+    auto j = json::parse(secrets_data, nullptr, false);
+
+    if (j.is_discarded()) {
+        print_stderr("json::parse failed for secrets file\n");
+
+        status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
+        if (!success(status))
+            print_stderr("NtUnmapViewOfSection returned {}\n", status);
+
+        return;
+    }
+
+    status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
+    if (!success(status))
+        print_stderr("NtUnmapViewOfSection returned {}\n", status);
+
+    if (j.type() != json::value_t::object) {
+        print_stderr("secrets data $ was not an object\n");
+        return;
+    }
+
+    if (auto pj = j.find("passwords"); pj != j.end()) {
+        if (pj->type() != json::value_t::object) {
+            print_stderr("secrets data $.passwords was not an object\n");
+            return;
+        }
+
+        for (const auto& [key, val] : pj->items()) {
+            if (auto it = user_lookup.find(key); it != user_lookup.end()) {
+                if (val.type() != json::value_t::string) {
+                    print_stderr("secrets data $.passwords[\"{}\"] was not a string\n",
+                                 string_view(key));
+                    return;
+                }
+
+                users.at(it->second).password = (string)val;
+            } else {
+                print_stderr("secrets data contains $.passwords entry for unknown user {}\n",
+                             string_view(key));
+            }
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     bool serial_mode = false;
 
@@ -1238,6 +1351,8 @@ int main(int argc, char** argv) {
 
     if (!load_config())
         return 1;
+
+    load_secrets();
 
     {
         unique_handle h;
