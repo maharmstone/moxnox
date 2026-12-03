@@ -2664,6 +2664,45 @@ static uint32_t login_thread(void* ctx) {
     }
 }
 
+static void get_home_dir(HANDLE token, unique_ptr<char16_t[]>& buf,
+                         u16string_view& sv) {
+    nt_status status;
+    struct passwd pwd, *pwdres;
+    char pwdbuf[1024];
+
+    struct {
+        TOKEN_USER user;
+        char sid[68];
+    } u;
+
+    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::User,
+                                     &u, sizeof(u), nullptr);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return;
+    }
+
+    auto uid = sid_to_uid(*u.user.User.Sid);
+
+    if (getpwuid_r(uid, &pwd, pwdbuf, sizeof(pwdbuf), &pwdres) != 0 || !pwdres) {
+        print_stderr("getpwuid_r failed for uid {}\n", uid);
+        return;
+    }
+
+    auto home = string_view(pwdres->pw_dir);
+    auto len = utf8_to_utf16_len(home);
+
+    buf.reset(new char16_t[len]);
+    if (!buf) {
+        print_stderr("new failed\n");
+        return;
+    }
+
+    utf8_to_utf16(span(buf.get(), len), home);
+
+    sv = u16string_view(buf.get(), len);
+}
+
 static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
                       void (*flush_func)(), bool& decckm, uint16_t cols,
                       uint16_t rows, HANDLE& console_server_handle) {
@@ -2819,28 +2858,16 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
     flush_func();
 
     auto do_run_shell = [&exe, &proc, &client_handle](HANDLE token) -> bool {
-        unique_ptr<char16_t[]> u16home;
-        size_t u16homelen;
+        unique_ptr<char16_t[]> homebuf;
+        u16string_view u16home;
         unique_handle thread;
         nt_status status;
 
-        auto home = getenv("HOME"); // FIXME
-        if (home && home[0]) {
-            u16homelen = utf8_to_utf16_len(home);
-
-            u16home.reset(new char16_t[u16homelen]);
-            if (!u16home) {
-                print_stderr("new failed\n");
-                return false;
-            }
-
-            utf8_to_utf16(span(u16home.get(), u16homelen), home);
-        }
+        get_home_dir(token, homebuf, u16home);
 
         status = create_process(exe, exe, nullptr, client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
-                                u16home ? u16string_view(u16home.get(), u16homelen) : optional<u16string_view>{nullopt},
-                                proc, thread, token);
+                                u16home, proc, thread, token);
         if (!success(status)) {
             print_stderr("create_process returned {}\n", status);
             return false;
@@ -3281,28 +3308,16 @@ static int do_serial_console(const char16_t* exe) {
     serial_print(welcome_message2);
 
     auto do_run_shell = [&proc, &client_handle, &exe](HANDLE token) -> bool {
-        unique_ptr<char16_t[]> u16home;
-        size_t u16homelen;
+        unique_ptr<char16_t[]> homebuf;
+        u16string_view u16home;
         unique_handle thread;
         nt_status status;
 
-        auto home = getenv("HOME"); // FIXME
-        if (home && home[0]) {
-            u16homelen = utf8_to_utf16_len(home);
-
-            u16home.reset(new char16_t[u16homelen]);
-            if (!u16home) {
-                print_stderr("new failed\n");
-                return false;
-            }
-
-            utf8_to_utf16(span(u16home.get(), u16homelen), home);
-        }
+        get_home_dir(token, homebuf, u16home);
 
         status = create_process(exe, exe, nullptr, client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
-                                u16home ? u16string_view(u16home.get(), u16homelen) : optional<u16string_view>{nullopt},
-                                proc, thread, token);
+                                u16home, proc, thread, token);
         if (!success(status)) {
             print_stderr("create_process returned {}\n", status);
             return false;
