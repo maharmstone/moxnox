@@ -392,6 +392,7 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
     TOKEN_PRIVILEGES privs;
     TOKEN_SOURCE source;
     TOKEN_USER user;
+    unique_ptr<char[]> pwdbuf;
     unique_ptr<uint8_t[]> tgbuf;
     unique_ptr<MAX_SID[]> sidsbuf;
     TOKEN_PRIMARY_GROUP primary_group;
@@ -400,11 +401,20 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
 
     // FIXME - require other side to have privilege in order to do this?
 
+    // FIXME - make sure passwords can't be snooped from memory
+
     if (buf.size() < sizeof(login_request))
         return false;
 
     auto& req = *(login_request*)buf.data();
-    // auto password = string_view(req.password, buf.size() - offsetof(login_request, password));
+    auto password = string_view(req.password, buf.size() - offsetof(login_request, password));
+
+    pwdbuf.reset(new char[password.size() + 1]);
+    if (!pwdbuf)
+        return false;
+
+    memcpy(pwdbuf.get(), password.data(), password.size());
+    pwdbuf[password.size()] = 0;
 
     auto it = users.find(req.uid);
     if (it == users.end())
@@ -412,7 +422,21 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
 
     const auto& [uid, u] = *it;
 
-    // FIXME - check password
+    auto hash = crypt(pwdbuf.get(), u.password.c_str());
+
+    if (!hash || strcmp(hash, u.password.c_str())) {
+        replybuf.reset(new uint8_t[sizeof(login_reply_incorrect_password)]);
+        if (!replybuf)
+            return false;
+
+        auto& reply = *(login_reply_incorrect_password*)replybuf.get();
+
+        reply.type = secctl_type::login_reply_incorrect_password;
+
+        c.out.emplace_back(replybuf, sizeof(login_reply_incorrect_password));
+
+        return true;
+    }
 
     user_sid = uid_to_sid(req.uid);
     group_sid = gid_to_sid(u.gid);
@@ -463,7 +487,6 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
         token = unique_handle{h};
     }
 
-    // FIXME - reply sending FD
     replybuf.reset(new uint8_t[sizeof(login_reply_success)]);
     if (!replybuf)
         return false;
