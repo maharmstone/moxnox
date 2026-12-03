@@ -5464,7 +5464,8 @@ nt_status process::set_alarm_timer(span<const uint8_t> buffer) {
 
     auto& h = *(HANDLE*)buffer.data();
 
-    auto status = deref_handle_check(h, object_type::timer, 0, timerobj);
+    auto status = deref_handle_check(h, object_type::timer, TIMER_MODIFY_STATE,
+                                     timerobj);
     if (!success(status))
         return status;
 
