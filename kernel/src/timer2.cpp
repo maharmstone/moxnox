@@ -526,8 +526,8 @@ NTSTATUS NtSetTimer(HANDLE timer_handle, const LARGE_INTEGER* due_time,
     TRACE5("NtSetTimer", timer_handle, due_time, timer_apc_routine,
            timer_context, period);
 
-    auto status = deref_handle_check(timer_handle, object_type::timer, 0,
-                                     objrw);
+    auto status = deref_handle_check(timer_handle, object_type::timer,
+                                     TIMER_MODIFY_STATE, objrw);
     if (!success(status))
         return status;
 
