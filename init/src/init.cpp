@@ -341,7 +341,7 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, proc.get(),
+    status = NtCreateThread(&h, THREAD_RESUME, nullptr, proc.get(),
                             &client_id, &context, &initial_teb, true);
     if (!success(status))
         return status;
@@ -704,8 +704,8 @@ static nt_status create_thread(uint32_t (*start)(void*), void* param,
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, NtCurrentProcess(), &client_id, &context,
-                            &initial_teb, true);
+    status = NtCreateThread(&h, THREAD_RESUME, nullptr, NtCurrentProcess(),
+                            &client_id, &context, &initial_teb, true);
 
     if (!success(status)) {
         print_stderr("NtCreateThread returned {}\n", status);
