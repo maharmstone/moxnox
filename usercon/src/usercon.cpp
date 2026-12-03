@@ -3236,6 +3236,7 @@ static int do_serial_console(const char16_t* exe) {
     auto peb = teb->ProcessEnvironmentBlock;
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_IN ptyparams;
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_OUT ptyinfo;
+    unique_handle login_thread_uh;
 
     static const u16string_view ptyctl_fn = u"\\dev\\ptyctl";
 
@@ -3279,13 +3280,13 @@ static int do_serial_console(const char16_t* exe) {
     serial_print(get_os_version());
     serial_print(welcome_message2);
 
-    auto do_run_shell = [&proc, &client_handle, &exe]() -> bool {
+    auto do_run_shell = [&proc, &client_handle, &exe](HANDLE token) -> bool {
         unique_ptr<char16_t[]> u16home;
         size_t u16homelen;
         unique_handle thread;
         nt_status status;
 
-        auto home = getenv("HOME");
+        auto home = getenv("HOME"); // FIXME
         if (home && home[0]) {
             u16homelen = utf8_to_utf16_len(home);
 
@@ -3301,7 +3302,7 @@ static int do_serial_console(const char16_t* exe) {
         status = create_process(exe, exe, nullptr, client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
                                 u16home ? u16string_view(u16home.get(), u16homelen) : optional<u16string_view>{nullopt},
-                                proc, thread, 0);
+                                proc, thread, token);
         if (!success(status)) {
             print_stderr("create_process returned {}\n", status);
             return false;
@@ -3335,100 +3336,158 @@ static int do_serial_console(const char16_t* exe) {
         return true;
     };
 
-    if (!do_run_shell())
-        return 1;
-
     do {
-        array<HANDLE, 3> objs;
+        login_thread_context ctx;
+        bool quit = false;
 
-        objs[0] = peb->ProcessParameters->StandardInput;
-        objs[1] = server_handle.get();
-        objs[2] = proc.get();
+        ctx.console = client_handle.get();
 
-        status = NtWaitForMultipleObjects(objs.size(), objs.data(), true,
-                                          true, nullptr);
-        if (status == nt_status::ALERTED)
-            continue;
-
+        status = create_thread(login_thread, &ctx, login_thread_uh);
         if (!success(status)) {
-            print("NtWaitForMultipleObjects returned {}\n", status);
+            print_stderr("create_thread returned {}\n", status);
             return 1;
         }
 
-        switch ((unsigned int)status - (unsigned int)nt_status::SUCCESS) {
-            case 0: {
-                char buf[1024];
+        do {
+            array<HANDLE, 3> objs;
 
-                // forward data on stdin
+            objs[0] = peb->ProcessParameters->StandardInput;
+            objs[1] = server_handle.get();
 
-                status = NtReadFile(peb->ProcessParameters->StandardInput, 0,
-                                    nullptr, nullptr, &iosb, buf, sizeof(buf),
-                                    nullptr, nullptr);
+            if (login_thread_uh)
+                objs[2] = login_thread_uh.get();
+            else
+                objs[2] = proc.get();
 
-                if (status == nt_status::ALERTED)
-                    continue;
-                else if (!success(status)) {
-                    print("NtReadFile returned {}\n", status);
-                    return 1;
+            status = NtWaitForMultipleObjects(objs.size(), objs.data(), true,
+                                              true, nullptr);
+            if (status == nt_status::ALERTED)
+                continue;
+
+            if (!success(status)) {
+                print("NtWaitForMultipleObjects returned {}\n", status);
+
+                if (login_thread_uh) {
+                    NtTerminateThread(login_thread_uh.get(), status);
+                    NtWaitForSingleObject(login_thread_uh.get(), false, nullptr);
                 }
 
-                span read(buf, iosb.Information);
+                return 1;
+            }
 
-                auto do_write = [&server_handle](span<const char> buf) {
-                    IO_STATUS_BLOCK iosb;
+            switch ((unsigned int)status - (unsigned int)nt_status::SUCCESS) {
+                case 0: {
+                    char buf[1024];
 
-                    while (!buf.empty()) {
-                        auto status = NtWriteFile(server_handle.get(), 0, nullptr,
-                                                  nullptr, &iosb, buf.data(),
-                                                  (uint32_t)buf.size(),
-                                                  nullptr, nullptr);
-                        if (status == nt_status::ALERTED)
-                            continue;
-                        else if (!success(status)) {
-                            print("NtWriteFile returned {}\n", status);
-                            return;
+                    // forward data on stdin
+
+                    status = NtReadFile(peb->ProcessParameters->StandardInput, 0,
+                                        nullptr, nullptr, &iosb, buf, sizeof(buf),
+                                        nullptr, nullptr);
+
+                    if (status == nt_status::ALERTED)
+                        continue;
+                    else if (!success(status)) {
+                        print("NtReadFile returned {}\n", status);
+
+                        if (login_thread_uh) {
+                            NtTerminateThread(login_thread_uh.get(), status);
+                            NtWaitForSingleObject(login_thread_uh.get(), false,
+                                                  nullptr);
                         }
 
-                        if (iosb.Information >= buf.size())
-                            break;
-
-                        buf = string_view(buf.data() + iosb.Information,
-                                          buf.size() - iosb.Information);
+                        return 1;
                     }
-                };
 
-                do_write(read);
+                    span read(buf, iosb.Information);
 
-                break;
-            }
+                    auto do_write = [&server_handle, &login_thread_uh](span<const char> buf) -> bool {
+                        IO_STATUS_BLOCK iosb;
 
-            case 1: {
-                char s[PAGE_SIZE];
+                        while (!buf.empty()) {
+                            auto status = NtWriteFile(server_handle.get(), 0, nullptr,
+                                                      nullptr, &iosb, buf.data(),
+                                                      (uint32_t)buf.size(),
+                                                      nullptr, nullptr);
+                            if (status == nt_status::ALERTED)
+                                continue;
+                            else if (!success(status)) {
+                                print("NtWriteFile returned {}\n", status);
+                                return false;
+                            }
 
-                // print pipe data
+                            if (iosb.Information >= buf.size())
+                                break;
 
-                status = NtReadFile(server_handle.get(), 0, nullptr, nullptr,
-                                    &iosb, s, sizeof(s), nullptr, nullptr);
-                if (status == nt_status::ALERTED)
-                    continue;
-                else if (!success(status)) {
-                    print("NtReadFile returned {}\n", status);
-                    return 1;
+                            buf = string_view(buf.data() + iosb.Information,
+                                              buf.size() - iosb.Information);
+                        }
+
+                        return true;
+                    };
+
+                    if (!do_write(read)) {
+                        if (login_thread_uh) {
+                            NtTerminateThread(login_thread_uh.get(),
+                                              nt_status::INTERNAL_ERROR);
+                            NtWaitForSingleObject(login_thread_uh.get(), false,
+                                                  nullptr);
+                        }
+
+                        return 1;
+                    }
+
+                    break;
                 }
 
-                serial_print(string_view(s, iosb.Information));
-                break;
+                case 1: {
+                    char s[PAGE_SIZE];
+
+                    // print pipe data
+
+                    status = NtReadFile(server_handle.get(), 0, nullptr, nullptr,
+                                        &iosb, s, sizeof(s), nullptr, nullptr);
+                    if (status == nt_status::ALERTED)
+                        continue;
+                    else if (!success(status)) {
+                        print("NtReadFile returned {}\n", status);
+
+                        if (login_thread_uh) {
+                            NtTerminateThread(login_thread_uh.get(), status);
+                            NtWaitForSingleObject(login_thread_uh.get(), false,
+                                                  nullptr);
+                        }
+
+                        return 1;
+                    }
+
+                    serial_print(string_view(s, iosb.Information));
+                    break;
+                }
+
+                case 2: {
+                    if (login_thread_uh) {
+                        // login thread terminated, launch shell
+
+                        login_thread_uh.reset();
+
+                        if (!ctx.token) {
+                            // something went wrong, launch login thread again
+                            quit = true;
+                            break;
+                        }
+
+                        if (!do_run_shell(ctx.token.get()))
+                            return 1;
+                    } else {
+                        // process terminated, start from login thread again
+                        quit = true;
+                    }
+
+                    break;
+                }
             }
-
-            case 2: {
-                // process terminated, start again
-
-                if (!do_run_shell())
-                    return 1;
-
-                break;
-            }
-        }
+        } while (!quit);
     } while (true);
 
     return 0;
