@@ -134,11 +134,16 @@ extern "C"
 NTSTATUS NtCreateEvent(HANDLE* event_handle, ACCESS_MASK desired_access,
                        const OBJECT_ATTRIBUTES* /*object_attributes*/,
                        EVENT_TYPE event_type, bool initial_state) {
+    nt_status status;
     bool autoreset;
     auto& t = *get_current_thread();
     handle_t h;
 
     TRACE3("NtCreateEvent", desired_access, event_type, initial_state);
+
+    status = resolve_access_mask<event>(desired_access);
+    if (!success(status))
+        return status;
 
     // FIXME - object_attributes
 
@@ -162,7 +167,7 @@ NTSTATUS NtCreateEvent(HANDLE* event_handle, ACCESS_MASK desired_access,
     auto& e = static_cast<event&>(obj.get());
     e.signalled = initial_state;
 
-    auto status = t.proc->add_handle(obj.get(), desired_access, true, h);
+    status = t.proc->add_handle(obj.get(), desired_access, true, h);
     if (!success(status))
         return status;
 

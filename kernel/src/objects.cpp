@@ -69,6 +69,41 @@ export span<char> do_format_arg(span<char> sp, string_view, object_type arg) {
     }
 }
 
+export
+template<typename T>
+nt_status resolve_access_mask(ACCESS_MASK& access_mask) {
+    if (access_mask & GENERIC_READ) {
+        access_mask &= ~GENERIC_READ;
+        access_mask |= T::generic_read;
+    }
+
+    if (access_mask & GENERIC_WRITE) {
+        access_mask &= ~GENERIC_WRITE;
+        access_mask |= T::generic_write;
+    }
+
+    if (access_mask & GENERIC_EXECUTE) {
+        access_mask &= ~GENERIC_EXECUTE;
+        access_mask |= T::generic_execute;
+    }
+
+    if (access_mask & GENERIC_ALL) {
+        access_mask &= ~GENERIC_ALL;
+        access_mask |= T::generic_all;
+    }
+
+    if (access_mask & MAXIMUM_ALLOWED) {
+        access_mask &= ~MAXIMUM_ALLOWED;
+        access_mask |= T::generic_all;
+        // FIXME - should also include ACCESS_SYSTEM_SECURITY if token allows it
+    }
+
+    if (access_mask & ~T::generic_all)
+        return nt_status::ACCESS_DENIED;
+
+    return nt_status::SUCCESS;
+}
+
 export extern "C++" class object;
 
 export struct name_entry {

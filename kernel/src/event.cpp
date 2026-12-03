@@ -5,6 +5,7 @@ module;
 
 export module event;
 
+import nt;
 import object_ref;
 import objects;
 
@@ -18,6 +19,11 @@ public:
         if (--refcount == 0)
             delete this;
     }
+
+    static constexpr ACCESS_MASK generic_read = READ_CONTROL | EVENT_QUERY_STATE;
+    static constexpr ACCESS_MASK generic_write = READ_CONTROL | EVENT_MODIFY_STATE;
+    static constexpr ACCESS_MASK generic_execute = READ_CONTROL | SYNCHRONIZE;
+    static constexpr ACCESS_MASK generic_all = EVENT_ALL_ACCESS;
 
     void on_wake();
     void set_holding_sync_lock();
