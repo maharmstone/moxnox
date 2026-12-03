@@ -186,22 +186,18 @@ void trace_NtSetEvent(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtSetEvent(HANDLE event_handle, int32_t* /*previous_state*/) {
+    object_ref objrw;
+
     // FIXME - previous_state
 
     TRACE1("NtSetEvent", event_handle);
 
-    auto objrw = deref_handle(event_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(event_handle, object_type::event, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-    // FIXME - check access mask
-
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::event)
-        return nt_status::OBJECT_TYPE_MISMATCH;
-
-    auto& e = static_cast<event&>(obj);
+    auto& e = static_cast<event&>(objrw.get());
 
     set_event(e);
 

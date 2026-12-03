@@ -2229,26 +2229,10 @@ NTSTATUS NtTerminateProcess(HANDLE process_handle, NTSTATUS exit_status) {
     if (process_handle == 0)
         return terminate_other_threads(exit_status);
 
-    if (process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
-
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
-
-        auto p = t->proc;
-        p->acquire();
-
-        obj = object_ref{*p};
-    } else {
-        obj = deref_handle(process_handle);
-        if (!obj)
-            return nt_status::INVALID_HANDLE;
-
-        if (obj.get().type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-    }
+    auto status = deref_handle_check(process_handle, object_type::process, 0,
+                                     obj);
+    if (!success(status))
+        return status;
 
     auto& p = static_cast<process&>(obj.get());
 
@@ -2313,36 +2297,17 @@ void trace_NtResumeProcess(uintptr_t* args) {
 extern "C"
 NTSTATUS NtResumeProcess(HANDLE proc_handle) {
     object_ref objrw;
-    process* p;
 
     TRACE1("NtResumeProcess", proc_handle);
 
-    if (proc_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(proc_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(proc_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    p->resume();
+    p.resume();
 
     return nt_status::SUCCESS;
 }
@@ -2363,36 +2328,17 @@ void trace_NtSuspendProcess(uintptr_t* args) {
 extern "C"
 NTSTATUS NtSuspendProcess(HANDLE proc_handle) {
     object_ref objrw;
-    process* p;
 
     TRACE1("NtSuspendProcess", proc_handle);
 
-    if (proc_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(proc_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(proc_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    p->suspend();
+    p.suspend();
 
     return nt_status::SUCCESS;
 }
@@ -2703,7 +2649,6 @@ extern "C"
 NTSTATUS NtAllocateVirtualMemory(HANDLE proc_handle, void** base_address, uintptr_t zero_bits,
                                  size_t* region_size, uint32_t allocation_type, uint32_t protect) {
     object_ref objrw;
-    process* p;
     enum mapping_type prot;
 
     TRACE6("NtAllocateVirtualMemory", proc_handle, base_address, zero_bits,
@@ -2736,32 +2681,14 @@ NTSTATUS NtAllocateVirtualMemory(HANDLE proc_handle, void** base_address, uintpt
             return nt_status::INVALID_PARAMETER;
     }
 
-    if (proc_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(proc_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(proc_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    return p->allocate_vm(base_address, zero_bits, region_size, allocation_type, prot);
+    return p.allocate_vm(base_address, zero_bits, region_size, allocation_type, prot);
 }
 
 NTSTATUS process::free_vm(void** base_address, size_t* region_size, uint32_t free_type) {
@@ -2833,37 +2760,18 @@ extern "C"
 NTSTATUS NtFreeVirtualMemory(HANDLE proc_handle, void** base_address, size_t* region_size,
                              uint32_t free_type) {
     object_ref objrw;
-    process* p;
 
     TRACE4("NtFreeVirtualMemory", proc_handle, base_address, region_size,
            free_type);
 
-    if (proc_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(proc_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(proc_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    return p->free_vm(base_address, region_size, free_type);
+    return p.free_vm(base_address, region_size, free_type);
 }
 
 
@@ -3110,7 +3018,6 @@ NTSTATUS NtProtectVirtualMemory(HANDLE proc_handle, void** base_address, size_t*
     enum mapping_type prot;
     object_ref objrw;
     bool cow;
-    process* p;
 
     TRACE4("NtProtectVirtualMemory", proc_handle, base_address, region_size,
            new_prot);
@@ -3157,32 +3064,14 @@ NTSTATUS NtProtectVirtualMemory(HANDLE proc_handle, void** base_address, size_t*
             return nt_status::INVALID_PARAMETER;
     }
 
-    if (proc_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(proc_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(proc_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    return protect_vm(*p, base_address, region_size, prot, cow, *old_prot);
+    return protect_vm(p, base_address, region_size, prot, cow, *old_prot);
 }
 
 NTSTATUS process::close_handle(handle_t h) {
@@ -3276,7 +3165,8 @@ extern "C"
 NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRIBUTES*,
                          HANDLE parent_process, bool, HANDLE section_handle,
                          HANDLE, HANDLE token_handle) {
-    object_ref parent;
+    object_ref parent, sect;
+    nt_status status;
 
     TRACE3("NtCreateProcess", parent_process, section_handle, token_handle);
 
@@ -3294,12 +3184,9 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
     if (disallow_new_processes)
         return nt_status::SYSTEM_SHUTDOWN;
 
-    auto sect = deref_handle(section_handle);
-    if (!sect)
-        return nt_status::INVALID_HANDLE;
-
-    if (sect.get().type != object_type::section)
-        return nt_status::OBJECT_TYPE_MISMATCH;
+    status = deref_handle_check(section_handle, object_type::section, 0, sect);
+    if (!success(status))
+        return status;
 
     auto& img = *static_cast<section*>(&sect.get());
 
@@ -3312,20 +3199,10 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
     if (img.characteristics & IMAGE_FILE_DLL)
         return nt_status::INVALID_IMAGE_FORMAT;
 
-    if (parent_process == NtCurrentProcess()) {
-        auto& t = *get_current_thread();
-
-        t.proc->acquire();
-
-        parent = object_ref{*t.proc};
-    } else {
-        parent = deref_handle(parent_process);
-        if (!parent)
-            return nt_status::INVALID_HANDLE;
-
-        if (parent.get().type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-    }
+    status = deref_handle_check(parent_process, object_type::process, 0,
+                                parent);
+    if (!success(status))
+        return status;
 
     auto* pg = static_cast<process&>(parent.get()).pg;
 
@@ -3478,7 +3355,7 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
 
     handle_t h;
 
-    auto status = curproc.add_handle(p, 0, true, h); // FIXME - access mask
+    status = curproc.add_handle(p, 0, true, h); // FIXME - access mask
     if (!success(status)) {
         p.release();
         return status;
@@ -3565,9 +3442,8 @@ void trace_NtDuplicateObject(uintptr_t* args) {
 extern "C"
 NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, HANDLE target_process_handle,
                            HANDLE* target_handle, ACCESS_MASK desired_access, uint32_t, uint32_t options) {
+    nt_status status;
     object_ref srcprocobj, destprocobj;
-    process* srcproc;
-    process* destproc;
     ACCESS_MASK current_access;
     object_ref objrw;
 
@@ -3577,55 +3453,18 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
     // FIXME - handle_attributes
     // FIXME - options (DUPLICATE_SAME_ATTRIBUTES, DUPLICATE_CLOSE_SOURCE)
 
-    if (source_process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    status = deref_handle_check(source_process_handle, object_type::process, 0,
+                                srcprocobj);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    status = deref_handle_check(target_process_handle, object_type::process, 0,
+                                destprocobj);
+    if (!success(status))
+        return status;
 
-        srcproc = t->proc;
-        srcproc->acquire();
-
-        srcprocobj = object_ref{*srcproc};
-    } else {
-        srcprocobj = deref_handle(source_process_handle);
-        if (!srcprocobj)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = srcprocobj.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        srcproc = static_cast<process*>(&obj);
-    }
-
-    if (target_process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
-
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
-
-        destproc = t->proc;
-        destproc->acquire();
-
-        destprocobj = object_ref{*destproc};
-    } else {
-        destprocobj = deref_handle(target_process_handle);
-        if (!destprocobj)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = destprocobj.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        destproc = static_cast<process*>(&obj);
-    }
+    auto& srcproc = static_cast<process&>(srcprocobj.get());
+    auto& destproc = static_cast<process&>(destprocobj.get());
 
     if (source_handle == NtCurrentProcess()) {
         auto& t = *get_current_thread();
@@ -3643,7 +3482,7 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
 
         objrw = object_ref{t};
     } else {
-        objrw = srcproc->deref_handle(source_handle, current_access);
+        objrw = srcproc.deref_handle(source_handle, current_access);
 
         if (!objrw)
             return nt_status::INVALID_HANDLE;
@@ -3657,8 +3496,8 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
     auto& obj = objrw.get();
 
     handle_t h;
-    auto status = destproc->add_handle(obj, desired_access, true, h);
 
+    status = destproc.add_handle(obj, desired_access, true, h);
     if (!success(status))
         return status;
 
@@ -3728,7 +3567,6 @@ NTSTATUS NtReadVirtualMemory(HANDLE process_handle, void* base_address,
                              uint32_t* number_of_bytes_read) {
     auto& t = *get_current_thread();
     object_ref objrw;
-    process* src_proc;
     process* dest_proc = t.proc;
     nt_status status;
 
@@ -3741,25 +3579,11 @@ NTSTATUS NtReadVirtualMemory(HANDLE process_handle, void* base_address,
     if (buffer_size == 0)
         return nt_status::INVALID_PARAMETER;
 
-    if (process_handle == NtCurrentProcess()) {
-        src_proc = t.proc;
-        src_proc->acquire();
+    status = deref_handle_check(process_handle, object_type::process, 0, objrw);
+    if (!success(status))
+        return status;
 
-        objrw = object_ref{*src_proc};
-    } else {
-        objrw = deref_handle(process_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        src_proc = static_cast<process*>(&obj);
-    }
+    auto& src_proc = static_cast<process&>(objrw.get());
 
     span<const uint8_t>* src_spans = nullptr;
     span<uint8_t>* dest_spans = nullptr;
@@ -3781,10 +3605,10 @@ NTSTATUS NtReadVirtualMemory(HANDLE process_handle, void* base_address,
             free(dest_spans);
     };
 
-    if (src_proc == dest_proc) {
+    if (&src_proc == dest_proc) {
         optional<rangelock_req> rlr;
 
-        status = pin_userspace_buffers_for_read_and_write(*src_proc,
+        status = pin_userspace_buffers_for_read_and_write(src_proc,
                                                           span((uint8_t*)base_address, buffer_size),
                                                           span((uint8_t*)us_buffer, buffer_size),
                                                           rlr, src_spans,
@@ -3807,24 +3631,24 @@ NTSTATUS NtReadVirtualMemory(HANDLE process_handle, void* base_address,
                                                     num_dest_spans);
         };
 
-        if ((uintptr_t)dest_proc < (uintptr_t)src_proc) {
+        if ((uintptr_t)dest_proc < (uintptr_t)&src_proc) {
             status = do_dest();
             if (!success(status))
                 return status;
         }
 
-        status = pin_userspace_buffer_for_reading(*src_proc,
+        status = pin_userspace_buffer_for_reading(src_proc,
                                                   span((uint8_t*)base_address, buffer_size),
                                                   src_rlr, src_spans,
                                                   num_src_spans);
         if (!success(status)) {
-            if ((uintptr_t)dest_proc < (uintptr_t)src_proc)
+            if ((uintptr_t)dest_proc < (uintptr_t)&src_proc)
                 free_dest_spans();
 
             return status;
         }
 
-        if ((uintptr_t)dest_proc > (uintptr_t)src_proc) {
+        if ((uintptr_t)dest_proc > (uintptr_t)&src_proc) {
             status = do_dest();
             if (!success(status)) {
                 free_src_spans();
@@ -3910,7 +3734,6 @@ NTSTATUS NtWriteVirtualMemory(HANDLE process_handle, void* base_address,
     auto& t = *get_current_thread();
     object_ref objrw;
     process* src_proc = t.proc;
-    process* dest_proc;
     nt_status status;
 
     TRACE4("NtWriteVirtualMemory", process_handle, base_address, us_buffer,
@@ -3922,25 +3745,11 @@ NTSTATUS NtWriteVirtualMemory(HANDLE process_handle, void* base_address,
     if (buffer_size == 0)
         return nt_status::INVALID_PARAMETER;
 
-    if (process_handle == NtCurrentProcess()) {
-        dest_proc = t.proc;
-        dest_proc->acquire();
+    status = deref_handle_check(process_handle, object_type::process, 0, objrw);
+    if (!success(status))
+        return status;
 
-        objrw = object_ref{*dest_proc};
-    } else {
-        objrw = deref_handle(process_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        dest_proc = static_cast<process*>(&obj);
-    }
+    auto& dest_proc = static_cast<process&>(objrw.get());
 
     span<const uint8_t>* src_spans = nullptr;
     span<uint8_t>* dest_spans = nullptr;
@@ -3962,7 +3771,7 @@ NTSTATUS NtWriteVirtualMemory(HANDLE process_handle, void* base_address,
             free(dest_spans);
     };
 
-    if (src_proc == dest_proc) {
+    if (src_proc == &dest_proc) {
         optional<rangelock_req> rlr;
 
         status = pin_userspace_buffers_for_read_and_write(*src_proc,
@@ -3982,13 +3791,13 @@ NTSTATUS NtWriteVirtualMemory(HANDLE process_handle, void* base_address,
         optional<rangelock_req> src_rlr, dest_rlr;
 
         auto do_dest = [&]() {
-            return pin_userspace_buffer_for_writing(*dest_proc,
+            return pin_userspace_buffer_for_writing(dest_proc,
                                                     span((uint8_t*)base_address, buffer_size),
                                                     dest_rlr, dest_spans,
                                                     num_dest_spans);
         };
 
-        if ((uintptr_t)dest_proc < (uintptr_t)src_proc) {
+        if ((uintptr_t)&dest_proc < (uintptr_t)src_proc) {
             status = do_dest();
             if (!success(status))
                 return status;
@@ -3999,13 +3808,13 @@ NTSTATUS NtWriteVirtualMemory(HANDLE process_handle, void* base_address,
                                                   src_rlr, src_spans,
                                                   num_src_spans);
         if (!success(status)) {
-            if ((uintptr_t)dest_proc < (uintptr_t)src_proc)
+            if ((uintptr_t)&dest_proc < (uintptr_t)src_proc)
                 free_dest_spans();
 
             return status;
         }
 
-        if ((uintptr_t)dest_proc > (uintptr_t)src_proc) {
+        if ((uintptr_t)&dest_proc > (uintptr_t)src_proc) {
             status = do_dest();
             if (!success(status)) {
                 free_src_spans();
@@ -4439,38 +4248,19 @@ NTSTATUS NtQueryInformationProcess(HANDLE process_handle, enum PROCESS_INFORMATI
                                    void* process_information, uint32_t process_information_length,
                                    uint32_t* return_length) {
     object_ref objrw;
-    process* p;
 
     TRACE4("NtQueryInformationProcess", process_handle, process_information_class,
            process_information, process_information_length);
 
-    if (process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(process_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(process_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    return p->query_info(process_information_class, span((uint8_t*)process_information, process_information_length),
-                         *return_length);
+    return p.query_info(process_information_class, span((uint8_t*)process_information, process_information_length),
+                        *return_length);
 }
 
 object_ref process::get_stderr() {
@@ -4795,38 +4585,19 @@ extern "C"
 NTSTATUS NtFlushVirtualMemory(HANDLE proc_handle, void** base_address,
                               size_t* region_size, IO_STATUS_BLOCK* iosb) {
     object_ref objrw;
-    process* p;
 
     TRACE3("NtFlushVirtualMemory", proc_handle, base_address, region_size);
 
-    if (proc_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(proc_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
-
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(proc_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
+    auto& p = static_cast<process&>(objrw.get());
 
     memset(iosb, 0, sizeof(IO_STATUS_BLOCK)); // FIXME - what's supposed to go here?
 
-    return p->flush_vm(base_address, region_size);
+    return p.flush_vm(base_address, region_size);
 }
 
 nt_status process::get_next_thread(void* pthreadptr, ACCESS_MASK /*desired_access*/,
@@ -4894,56 +4665,24 @@ extern "C"
 NTSTATUS NtGetNextThread(HANDLE process_handle, HANDLE thread_handle,
                          ACCESS_MASK desired_access, uint32_t handle_attributes,
                          uint32_t flags, HANDLE* new_thread_handle) {
+    nt_status status;
     object_ref proc, threadobj;
+    ::thread* threadptr;
 
     TRACE3("NtGetNextThread", process_handle, thread_handle, desired_access);
 
-    // FIXME - check access mask in process handle
-
-    if (process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
-
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
-
-        auto p = t->proc;
-        p->acquire();
-
-        proc = object_ref{*p};
-    } else {
-        proc = deref_handle(process_handle);
-        if (!proc)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = proc.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-    }
-
-    ::thread* threadptr;
-
-    if (thread_handle == NtCurrentThread()) {
-        threadptr = get_current_thread();
-
-        threadptr->acquire();
-
-        threadobj = object_ref{*threadptr};
-    } else if (thread_handle != 0) {
-        threadobj = deref_handle(thread_handle);
-        if (!threadobj)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = threadobj.get();
-
-        if (obj.type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        threadptr = static_cast<::thread*>(&obj);
-    } else
-        threadptr = nullptr;
+    status = deref_handle_check(process_handle, object_type::process, 0, proc);
+    if (!success(status))
+        return status;
 
     auto& p = static_cast<process&>(proc.get());
+
+    if (thread_handle != 0) {
+        status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                    threadobj);
+        if (!success(status))
+            return status;
+    }
 
     if (threadobj) {
         auto& t = static_cast<::thread&>(threadobj.get());
@@ -4978,30 +4717,17 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK /*desired_access*/,
     auto& t = *get_current_thread();
     object_ref old_proc;
     process* new_proc;
+    nt_status status;
 
     TRACE1("NtGetNextProcess", process_handle);
 
     // FIXME - desired_access, handle_attributes, flags
 
-    if (process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
-
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
-
-        auto p = t->proc;
-        p->acquire();
-
-        old_proc = object_ref{*p};
-    } else if (process_handle != 0) {
-        old_proc = deref_handle(process_handle);
-        if (!old_proc)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = old_proc.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
+    if (process_handle != 0) {
+        status = deref_handle_check(process_handle, object_type::process, 0,
+                                    old_proc);
+        if (!success(status))
+            return status;
     }
 
     while (true) {
@@ -5037,7 +4763,7 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK /*desired_access*/,
 
     handle_t h;
 
-    auto status = t.proc->add_handle(*new_proc, 0, true, h);
+    status = t.proc->add_handle(*new_proc, 0, true, h);
     if (!success(status)) {
         print("add_handle failed\n");
         new_proc->release();
@@ -5333,22 +5059,10 @@ NTSTATUS NtSetInformationProcess(HANDLE process_handle, PROCESS_INFORMATION_CLAS
     TRACE4("NtSetInformationProcess", process_handle, info_class, buffer,
            buffer_size);
 
-    if (process_handle == NtCurrentProcess()) {
-        auto* p = get_current_thread()->proc;
-
-        p->acquire();
-
-        obj = object_ref{*p};
-    } else {
-        obj = deref_handle(process_handle);
-        if (!obj)
-            return nt_status::INVALID_HANDLE;
-
-        if (obj.get().type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-    }
+    auto status = deref_handle_check(process_handle, object_type::process, 0,
+                                     obj);
+    if (!success(status))
+        return status;
 
     auto& p = static_cast<process&>(obj.get());
 
@@ -5745,17 +5459,16 @@ nt_status process::memory_unmap(span<const uint8_t> buf) {
 }
 
 nt_status process::set_alarm_timer(span<const uint8_t> buffer) {
+    object_ref timerobj;
+
     if (buffer.size() != sizeof(HANDLE))
         return nt_status::INVALID_PARAMETER;
 
     auto& h = *(HANDLE*)buffer.data();
 
-    auto timerobj = deref_handle(h);
-    if (!timerobj)
-        return nt_status::INVALID_HANDLE;
-
-    if (timerobj.get().type != object_type::timer)
-        return nt_status::OBJECT_TYPE_MISMATCH;
+    auto status = deref_handle_check(h, object_type::timer, 0, timerobj);
+    if (!success(status))
+        return status;
 
     auto& t = static_cast<timer&>(timerobj.get());
     process* last_proc = nullptr;
@@ -5993,6 +5706,7 @@ nt_status process::set_pending_signal_process_group(span<const uint8_t> buffer) 
 }
 
 nt_status process::do_exec(span<const uint8_t> buffer) {
+    object_ref threadobj;
     auto& t = *get_current_thread();
 
     if (buffer.size() != sizeof(HANDLE))
@@ -6000,12 +5714,9 @@ nt_status process::do_exec(span<const uint8_t> buffer) {
 
     auto h = *(HANDLE*)buffer.data();
 
-    auto threadobj = deref_handle(h);
-    if (!threadobj)
-        return nt_status::INVALID_HANDLE;
-
-    if (threadobj.get().type != object_type::thread)
-        return nt_status::OBJECT_TYPE_MISMATCH;
+    auto status = deref_handle_check(h, object_type::thread, 0, threadobj);
+    if (!success(status))
+        return status;
 
     auto& newthread = static_cast<::thread&>(threadobj.get());
 
@@ -6117,22 +5828,10 @@ nt_status NtQueryVirtualMemory(HANDLE process_handle, const void* base_address,
     TRACE5("NtQueryVirtualMemory", process_handle, base_address, info_class,
            buffer, buffer_size);
 
-    if (process_handle == NtCurrentProcess()) {
-        auto* p = get_current_thread()->proc;
-
-        p->acquire();
-
-        obj = object_ref{*p};
-    } else {
-        obj = deref_handle(process_handle);
-        if (!obj)
-            return nt_status::INVALID_HANDLE;
-
-        if (obj.get().type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-    }
+    auto status = deref_handle_check(process_handle, object_type::process, 0,
+                                     obj);
+    if (!success(status))
+        return status;
 
     auto& p = static_cast<process&>(obj.get());
 

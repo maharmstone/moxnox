@@ -585,7 +585,7 @@ static nt_status open_socket(process& proc, string_view path, object_ref& sock) 
     uintptr_t us_proc_params;
     uint32_t read_bytes;
     HANDLE curdir;
-    object_ref obj;
+    object_ref obj, curdirobj;
     unsigned int create_result;
 
     // get current directory
@@ -607,13 +607,9 @@ static nt_status open_socket(process& proc, string_view path, object_ref& sock) 
     if (read_bytes != sizeof(HANDLE))
         return nt_status::NO_MEMORY;
 
-    auto curdirobj = deref_handle(curdir);
-
-    if (!curdirobj)
-        return nt_status::INVALID_HANDLE;
-
-    if (curdirobj.get().type != object_type::file)
-        return nt_status::OBJECT_TYPE_MISMATCH;
+    status = deref_handle_check(curdir, object_type::file, 0, curdirobj);
+    if (!success(status))
+        return status;
 
     auto& curdirf = static_cast<file&>(curdirobj.get());
 
@@ -1211,7 +1207,7 @@ template<unix_socket_type TYPE>
 nt_status unix_socket<TYPE>::bind(const sockaddr* addr, size_t addrlen) {
     auto& t = *get_current_thread();
     nt_status status;
-    object_ref obj;
+    object_ref obj, curdirobj;
     unsigned int create_result;
     optional<reference_wrapper<dentry>> drw;
     uintptr_t us_proc_params;
@@ -1257,13 +1253,9 @@ nt_status unix_socket<TYPE>::bind(const sockaddr* addr, size_t addrlen) {
     if (read_bytes != sizeof(HANDLE))
         return nt_status::NO_MEMORY;
 
-    auto curdirobj = deref_handle(curdir);
-
-    if (!curdirobj)
-        return nt_status::INVALID_HANDLE;
-
-    if (curdirobj.get().type != object_type::file)
-        return nt_status::OBJECT_TYPE_MISMATCH;
+    status = deref_handle_check(curdir, object_type::file, 0, curdirobj);
+    if (!success(status))
+        return status;
 
     auto& curdirf = static_cast<file&>(curdirobj.get());
 

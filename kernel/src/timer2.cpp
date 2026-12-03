@@ -466,19 +466,17 @@ extern "C"
 NTSTATUS NtSetTimer(HANDLE timer_handle, const LARGE_INTEGER* due_time,
                     PTIMER_APC_ROUTINE timer_apc_routine, void* timer_context,
                     bool resume_timer, int32_t period, bool* previous_state) {
+    object_ref objrw;
+
     TRACE5("NtSetTimer", timer_handle, due_time, timer_apc_routine,
            timer_context, period);
 
-    auto objrw = deref_handle(timer_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(timer_handle, object_type::timer, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::timer)
-        return nt_status::OBJECT_TYPE_MISMATCH;
-
-    auto& t = static_cast<timer&>(obj);
+    auto& t = static_cast<timer&>(objrw.get());
 
     return t.set(due_time->QuadPart, timer_apc_routine, timer_context,
                  resume_timer, period, previous_state);
@@ -499,18 +497,16 @@ void trace_NtCancelTimer(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtCancelTimer(HANDLE timer_handle, bool* current_state) {
+    object_ref objrw;
+
     TRACE1("NtCancelTimer", timer_handle);
 
-    auto objrw = deref_handle(timer_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(timer_handle, object_type::timer, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::timer)
-        return nt_status::OBJECT_TYPE_MISMATCH;
-
-    auto& t = static_cast<timer&>(obj);
+    auto& t = static_cast<timer&>(objrw.get());
 
     return t.cancel(current_state);
 }
@@ -608,14 +604,9 @@ nt_status NtQueryTimer(HANDLE handle, TIMER_INFORMATION_CLASS info_class,
 
     TRACE4("NtQueryTimer", handle, info_class, buffer, buffer_length);
 
-    obj = deref_handle(handle);
-    if (!obj)
-        return nt_status::INVALID_HANDLE;
-
-    if (obj.get().type != object_type::timer)
-        return nt_status::OBJECT_TYPE_MISMATCH;
-
-    // FIXME - check access rights
+    auto status = deref_handle_check(handle, object_type::timer, 0, obj);
+    if (!success(status))
+        return status;
 
     auto& t = static_cast<timer&>(obj.get());
 

@@ -857,6 +857,8 @@ nt_status vec_NtReadFile(HANDLE file_handle, HANDLE, PIO_APC_ROUTINE, void*,
                          IO_STATUS_BLOCK* io_status_block,
                          span<const span<uint8_t>> v,
                          const LARGE_INTEGER* byte_offset, const uint32_t*) {
+    nt_status status;
+    object_ref objrw;
     auto vec_size = get_vec_size(v);
 
     TRACE3("NtReadFile", file_handle, vec_size, byte_offset);
@@ -864,16 +866,14 @@ nt_status vec_NtReadFile(HANDLE file_handle, HANDLE, PIO_APC_ROUTINE, void*,
     if (byte_offset && byte_offset->QuadPart < 0)
         return nt_status::INVALID_PARAMETER;
 
-    auto objrw = deref_handle(file_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    if (!success(status))
+        return status;
 
     // FIXME - async (event)
     // FIXME - async (APC)
 
     auto& obj = objrw.get();
-
-    NTSTATUS status;
     size_t read;
 
     if (byte_offset) {
@@ -1064,6 +1064,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
     auto p = t->proc;
     optional<reference_wrapper<dentry>> root_dir;
     bool shared_okay = true;
+    object_ref root_dir_file;
 
     TRACE4("NtCreateFile", access_mask, object_attributes,
            create_disposition, create_options);
@@ -1091,13 +1092,10 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
         return nt_status::INVALID_PARAMETER;
 
     if (object_attributes->RootDirectory) {
-        auto root_dir_file = deref_handle(object_attributes->RootDirectory);
-
-        if (!root_dir_file)
-            return nt_status::INVALID_HANDLE;
-
-        if (root_dir_file.get().type != object_type::file)
-            return nt_status::INVALID_HANDLE;
+        status = deref_handle_check(object_attributes->RootDirectory,
+                                    object_type::file, 0, root_dir_file);
+        if (!success(status))
+            return status;
 
         auto& f = static_cast<file&>(root_dir_file.get());
 
@@ -2036,19 +2034,16 @@ NTSTATUS NtQueryDirectoryFile(HANDLE file_handle, HANDLE event, PIO_APC_ROUTINE 
                               void* file_information, uint32_t length,
                               FILE_INFORMATION_CLASS file_information_class, bool return_single_entry,
                               const UNICODE_STRING* file_name, bool restart_scan) {
+    object_ref objrw;
+
     TRACE5("NtQueryDirectoryFile", file_handle, file_information, length,
            file_information_class, restart_scan);
 
-    auto objrw = deref_handle(file_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::file)
-        return nt_status::INVALID_HANDLE;
-
-    auto& f = static_cast<file&>(obj);
+    auto& f = static_cast<file&>(objrw.get());
 
     auto ret = f.query_directory(event, apc_routine, apc_context, *io_status_block, file_information,
                                  length, file_information_class, return_single_entry,
@@ -2136,19 +2131,16 @@ void trace_NtSetInformationFile(uintptr_t* args) {
 extern "C"
 NTSTATUS NtSetInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb, void* buffer,
                               uint32_t buffer_size, FILE_INFORMATION_CLASS file_information_class) {
+    object_ref objrw;
+
     TRACE4("NtSetInformationFile", file_handle, buffer, buffer_size,
            file_information_class);
 
-    auto objrw = deref_handle(file_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::file)
-        return nt_status::INVALID_HANDLE;
-
-    auto& f = static_cast<file&>(obj);
+    auto& f = static_cast<file&>(objrw.get());
 
     iosb->Information = 0;
 
@@ -2156,6 +2148,8 @@ NTSTATUS NtSetInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb, void* b
 }
 
 NTSTATUS file::rename(span<const uint8_t> buf) {
+    nt_status status;
+
     if (ino.type != object_type::inode)
         return nt_status::INVALID_PARAMETER;
 
@@ -2172,12 +2166,10 @@ NTSTATUS file::rename(span<const uint8_t> buf) {
     optional<reference_wrapper<::dentry>> drw;
 
     if (fri.RootDirectory != 0) {
-        rootdir = deref_handle(fri.RootDirectory);
-        if (!rootdir)
-            return nt_status::INVALID_HANDLE;
-
-        if (rootdir.get().type != object_type::file)
-            return nt_status::INVALID_HANDLE;
+        status = deref_handle_check(fri.RootDirectory, object_type::file, 0,
+                                    rootdir);
+        if (!success(status))
+            return status;
 
         auto& f = static_cast<file&>(rootdir.get());
 
@@ -2218,8 +2210,8 @@ NTSTATUS file::rename(span<const uint8_t> buf) {
 
     // open parent of destination
 
-    auto status = open_inode(fn, root_dir_dentry, destdir, drw, FILE_OPEN,
-                             FILE_DIRECTORY_FILE, create_result, true);
+    status = open_inode(fn, root_dir_dentry, destdir, drw, FILE_OPEN,
+                        FILE_DIRECTORY_FILE, create_result, true);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
         free(name);
@@ -2352,6 +2344,8 @@ NTSTATUS file::rename(span<const uint8_t> buf) {
 }
 
 NTSTATUS file::hardlink(span<const uint8_t> buf) {
+    nt_status status;
+
     if (ino.type != object_type::inode)
         return nt_status::INVALID_PARAMETER;
 
@@ -2368,12 +2362,10 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
     optional<reference_wrapper<::dentry>> drw;
 
     if (fli.RootDirectory != 0) {
-        rootdir = deref_handle(fli.RootDirectory);
-        if (!rootdir)
-            return nt_status::INVALID_HANDLE;
-
-        if (rootdir.get().type != object_type::file)
-            return nt_status::INVALID_HANDLE;
+        status = deref_handle_check(fli.RootDirectory, object_type::file, 0,
+                                    rootdir);
+        if (!success(status))
+            return status;
 
         auto& f = static_cast<file&>(rootdir.get());
 
@@ -2414,8 +2406,8 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
 
     // open parent of destination
 
-    auto status = open_inode(fn, root_dir_dentry, destdir, drw, FILE_OPEN,
-                             FILE_DIRECTORY_FILE, create_result, true);
+    status = open_inode(fn, root_dir_dentry, destdir, drw, FILE_OPEN,
+                        FILE_DIRECTORY_FILE, create_result, true);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
         free(name);
@@ -3107,21 +3099,17 @@ void trace_NtQueryInformationFile(uintptr_t* args) {
 extern "C"
 NTSTATUS NtQueryInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb, void* buffer,
                                 uint32_t buffer_size, FILE_INFORMATION_CLASS file_information_class) {
+    object_ref objrw;
     uint64_t retlen;
 
     TRACE4("NtQueryInformationFile", file_handle, buffer, buffer_size,
            file_information_class);
 
-    auto objrw = deref_handle(file_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::file)
-        return nt_status::INVALID_HANDLE;
-
-    auto& f = static_cast<file&>(obj);
+    auto& f = static_cast<file&>(objrw.get());
 
     auto ret = f.query_information(buffer, buffer_size, file_information_class,
                                    retlen);
@@ -3614,6 +3602,9 @@ bool init_vfsctl() {
 }
 
 static nt_status vfsctl_mount(span<const uint8_t> inbuf) {
+    nt_status status;
+    object_ref sourcerw, dirrw;
+
     if (inbuf.size() < sizeof(MOXNOX_VFSCTL_MOUNT))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -3629,20 +3620,16 @@ static nt_status vfsctl_mount(span<const uint8_t> inbuf) {
     if (auto n = mount_type.find('\0'); n != string_view::npos)
         mount_type = string_view(mount_type.data(), n);
 
-    object_ref sourcerw;
-
     if (m.source != 0) {
-        // dereference source (FIXME - can be 0 if "none"?)
+        // dereference source
 
-        sourcerw = deref_handle(m.source);
-        if (!sourcerw)
-            return nt_status::INVALID_HANDLE;
+        status = deref_handle_check(m.source, object_type::file, 0, sourcerw);
+        if (!success(status))
+            return status;
 
-        // FIXME - check access mask?
+        auto& f = static_cast<file&>(sourcerw.get());
 
-        if (sourcerw.get().type == object_type::file) {
-            auto& f = static_cast<file&>(sourcerw.get());
-
+        {
             f.ino.acquire();
             object_ref tmp{f.ino};
 
@@ -3655,14 +3642,9 @@ static nt_status vfsctl_mount(span<const uint8_t> inbuf) {
 
     // dereference directory
 
-    auto dirrw = deref_handle(m.directory);
-    if (!dirrw)
-        return nt_status::INVALID_HANDLE;
-
-    // FIXME - check access mask?
-
-    if (dirrw.get().type != object_type::file)
-        return nt_status::OBJECT_TYPE_MISMATCH;
+    status = deref_handle_check(m.directory, object_type::file, 0, dirrw);
+    if (!success(status))
+        return status;
 
     auto& dir = static_cast<file&>(dirrw.get());
 
@@ -3775,7 +3757,6 @@ static nt_status vfsctl_mount(span<const uint8_t> inbuf) {
     ino2->acquire();
 
     auto& d = *dir.dentry;
-    nt_status status;
 
     {
         lock_guard lg(d.lock);
@@ -4341,21 +4322,17 @@ NTSTATUS NtFsControlFile(HANDLE file_handle, HANDLE /*event*/,
                          IO_STATUS_BLOCK* iosb, uint32_t code,
                          void* input_buffer, uint32_t input_buffer_length,
                          void* output_buffer, uint32_t output_buffer_length) {
+    object_ref objrw;
     uint32_t retlen = 0;
 
     TRACE6("NtFsControlFile", file_handle, code, input_buffer, input_buffer_length,
            output_buffer, output_buffer_length);
 
-    auto objrw = deref_handle(file_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::file)
-        return nt_status::INVALID_HANDLE;
-
-    auto& f = static_cast<file&>(obj);
+    auto& f = static_cast<file&>(objrw.get());
 
     auto ret = f.fs_control(code, span((uint8_t*)input_buffer, input_buffer_length),
                             span((uint8_t*)output_buffer, output_buffer_length),
@@ -4399,21 +4376,17 @@ extern "C"
 NTSTATUS NtQueryVolumeInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb,
                                       void* fs_information, uint32_t length,
                                       FS_INFORMATION_CLASS fs_information_class) {
+    object_ref objrw;
     uint32_t retlen = 0;
 
     TRACE4("NtQueryVolumeInformationFile", file_handle, fs_information, length,
            fs_information_class);
 
-    auto objrw = deref_handle(file_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::file)
-        return nt_status::INVALID_HANDLE;
-
-    auto& f = static_cast<file&>(obj);
+    auto& f = static_cast<file&>(objrw.get());
 
     auto ret = f.query_volume(fs_information_class,
                               span((uint8_t*)fs_information, length), retlen);

@@ -727,47 +727,23 @@ NTSTATUS NtMapViewOfSection(HANDLE section_handle, HANDLE process_handle, void**
                             uintptr_t zero_bits, size_t commit_size, LARGE_INTEGER* section_offset,
                             size_t* view_size, enum SECTION_INHERIT inherit_disposition,
                             uint32_t allocation_type, uint32_t win32_protect) {
-    object_ref proc;
-    process* p;
+    nt_status status;
+    object_ref proc, objrw;
 
     TRACE6("NtMapViewOfSection", section_handle, process_handle, base_address,
            section_offset, view_size, win32_protect);
 
-    if (process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    status = deref_handle_check(process_handle, object_type::process, 0, proc);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(proc.get());
 
-        p = (process*)t->proc; // wtf GCC 15?
+    status = deref_handle_check(section_handle, object_type::section, 0, objrw);
+    if (!success(status))
+        return status;
 
-        proc = object_ref{*p};
-        p->acquire();
-    } else {
-        proc = deref_handle(process_handle);
-        if (!proc)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = proc.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    auto objrw = deref_handle(section_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
-
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::section)
-        return nt_status::OBJECT_TYPE_MISMATCH;
-
-    auto& sect = static_cast<section&>(obj);
+    auto& sect = static_cast<section&>(objrw.get());
 
     if (win32_protect & PAGE_NOCACHE) {
         print("NtMapViewOfSection: FIXME - PAGE_NOCACHE\n");
@@ -849,9 +825,9 @@ NTSTATUS NtMapViewOfSection(HANDLE section_handle, HANDLE process_handle, void**
     if (section_offset)
         off = section_offset->QuadPart;
 
-    return p->map_view_of_section(sect, base_address, zero_bits, commit_size,
-                                  off, *view_size, inherit_disposition, allocation_type,
-                                  protect, cow);
+    return p.map_view_of_section(sect, base_address, zero_bits, commit_size,
+                                 off, *view_size, inherit_disposition,
+                                 allocation_type, protect, cow);
 }
 
 extern "C"
@@ -870,31 +846,18 @@ void trace_NtUnmapViewOfSection(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtUnmapViewOfSection(HANDLE process_handle, void* base_address) {
+    object_ref objrw;
+
     TRACE2("NtUnmapViewOfSection", process_handle, base_address);
 
-    if (process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(process_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        return t->proc->unmap_view_of_section(base_address);
-    } else {
-        auto objrw = deref_handle(process_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        auto& p = *static_cast<process*>(&obj);
-
-        return p.unmap_view_of_section(base_address);
-    }
+    return p.unmap_view_of_section(base_address);
 }
 
 NTSTATUS section::query_info(enum SECTION_INFORMATION_CLASS section_information_class, span<uint8_t> buf,
@@ -966,21 +929,17 @@ void trace_NtQuerySection(uintptr_t* args) {
 extern "C"
 NTSTATUS NtQuerySection(HANDLE section_handle, enum SECTION_INFORMATION_CLASS section_information_class,
                         void* section_information, size_t section_information_length, size_t* return_length) {
+    object_ref objrw;
+
     TRACE4("NtQuerySection", section_handle, section_information_class,
            section_information, section_information_length);
 
-    auto objrw = deref_handle(section_handle);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    auto status = deref_handle_check(section_handle, object_type::section, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-    auto& obj = objrw.get();
-
-    if (obj.type != object_type::section)
-        return nt_status::OBJECT_TYPE_MISMATCH;
-
-    // FIXME - check access rights
-
-    auto& s = *static_cast<section*>(&obj);
+    auto& s = static_cast<section&>(objrw.get());
 
     return s.query_info(section_information_class, span((uint8_t*)section_information, section_information_length),
                         return_length);

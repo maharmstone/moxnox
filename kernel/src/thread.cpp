@@ -227,6 +227,8 @@ export void thread_died(::thread& t, bool* last_thread, bool remove_from_proc);
 export void terminate_thread(::thread& t, bool remove_from_proc);
 export object_ref deref_handle(handle_t h);
 export object_ref deref_handle(handle_t h, ACCESS_MASK& access_mask);
+export nt_status deref_handle_check(handle_t h, object_type type,
+                                    ACCESS_MASK mask, object_ref& objref);
 export object_ref add_kernel_thread(void (*func)(void*, void*), void* param1, void* param2);
 
 export object_ref add_kernel_thread(void (*func)(void*), void* param) {

@@ -33,6 +33,7 @@ import interrupts;
 import trace;
 import visit;
 import vfs;
+import token;
 
 #ifdef __aarch64__
 import aarch64;
@@ -264,6 +265,69 @@ object_ref deref_handle(handle_t h, ACCESS_MASK& access_mask) {
     return t->proc->deref_handle(h, access_mask);
 }
 
+nt_status deref_handle_check(handle_t h, object_type type, ACCESS_MASK mask,
+                             object_ref& objref) {
+    object_ref obj;
+    ACCESS_MASK access_mask;
+    auto& t = *get_current_thread();
+
+    if (!t.proc)
+        return nt_status::INTERNAL_ERROR;
+
+    switch (h) {
+        case NtCurrentProcess():
+            if (type != object_type::process)
+                return nt_status::OBJECT_TYPE_MISMATCH;
+
+            t.proc->acquire();
+            obj = *t.proc;
+
+            access_mask = PROCESS_ALL_ACCESS;
+            break;
+
+        case NtCurrentThread():
+            if (type != object_type::thread)
+                return nt_status::OBJECT_TYPE_MISMATCH;
+
+            t.acquire();
+            obj = t;
+
+            access_mask = THREAD_ALL_ACCESS;
+            break;
+
+        case NtCurrentProcessToken():
+        case NtCurrentThreadEffectiveToken():
+            if (type != object_type::token)
+                return nt_status::OBJECT_TYPE_MISMATCH;
+
+            obj = get_thread_token();
+            access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
+            break;
+
+        case NtCurrentThreadToken():
+            if (type != object_type::token)
+                return nt_status::OBJECT_TYPE_MISMATCH;
+
+            return nt_status::NO_TOKEN;
+
+        default:
+            obj = t.proc->deref_handle(h, access_mask);
+            if (!obj)
+                return nt_status::INVALID_HANDLE;
+
+            if (obj.get().type != type)
+                return nt_status::OBJECT_TYPE_MISMATCH;
+            break;
+    }
+
+    if ((access_mask & mask) != mask)
+        return nt_status::ACCESS_DENIED;
+
+    swap(obj, objref);
+
+    return nt_status::SUCCESS;
+}
+
 extern "C"
 void trace_NtTerminateThread(uintptr_t* args) {
     auto thread_handle = (HANDLE)args[0];
@@ -279,22 +343,10 @@ NTSTATUS NtTerminateThread(HANDLE thread_handle, NTSTATUS exit_status) {
 
     TRACE2("NtTerminateThread", thread_handle, exit_status);
 
-    if (thread_handle == NtCurrentThread()) {
-        auto* t = get_current_thread();
-
-        t->acquire();
-
-        obj = object_ref{*t};
-    } else {
-        auto obj = deref_handle(thread_handle);
-        if (!obj)
-            return nt_status::INVALID_HANDLE;
-
-        if (obj.get().type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-    }
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     obj);
+    if (!success(status))
+        return status;
 
     auto& t = static_cast<thread&>(obj.get());
 
@@ -387,38 +439,20 @@ NTSTATUS NtCreateThread(HANDLE* thread_handle, ACCESS_MASK desired_access,
                         CLIENT_ID* client_id, const CONTEXT* thread_context,
                         const INITIAL_TEB* initial_teb, bool create_suspended) {
     object_ref objrw;
-    process* p;
 
     TRACE5("NtCreateThread", desired_access, object_attributes, process_handle,
            thread_context, create_suspended);
 
-    if (process_handle == NtCurrentProcess()) {
-        auto t = get_current_thread();
+    auto status = deref_handle_check(process_handle, object_type::process, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        if (!t->proc)
-            return nt_status::INVALID_PARAMETER;
+    auto& p = static_cast<process&>(objrw.get());
 
-        p = t->proc;
-        p->acquire();
-
-        objrw = object_ref{*p};
-    } else {
-        objrw = deref_handle(process_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::process)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        p = static_cast<process*>(&obj);
-    }
-
-    return p->create_thread(*thread_handle, desired_access, object_attributes, *client_id,
-                            *thread_context, *initial_teb, create_suspended);
+    return p.create_thread(*thread_handle, desired_access, object_attributes,
+                           *client_id, *thread_context, *initial_teb,
+                           create_suspended);
 }
 
 extern "C"
@@ -437,32 +471,18 @@ void trace_NtResumeThread(uintptr_t* args) {
 extern "C"
 NTSTATUS NtResumeThread(HANDLE thread_handle, uint32_t* suspend_count) {
     object_ref objrw;
-    thread* t;
     uint32_t count;
 
     TRACE1("NtResumeThread", thread_handle);
 
-    if (thread_handle == NtCurrentThread()) {
-        t = get_current_thread();
-        t->acquire();
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        objrw = object_ref{*t};
-    } else {
-        objrw = deref_handle(thread_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
+    auto& t = static_cast<thread&>(objrw.get());
 
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        t = static_cast<thread*>(&obj);
-    }
-
-    count = t->suspend_count.fetch_sub(1);
+    count = t.suspend_count.fetch_sub(1);
 
     if (suspend_count)
         *suspend_count = count;
@@ -497,22 +517,10 @@ NTSTATUS NtQueryInformationThread(HANDLE thread_handle,
     TRACE4("NtQueryInformationThread", thread_handle, info_class, buffer,
            buffer_size);
 
-    if (thread_handle == NtCurrentThread()) {
-        auto* t = get_current_thread();
-
-        t->acquire();
-
-        obj = object_ref{*t};
-    } else {
-        obj = deref_handle(thread_handle);
-        if (!obj)
-            return nt_status::INVALID_HANDLE;
-
-        if (obj.get().type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-    }
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     obj);
+    if (!success(status))
+        return status;
 
     auto& t = static_cast<thread&>(obj.get());
 
@@ -684,35 +692,21 @@ void trace_NtSuspendThread(uintptr_t* args) {
 extern "C"
 NTSTATUS NtSuspendThread(HANDLE thread_handle, uint32_t* previous_suspend_count) {
     object_ref objrw;
-    thread* t;
 
     TRACE1("NtSuspendThread", thread_handle);
 
-    if (thread_handle == NtCurrentThread()) {
-        t = get_current_thread();
-        t->acquire();
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        objrw = object_ref{*t};
-    } else {
-        objrw = deref_handle(thread_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        t = static_cast<thread*>(&obj);
-    }
+    auto& t = static_cast<thread&>(objrw.get());
 
     uint32_t count;
 
     // FIXME - send yield IPI if thread is currently running?
 
-    count = t->suspend_count.fetch_add(1);
+    count = t.suspend_count.fetch_add(1);
 
     if (previous_suspend_count)
         *previous_suspend_count = count;
@@ -744,27 +738,13 @@ NTSTATUS NtGetContextThread(HANDLE thread_handle, CONTEXT* context) {
     return nt_status::NOT_IMPLEMENTED;
 #else
     object_ref objrw;
-    thread* t;
 
-    if (thread_handle == NtCurrentThread()) {
-        t = get_current_thread();
-        t->acquire();
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        objrw = object_ref{*t};
-    } else {
-        objrw = deref_handle(thread_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        t = static_cast<thread*>(&obj);
-    }
+    auto& t = static_cast<thread&>(objrw.get());
 
     // FIXME - wait until not in kernel mode
 
@@ -772,10 +752,10 @@ NTSTATUS NtGetContextThread(HANDLE thread_handle, CONTEXT* context) {
         sync_lock sl;
         lock_guard lg(sl);
 
-        if (t->kernel_mode)
-            memcpy(context, &t->syscall_context, sizeof(CONTEXT));
+        if (t.kernel_mode)
+            memcpy(context, &t.syscall_context, sizeof(CONTEXT));
         else
-            memcpy(context, &t->context, sizeof(CONTEXT));
+            memcpy(context, &t.context, sizeof(CONTEXT));
     }
 
     return nt_status::SUCCESS;
@@ -807,27 +787,13 @@ NTSTATUS NtSetContextThread(HANDLE thread_handle, const CONTEXT* context) {
     return nt_status::NOT_IMPLEMENTED;
 #else
     object_ref objrw;
-    thread* t;
 
-    if (thread_handle == NtCurrentThread()) {
-        t = get_current_thread();
-        t->acquire();
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     objrw);
+    if (!success(status))
+        return status;
 
-        objrw = object_ref{*t};
-    } else {
-        objrw = deref_handle(thread_handle);
-        if (!objrw)
-            return nt_status::INVALID_HANDLE;
-
-        auto& obj = objrw.get();
-
-        if (obj.type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-
-        t = static_cast<thread*>(&obj);
-    }
+    auto& t = static_cast<thread&>(objrw.get());
 
     // FIXME - look at ContextFlags to determine what to copy
 
@@ -839,7 +805,7 @@ NTSTATUS NtSetContextThread(HANDLE thread_handle, const CONTEXT* context) {
         sync_lock sl;
         lock_guard lg(sl);
 
-        auto& dest = t->kernel_mode ? t->syscall_context : t->context;
+        auto& dest = t.kernel_mode ? t.syscall_context : t.context;
 
         memcpy(&dest, context, sizeof(CONTEXT));
 
@@ -941,22 +907,10 @@ NTSTATUS NtQueueApcThread(HANDLE thread_handle, PS_APC_ROUTINE apc_routine,
     TRACE5("NtQueueApcThread", thread_handle, apc_routine, apc_arg1, apc_arg2,
            apc_arg3);
 
-    if (thread_handle == NtCurrentThread()) {
-        auto* t = get_current_thread();
-
-        t->acquire();
-
-        obj = object_ref{*t};
-    } else {
-        obj = deref_handle(thread_handle);
-        if (!obj)
-            return nt_status::INVALID_HANDLE;
-
-        if (obj.get().type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-    }
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     obj);
+    if (!success(status))
+        return status;
 
     auto& t = static_cast<thread&>(obj.get());
 
@@ -1726,22 +1680,10 @@ NTSTATUS NtSetInformationThread(HANDLE thread_handle, THREAD_INFORMATION_CLASS i
     TRACE4("NtSetInformationThread", thread_handle, info_class, buffer,
            buffer_size);
 
-    if (thread_handle == NtCurrentThread()) {
-        auto* t = get_current_thread();
-
-        t->acquire();
-
-        obj = object_ref{*t};
-    } else {
-        obj = deref_handle(thread_handle);
-        if (!obj)
-            return nt_status::INVALID_HANDLE;
-
-        if (obj.get().type != object_type::thread)
-            return nt_status::OBJECT_TYPE_MISMATCH;
-
-        // FIXME - check access rights
-    }
+    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
+                                     obj);
+    if (!success(status))
+        return status;
 
     auto& t = static_cast<thread&>(obj.get());
 
