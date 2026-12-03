@@ -90,8 +90,7 @@ nt_status RtlEnterCriticalSection(RTL_CRITICAL_SECTION* critical_section) {
     if (!cs.LockSemaphore) {
         HANDLE h;
 
-        // FIXME - access mask?
-        auto status = NtCreateEvent(&h, 0, nullptr,
+        auto status = NtCreateEvent(&h, EVENT_MODIFY_STATE | SYNCHRONIZE, nullptr,
                                     EVENT_TYPE::SynchronizationEvent, false);
         if (!success(status)) {
             print_stderr("NtCreateEvent returned {}\n", status);
