@@ -46,9 +46,9 @@ void* mmap(void* /*addr*/, size_t len, int prot, int flags, int fd, off_t off) {
     uint32_t allocation_attributes, page_protection, ceiling;
     size_t view_size;
     void* base_address;
+    ACCESS_MASK access_mask;
 
     // FIXME - MAP_FIXED
-    // FIXME - does PROT_NONE work?
 
     if (prot & ~(PROT_READ | PROT_WRITE | PROT_EXEC)) {
         *_errno() = EINVAL;
@@ -60,16 +60,32 @@ void* mmap(void* /*addr*/, size_t len, int prot, int flags, int fd, off_t off) {
         return MAP_FAILED;
     }
 
-    if (prot & PROT_WRITE && prot & PROT_EXEC)
-        page_protection = flags & MAP_SHARED ? PAGE_EXECUTE_READWRITE : PAGE_EXECUTE_WRITECOPY;
-    else if (prot & PROT_EXEC)
+    if (prot & PROT_WRITE && prot & PROT_EXEC) {
+        if (flags & MAP_SHARED) {
+            page_protection = PAGE_EXECUTE_READWRITE;
+            access_mask = SECTION_MAP_READ | SECTION_MAP_WRITE | SECTION_MAP_EXECUTE;
+        } else {
+            page_protection = PAGE_EXECUTE_WRITECOPY;
+            access_mask = SECTION_MAP_READ | SECTION_MAP_EXECUTE;
+        }
+    } else if (prot & PROT_EXEC) {
         page_protection = PAGE_EXECUTE_READ;
-    else if (prot & PROT_WRITE)
-        page_protection = flags & MAP_SHARED ? PAGE_READWRITE : PAGE_WRITECOPY;
-    else if (prot & PROT_READ)
+        access_mask = SECTION_MAP_READ | SECTION_MAP_EXECUTE;
+    } else if (prot & PROT_WRITE) {
+        if (flags & MAP_SHARED) {
+            page_protection = PAGE_READWRITE;
+            access_mask = SECTION_MAP_READ | SECTION_MAP_WRITE;
+        } else {
+            page_protection = PAGE_WRITECOPY;
+            access_mask = SECTION_MAP_READ;
+        }
+    } else if (prot & PROT_READ) {
         page_protection = PAGE_READONLY;
-    else
+        access_mask = SECTION_MAP_READ;
+    } else {
         page_protection = PAGE_NOACCESS;
+        access_mask = SECTION_MAP_READ;
+    }
 
     if (!(flags & MAP_ANONYMOUS)) {
         file = (HANDLE)_get_osfhandle(fd);
@@ -91,8 +107,7 @@ void* mmap(void* /*addr*/, size_t len, int prot, int flags, int fd, off_t off) {
     else
         ceiling = page_protection;
 
-    // FIXME - access mask
-    status = NtCreateSection(&h, 0, nullptr, &lisize, ceiling,
+    status = NtCreateSection(&h, access_mask, nullptr, &lisize, ceiling,
                              allocation_attributes, file);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
