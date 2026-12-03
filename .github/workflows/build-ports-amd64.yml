@@ -39,7 +39,7 @@ jobs:
           path: ${{ env.SHORT_SHA }}
           fetch-depth: 1
 
-      - name: Checkout mingw, musl, and tre
+      - name: Checkout base submodules
         working-directory: ${{ env.SHORT_SHA }}
         env:
           GIT_CONFIG_GLOBAL: ${{ github.workspace }}/${{ env.SHORT_SHA }}/.github/gitconfig
@@ -47,6 +47,7 @@ jobs:
           git submodule update --init --depth 1 ports/mingw-w64/repo
           git submodule update --init --depth 1 ports/musl/repo
           git submodule update --init --depth 1 ports/tre/repo
+          git submodule update --init --depth 1 ports/nlohmann-json/repo
 
       - name: Checkout submodules
         working-directory: ${{ env.SHORT_SHA }}
