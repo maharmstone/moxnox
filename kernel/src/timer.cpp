@@ -29,6 +29,11 @@ public:
     timer() : sync_object(object_type::timer, false) { }
     ~timer();
 
+    static constexpr ACCESS_MASK generic_read = READ_CONTROL | TIMER_QUERY_STATE;
+    static constexpr ACCESS_MASK generic_write = READ_CONTROL | TIMER_MODIFY_STATE;
+    static constexpr ACCESS_MASK generic_execute = READ_CONTROL | SYNCHRONIZE;
+    static constexpr ACCESS_MASK generic_all = TIMER_ALL_ACCESS;
+
     void release() {
         if (--refcount == 0)
             delete this;

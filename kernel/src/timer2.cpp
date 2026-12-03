@@ -3,6 +3,7 @@ module;
 
 #include <optional>
 #include <mutex>
+#include <string_view>
 #include <signal.h>
 #include <string.h>
 #include "timer-asm.h"
@@ -318,23 +319,77 @@ timer::~timer() {
     }
 }
 
-extern "C"
-void trace_NtCreateTimer(uintptr_t* args) {
-    auto timer_type = (TIMER_TYPE)args[0];
+static void print_access_mask(ACCESS_MASK access_mask) {
+    static constexpr pair<ACCESS_MASK, string_view> values[] = {
+        { TIMER_ALL_ACCESS, "TIMER_ALL_ACCESS" },
+        { TIMER_QUERY_STATE, "TIMER_QUERY_STATE" },
+        { TIMER_MODIFY_STATE, "TIMER_MODIFY_STATE" },
+        { DELETE, "DELETE" },
+        { READ_CONTROL, "READ_CONTROL" },
+        { WRITE_DAC, "WRITE_DAC" },
+        { WRITE_OWNER, "WRITE_OWNER" },
+        { SYNCHRONIZE, "SYNCHRONIZE" },
+        { ACCESS_SYSTEM_SECURITY, "ACCESS_SYSTEM_SECURITY" },
+        { MAXIMUM_ALLOWED, "MAXIMUM_ALLOWED" },
+        { GENERIC_ALL, "GENERIC_ALL" },
+        { GENERIC_EXECUTE, "GENERIC_EXECUTE" },
+        { GENERIC_WRITE, "GENERIC_WRITE" },
+        { GENERIC_READ, "GENERIC_READ" },
+    };
 
-    print("NtCreateTimer: timer_type = {}\n", timer_type);
+    bool first = true;
+
+    for (auto& v : values) {
+        if ((access_mask & v.first) == v.first) {
+            access_mask &= ~v.first;
+
+            if (!first)
+                print(" | ");
+
+            print("{}", v.second);
+            first = false;
+        }
+    }
+
+    if (access_mask != 0) {
+        if (!first)
+            print(" | ");
+
+        print("{:x}", access_mask);
+    }
+
+    if (first && access_mask == 0)
+        print("0");
 }
 
 extern "C"
-NTSTATUS NtCreateTimer(HANDLE* timer_handle, ACCESS_MASK, const OBJECT_ATTRIBUTES*,
-                       TIMER_TYPE timer_type) {
+void trace_NtCreateTimer(uintptr_t* args) {
+    auto desired_access = (ACCESS_MASK)args[0];
+    auto timer_type = (TIMER_TYPE)args[1];
+
+    start_deferred_print();
+
+    print("NtCreateTimer: desired_access = ");
+    print_access_mask(desired_access);
+    print(", timer_type = {}\n", timer_type);
+
+    end_deferred_print();
+}
+
+extern "C"
+NTSTATUS NtCreateTimer(HANDLE* timer_handle, ACCESS_MASK desired_access,
+                       const OBJECT_ATTRIBUTES*, TIMER_TYPE timer_type) {
+    nt_status status;
     auto t = get_current_thread();
     auto p = t->proc;
 
-    TRACE1("NtCreateTimer", timer_type);
+    TRACE2("NtCreateTimer", desired_access, timer_type);
 
-    // FIXME - desired_access
     // FIXME - object_attributes
+
+    status = resolve_access_mask<timer>(desired_access);
+    if (!success(status))
+        return status;
 
     if (timer_type != TIMER_TYPE::NotificationTimer && timer_type != TIMER_TYPE::SynchronizationTimer)
         return nt_status::INVALID_PARAMETER;
@@ -346,7 +401,7 @@ NTSTATUS NtCreateTimer(HANDLE* timer_handle, ACCESS_MASK, const OBJECT_ATTRIBUTE
 
     handle_t h;
 
-    auto status = p->add_handle(timerh.get(), 0, true, h); // FIXME - access mask
+    status = p->add_handle(timerh.get(), desired_access, true, h);
     if (!success(status))
         return status;
 
