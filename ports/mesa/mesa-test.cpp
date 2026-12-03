@@ -217,7 +217,8 @@ static bool map_framebuffer() {
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtOpenSection(&h, SECTION_MAP_READ, &oa);
+    status = NtOpenSection(&h, SECTION_QUERY | SECTION_MAP_READ | SECTION_MAP_WRITE,
+                           &oa);
     if (!success(status)) {
         print_stderr("NtOpenSection returned {}\n", status);
         return false;
