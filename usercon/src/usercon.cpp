@@ -7,6 +7,7 @@
 #include <optional>
 #include <algorithm>
 #include <mutex>
+#include <map>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -2664,8 +2665,8 @@ static uint32_t login_thread(void* ctx) {
     }
 }
 
-static void get_home_dir(HANDLE token, unique_ptr<char16_t[]>& buf,
-                         u16string_view& sv) {
+static void get_user_info(HANDLE token, unique_ptr<char16_t[]>& buf,
+                          u16string_view& homesv, u16string_view& namesv) {
     nt_status status;
     struct passwd pwd, *pwdres;
     char pwdbuf[1024];
@@ -2690,7 +2691,49 @@ static void get_home_dir(HANDLE token, unique_ptr<char16_t[]>& buf,
     }
 
     auto home = string_view(pwdres->pw_dir);
-    auto len = utf8_to_utf16_len(home);
+    auto homelen = utf8_to_utf16_len(home);
+
+    auto name = string_view(pwdres->pw_name);
+    auto namelen = utf8_to_utf16_len(name);
+
+    buf.reset(new char16_t[homelen + namelen]);
+    if (!buf) {
+        print_stderr("new failed\n");
+        return;
+    }
+
+    utf8_to_utf16(span(buf.get(), homelen), home);
+    homesv = u16string_view(buf.get(), homelen);
+
+    utf8_to_utf16(span(buf.get() + homelen, namelen), name);
+    namesv = u16string_view(buf.get() + homelen, namelen);
+}
+
+static void prepare_environment(unique_ptr<char16_t[]>& buf, u16string_view home,
+                                u16string_view name) {
+    size_t len = 0;
+
+    static const u16string_view home_prefix = u"HOME=";
+    static const u16string_view user_prefix = u"USER=";
+
+    static const map<u16string_view, u16string_view> vars = {
+        { u"TERM", u"xterm-16color" },
+        { u"LANG", u"C.UTF-8" },
+        { u"PATH", u"/bin" },
+        { u"LD_LIBRARY_PATH", u"/lib:." },
+        { u"TZ", u"GB" },
+        { u"CONFIG_SITE", u"/share/config.site" },
+    };
+
+    // FIXME - SHELL
+
+    for (const auto& v : vars) {
+        len += v.first.size() + 1 + v.second.size() + 1;
+    }
+
+    len += home_prefix.size() + home.size() + 1;
+    len += user_prefix.size() + name.size() + 1;
+    len++;
 
     buf.reset(new char16_t[len]);
     if (!buf) {
@@ -2698,9 +2741,38 @@ static void get_home_dir(HANDLE token, unique_ptr<char16_t[]>& buf,
         return;
     }
 
-    utf8_to_utf16(span(buf.get(), len), home);
+    auto ptr = buf.get();
 
-    sv = u16string_view(buf.get(), len);
+    for (const auto& v : vars) {
+        memcpy(ptr, v.first.data(), v.first.size() * sizeof(char16_t));
+        ptr += v.first.size();
+
+        *ptr = u'=';
+        ptr++;
+
+        memcpy(ptr, v.second.data(), v.second.size() * sizeof(char16_t));
+        ptr += v.second.size();
+
+        *ptr = 0;
+        ptr++;
+    }
+
+    memcpy(ptr, home_prefix.data(), home_prefix.size() * sizeof(char16_t));
+    ptr += home_prefix.size();
+    memcpy(ptr, home.data(), home.size() * sizeof(char16_t));
+    ptr += home.size();
+    *ptr = 0;
+    ptr++;
+
+    memcpy(ptr, user_prefix.data(), user_prefix.size() * sizeof(char16_t));
+    ptr += user_prefix.size();
+    memcpy(ptr, name.data(), name.size() * sizeof(char16_t));
+    ptr += name.size();
+    *ptr = 0;
+    ptr++;
+
+    *ptr = 0;
+    ptr++;
 }
 
 static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
@@ -2858,14 +2930,16 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
     flush_func();
 
     auto do_run_shell = [&exe, &proc, &client_handle](HANDLE token) -> bool {
-        unique_ptr<char16_t[]> homebuf;
-        u16string_view u16home;
+        unique_ptr<char16_t[]> homebuf, envbuf;
+        u16string_view u16home, u16name;
         unique_handle thread;
         nt_status status;
 
-        get_home_dir(token, homebuf, u16home);
+        get_user_info(token, homebuf, u16home, u16name);
 
-        status = create_process(exe, exe, nullptr, client_handle.get(),
+        prepare_environment(envbuf, u16home, u16name);
+
+        status = create_process(exe, exe, envbuf.get(), client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
                                 u16home, proc, thread, token);
         if (!success(status)) {
@@ -3138,9 +3212,6 @@ static int try_text_console(const char16_t* shell) {
 static int do_console(const char16_t* shell) {
     bool no_framebuffer = false;
 
-    setenv("TERM", "xterm-16color", 1);
-    setenv("LANG", "C.UTF-8", 1);
-
     framebuffer = init_framebuffer(no_framebuffer);
 #ifdef __x86_64__
     if (no_framebuffer)
@@ -3267,9 +3338,6 @@ static int do_serial_console(const char16_t* exe) {
 
     static const u16string_view ptyctl_fn = u"\\dev\\ptyctl";
 
-    setenv("TERM", "xterm-16color", 1);
-    setenv("LANG", "C.UTF-8", 1);
-
     // open ptyctl
 
     memset(&oa, 0, sizeof(oa));
@@ -3308,14 +3376,16 @@ static int do_serial_console(const char16_t* exe) {
     serial_print(welcome_message2);
 
     auto do_run_shell = [&proc, &client_handle, &exe](HANDLE token) -> bool {
-        unique_ptr<char16_t[]> homebuf;
-        u16string_view u16home;
+        unique_ptr<char16_t[]> homebuf, envbuf;
+        u16string_view u16home, u16name;
         unique_handle thread;
         nt_status status;
 
-        get_home_dir(token, homebuf, u16home);
+        get_user_info(token, homebuf, u16home, u16name);
 
-        status = create_process(exe, exe, nullptr, client_handle.get(),
+        prepare_environment(envbuf, u16home, u16name);
+
+        status = create_process(exe, exe, envbuf.get(), client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
                                 u16home, proc, thread, token);
         if (!success(status)) {
