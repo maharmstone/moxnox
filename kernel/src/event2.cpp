@@ -197,8 +197,8 @@ NTSTATUS NtSetEvent(HANDLE event_handle, int32_t* /*previous_state*/) {
 
     TRACE1("NtSetEvent", event_handle);
 
-    auto status = deref_handle_check(event_handle, object_type::event, 0,
-                                     objrw);
+    auto status = deref_handle_check(event_handle, object_type::event,
+                                     EVENT_MODIFY_STATE, objrw);
     if (!success(status))
         return status;
 
