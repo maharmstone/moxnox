@@ -27,6 +27,8 @@ import spinlock;
 import kernel_time_page;
 import module_init;
 import moxnox_ioctls;
+import token;
+import secctl;
 
 using namespace std;
 
@@ -185,14 +187,16 @@ static bool validate_name(string_view name) {
 nt_status tmpfs_inode::create_child(string_view name, uint32_t create_options,
                                     optional<reference_wrapper<::inode>>& obj,
                                     bool socket) {
+    ::inode_type type;
+    uint32_t mode;
+    uid_t uid = 0;
+    gid_t gid = 0;
+
     if (fs.readonly)
         return nt_status::MEDIA_WRITE_PROTECTED;
 
     if (!validate_name(name))
         return nt_status::OBJECT_NAME_INVALID;
-
-    ::inode_type type;
-    uint32_t mode;
 
     if (socket) {
         type = inode_type::socket;
@@ -205,8 +209,17 @@ nt_status tmpfs_inode::create_child(string_view name, uint32_t create_options,
         mode = S_IFREG | 0644;
     }
 
+    auto token = get_thread_token();
+
+    if (token) {
+        auto& tk = static_cast<::token&>(token.get());
+
+        uid = sid_to_uid(*(SID*)&tk.owner);
+        gid = sid_to_gid(*(SID*)&tk.primary_group);
+    }
+
     auto new_ino = new tmpfs_inode(static_cast<tmpfs_filesystem&>(fs), type,
-                                   mode, 0, 0);
+                                   mode, uid, gid);
     if (!new_ino)
         return nt_status::INSUFFICIENT_RESOURCES;
 
