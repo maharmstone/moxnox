@@ -659,7 +659,8 @@ nt_status NtQueryTimer(HANDLE handle, TIMER_INFORMATION_CLASS info_class,
 
     TRACE4("NtQueryTimer", handle, info_class, buffer, buffer_length);
 
-    auto status = deref_handle_check(handle, object_type::timer, 0, obj);
+    auto status = deref_handle_check(handle, object_type::timer,
+                                     TIMER_QUERY_STATE, obj);
     if (!success(status))
         return status;
 
