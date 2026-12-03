@@ -2723,8 +2723,8 @@ export nt_status create_process(u16string_view exe, u16string_view cmdline,
 
     // create section
 
-    status = NtCreateSection(&h, 0, nullptr, nullptr, PAGE_READONLY, SEC_IMAGE,
-                             file.get());
+    status = NtCreateSection(&h, SECTION_QUERY | SECTION_MAP_EXECUTE, nullptr,
+                             nullptr, PAGE_READONLY, SEC_IMAGE, file.get());
     if (!success(status))
         return status;
 
