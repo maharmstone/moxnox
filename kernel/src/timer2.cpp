@@ -556,8 +556,8 @@ NTSTATUS NtCancelTimer(HANDLE timer_handle, bool* current_state) {
 
     TRACE1("NtCancelTimer", timer_handle);
 
-    auto status = deref_handle_check(timer_handle, object_type::timer, 0,
-                                     objrw);
+    auto status = deref_handle_check(timer_handle, object_type::timer,
+                                     TIMER_MODIFY_STATE, objrw);
     if (!success(status))
         return status;
 
