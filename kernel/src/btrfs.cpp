@@ -38,6 +38,8 @@ import crt;
 import kernel_time_page;
 import handle;
 import moxnox_ioctls;
+import token;
+import secctl;
 
 using namespace std;
 
@@ -3840,6 +3842,8 @@ nt_status btrfs_inode::create_child(string_view name, uint32_t create_options,
     btrfs_path p(fs.sb->nodesize);
     bool is_dir = create_options & FILE_DIRECTORY_FILE;
     uint64_t new_inode;
+    uid_t uid = 0;
+    gid_t gid = 0;
 
     if (fs.readonly)
         return nt_status::MEDIA_WRITE_PROTECTED;
@@ -3850,6 +3854,15 @@ nt_status btrfs_inode::create_child(string_view name, uint32_t create_options,
     auto now = (uint64_t)kernel_time_page.system_time + kernel_time_page.system_time_offset;
 
     // FIXME - make sure this can't race with rename's directory empty check
+
+    auto token = get_thread_token();
+
+    if (token) {
+        auto& tk = static_cast<::token&>(token.get());
+
+        uid = sid_to_uid(*(SID*)&tk.owner);
+        gid = sid_to_gid(*(SID*)&tk.primary_group);
+    }
 
     {
         lock_guard lock(fs.trans_lock);
@@ -3871,8 +3884,8 @@ nt_status btrfs_inode::create_child(string_view name, uint32_t create_options,
         child_ii.generation = fs.sb->generation;
         child_ii.transid = fs.sb->generation;
         child_ii.nlink = 1;
-        child_ii.uid = 0; // FIXME
-        child_ii.gid = 0; // FIXME
+        child_ii.uid = uid;
+        child_ii.gid = gid;
 
         // FIXME - do we inherit mode from parent?
         if (socket)

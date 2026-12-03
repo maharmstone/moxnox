@@ -36,3 +36,4 @@ public:
 };
 
 export object_ref create_init_token();
+export object_ref get_thread_token();

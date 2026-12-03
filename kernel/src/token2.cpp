@@ -144,8 +144,11 @@ void trace_NtCreateToken(uintptr_t* args) {
     end_deferred_print();
 }
 
-static object_ref get_token() {
+object_ref get_thread_token() {
     auto& t = *get_current_thread();
+
+    if (!t.proc)
+        return object_ref{};
 
     // FIXME - use impersonation token if set
 
@@ -156,7 +159,11 @@ static object_ref get_token() {
 }
 
 static bool check_privilege(const LUID& priv) {
-    auto objref = get_token();
+    auto objref = get_thread_token();
+
+    if (!objref)
+        return false;
+
     auto& tk = static_cast<token&>(objref.get());
 
     for (size_t i = 0; i < tk.num_privs; i++) {
@@ -388,7 +395,7 @@ nt_status NtQueryInformationToken(HANDLE token_handle,
     switch (token_handle) {
         case NtCurrentProcessToken():
         case NtCurrentThreadEffectiveToken():
-            objref = get_token();
+            objref = get_thread_token();
             access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
             break;
 
