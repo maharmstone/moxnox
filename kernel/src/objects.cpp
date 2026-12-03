@@ -60,6 +60,10 @@ export span<char> do_format_arg(span<char> sp, string_view, object_type arg) {
             return do_format_arg(sp, "", "file");
         case socket:
             return do_format_arg(sp, "", "socket");
+        case fifo:
+            return do_format_arg(sp, "", "fifo");
+        case token:
+            return do_format_arg(sp, "", "token");
         default:
             return do_format_arg(sp, "", (unsigned int)arg);
     }
