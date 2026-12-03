@@ -2666,7 +2666,8 @@ static uint32_t login_thread(void* ctx) {
 }
 
 static void get_user_info(HANDLE token, unique_ptr<char16_t[]>& buf,
-                          u16string_view& homesv, u16string_view& namesv) {
+                          u16string_view& homesv, u16string_view& namesv,
+                          u16string_view& shellsv) {
     nt_status status;
     struct passwd pwd, *pwdres;
     char pwdbuf[1024];
@@ -2696,7 +2697,10 @@ static void get_user_info(HANDLE token, unique_ptr<char16_t[]>& buf,
     auto name = string_view(pwdres->pw_name);
     auto namelen = utf8_to_utf16_len(name);
 
-    buf.reset(new char16_t[homelen + namelen]);
+    auto shell = string_view(pwdres->pw_shell);
+    auto shelllen = utf8_to_utf16_len(shell);
+
+    buf.reset(new char16_t[homelen + namelen + shelllen]);
     if (!buf) {
         print_stderr("new failed\n");
         return;
@@ -2707,14 +2711,18 @@ static void get_user_info(HANDLE token, unique_ptr<char16_t[]>& buf,
 
     utf8_to_utf16(span(buf.get() + homelen, namelen), name);
     namesv = u16string_view(buf.get() + homelen, namelen);
+
+    utf8_to_utf16(span(buf.get() + homelen + namelen, shelllen), shell);
+    shellsv = u16string_view(buf.get() + homelen + namelen, shelllen);
 }
 
 static void prepare_environment(unique_ptr<char16_t[]>& buf, u16string_view home,
-                                u16string_view name) {
+                                u16string_view name, u16string_view shell) {
     size_t len = 0;
 
     static const u16string_view home_prefix = u"HOME=";
     static const u16string_view user_prefix = u"USER=";
+    static const u16string_view shell_prefix = u"SHELL=";
 
     static const map<u16string_view, u16string_view> vars = {
         { u"TERM", u"xterm-16color" },
@@ -2725,14 +2733,13 @@ static void prepare_environment(unique_ptr<char16_t[]>& buf, u16string_view home
         { u"CONFIG_SITE", u"/share/config.site" },
     };
 
-    // FIXME - SHELL
-
     for (const auto& v : vars) {
         len += v.first.size() + 1 + v.second.size() + 1;
     }
 
     len += home_prefix.size() + home.size() + 1;
     len += user_prefix.size() + name.size() + 1;
+    len += shell_prefix.size() + shell.size() + 1;
     len++;
 
     buf.reset(new char16_t[len]);
@@ -2771,13 +2778,20 @@ static void prepare_environment(unique_ptr<char16_t[]>& buf, u16string_view home
     *ptr = 0;
     ptr++;
 
+    memcpy(ptr, shell_prefix.data(), shell_prefix.size() * sizeof(char16_t));
+    ptr += shell_prefix.size();
+    memcpy(ptr, shell.data(), shell.size() * sizeof(char16_t));
+    ptr += shell.size();
+    *ptr = 0;
+    ptr++;
+
     *ptr = 0;
     ptr++;
 }
 
-static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
-                      void (*flush_func)(), bool& decckm, uint16_t cols,
-                      uint16_t rows, HANDLE& console_server_handle) {
+static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
+                      bool& decckm, uint16_t cols, uint16_t rows,
+                      HANDLE& console_server_handle) {
     HANDLE h;
     unique_handle server_handle, client_handle, proc, kmsg, ptyctl, keyboard_pipe;
     OBJECT_ATTRIBUTES oa;
@@ -2929,17 +2943,17 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
     recv_func(welcome_message2);
     flush_func();
 
-    auto do_run_shell = [&exe, &proc, &client_handle](HANDLE token) -> bool {
+    auto do_run_shell = [&proc, &client_handle](HANDLE token) -> bool {
         unique_ptr<char16_t[]> homebuf, envbuf;
-        u16string_view u16home, u16name;
+        u16string_view u16home, u16name, u16shell;
         unique_handle thread;
         nt_status status;
 
-        get_user_info(token, homebuf, u16home, u16name);
+        get_user_info(token, homebuf, u16home, u16name, u16shell);
 
-        prepare_environment(envbuf, u16home, u16name);
+        prepare_environment(envbuf, u16home, u16name, u16shell);
 
-        status = create_process(exe, exe, envbuf.get(), client_handle.get(),
+        status = create_process(u16shell, u16shell, envbuf.get(), client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
                                 u16home, proc, thread, token);
         if (!success(status)) {
@@ -3193,15 +3207,15 @@ static void run_shell(const char16_t* exe, void (*recv_func)(string_view),
 }
 
 #ifdef __x86_64__
-static int try_text_console(const char16_t* shell) {
+static int try_text_console() {
     text_console = init_text_console();
     if (text_console.empty()) {
         print("init_text_console failed\n");
         return 1;
     }
 
-    run_shell(shell, recv_data_text, flush_text_console,
-              console_text_inst.decckm, (uint16_t)console_text_inst.console_cols,
+    run_shell(recv_data_text, flush_text_console, console_text_inst.decckm,
+              (uint16_t)console_text_inst.console_cols,
               (uint16_t)console_text_inst.console_rows,
               console_text_inst.server_handle);
 
@@ -3209,13 +3223,13 @@ static int try_text_console(const char16_t* shell) {
 }
 #endif
 
-static int do_console(const char16_t* shell) {
+static int do_console() {
     bool no_framebuffer = false;
 
     framebuffer = init_framebuffer(no_framebuffer);
 #ifdef __x86_64__
     if (no_framebuffer)
-        return try_text_console(shell);
+        return try_text_console();
     else if (framebuffer.empty()) {
         print("init_framebuffer failed\n");
         return 1;
@@ -3291,7 +3305,7 @@ static int do_console(const char16_t* shell) {
     rect(0, 0, fb_info.width, fb_info.height, 0x000000);
     flush_framebuffer();
 
-    run_shell(shell, recv_data_fb, flush_framebuffer,
+    run_shell(recv_data_fb, flush_framebuffer,
               console_fb_inst.decckm, (uint16_t)console_fb_inst.console_cols,
               (uint16_t)console_fb_inst.console_rows,
               console_fb_inst.server_handle);
@@ -3323,7 +3337,7 @@ static void serial_print(string_view s) {
     }
 }
 
-static int do_serial_console(const char16_t* exe) {
+static int do_serial_console() {
     HANDLE h;
     unique_handle server_handle, client_handle, proc, ptyctl;
     OBJECT_ATTRIBUTES oa;
@@ -3375,17 +3389,17 @@ static int do_serial_console(const char16_t* exe) {
     serial_print(get_os_version());
     serial_print(welcome_message2);
 
-    auto do_run_shell = [&proc, &client_handle, &exe](HANDLE token) -> bool {
+    auto do_run_shell = [&proc, &client_handle](HANDLE token) -> bool {
         unique_ptr<char16_t[]> homebuf, envbuf;
-        u16string_view u16home, u16name;
+        u16string_view u16home, u16name, u16shell;
         unique_handle thread;
         nt_status status;
 
-        get_user_info(token, homebuf, u16home, u16name);
+        get_user_info(token, homebuf, u16home, u16name, u16shell);
 
-        prepare_environment(envbuf, u16home, u16name);
+        prepare_environment(envbuf, u16home, u16name, u16shell);
 
-        status = create_process(exe, exe, envbuf.get(), client_handle.get(),
+        status = create_process(u16shell, u16shell, envbuf.get(), client_handle.get(),
                                 client_handle.get(), client_handle.get(), true,
                                 u16home, proc, thread, token);
         if (!success(status)) {
@@ -3579,8 +3593,6 @@ static int do_serial_console(const char16_t* exe) {
 }
 
 int main(int argc, char** argv) {
-    struct passwd pwd, *pwdres;
-    char pwdbuf[1024];
     bool serial_mode = false;
     int ret;
 
@@ -3595,33 +3607,10 @@ int main(int argc, char** argv) {
         }
     }
 
-    if (getpwuid_r(0, &pwd, pwdbuf, sizeof(pwdbuf), &pwdres) != 0 || !pwdres) {
-        print_stderr("getpwuid_r failed for root\n");
-        return 1;
-    }
-
-    if (!pwdres->pw_shell[0]) {
-        print_stderr("shell not set for root\n");
-        return 1;
-    }
-
-    auto u16shelllen = utf8_to_utf16_len(pwdres->pw_shell);
-
-    auto shell = (char16_t*)malloc((u16shelllen + 1) * sizeof(char16_t));
-    if (!shell) {
-        print_stderr("malloc failed\n");
-        return 1;
-    }
-
-    utf8_to_utf16(span(shell, u16shelllen), pwdres->pw_shell);
-    shell[u16shelllen] = 0;
-
     if (serial_mode)
-        ret = do_serial_console(shell);
+        ret = do_serial_console();
     else
-        ret = do_console(shell);
-
-    free(shell);
+        ret = do_console();
 
     return ret;
 }
