@@ -39,7 +39,8 @@ public:
                     ACCESS_MASK access_mask) override;
 
 private:
-    nt_status set_cursor(span<const uint8_t> inbuf, uintptr_t& written);
+    nt_status set_cursor(span<const uint8_t> inbuf, uintptr_t& written,
+                         ACCESS_MASK access_mask);
     bool cursor_enabled = true;
 };
 
@@ -121,7 +122,11 @@ NTSTATUS text_console_cache::query_info(enum SECTION_INFORMATION_CLASS section_i
 }
 
 nt_status text_console_cache::set_cursor(span<const uint8_t> inbuf,
-                                         uintptr_t& written) {
+                                         uintptr_t& written,
+                                         ACCESS_MASK access_mask) {
+    if (!(access_mask & SECTION_MAP_WRITE))
+        return nt_status::ACCESS_DENIED;
+
     if (inbuf.size() < sizeof(MOXNOX_SET_CURSOR))
         return nt_status::INVALID_PARAMETER;
 
@@ -169,10 +174,10 @@ nt_status text_console_cache::set_cursor(span<const uint8_t> inbuf,
 
 nt_status text_console_cache::ioctl(uint32_t code, span<const uint8_t> inbuf,
                                     span<uint8_t>, uintptr_t& written,
-                                    ACCESS_MASK /*access_mask*/) {
+                                    ACCESS_MASK access_mask) {
     switch (code) {
         case IOCTL_MOXNOX_CONSOLE_SET_CURSOR:
-            return set_cursor(inbuf, written);
+            return set_cursor(inbuf, written, access_mask);
 
         default:
             return nt_status::NOT_SUPPORTED;
