@@ -970,8 +970,8 @@ NTSTATUS NtQuerySection(HANDLE section_handle, enum SECTION_INFORMATION_CLASS se
     TRACE4("NtQuerySection", section_handle, section_information_class,
            section_information, section_information_length);
 
-    auto status = deref_handle_check(section_handle, object_type::section, 0,
-                                     objrw);
+    auto status = deref_handle_check(section_handle, object_type::section,
+                                     SECTION_QUERY, objrw);
     if (!success(status))
         return status;
 
