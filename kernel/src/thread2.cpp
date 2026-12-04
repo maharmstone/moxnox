@@ -912,8 +912,8 @@ NTSTATUS NtQueueApcThread(HANDLE thread_handle, PS_APC_ROUTINE apc_routine,
     TRACE5("NtQueueApcThread", thread_handle, apc_routine, apc_arg1, apc_arg2,
            apc_arg3);
 
-    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
-                                     obj);
+    auto status = deref_handle_check(thread_handle, object_type::thread,
+                                     THREAD_SET_CONTEXT, obj);
     if (!success(status))
         return status;
 
