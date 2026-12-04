@@ -2227,8 +2227,8 @@ NTSTATUS NtTerminateProcess(HANDLE process_handle, NTSTATUS exit_status) {
     if (process_handle == 0)
         return terminate_other_threads(exit_status);
 
-    auto status = deref_handle_check(process_handle, object_type::process, 0,
-                                     obj);
+    auto status = deref_handle_check(process_handle, object_type::process,
+                                     PROCESS_TERMINATE, obj);
     if (!success(status))
         return status;
 
