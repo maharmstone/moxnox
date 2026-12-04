@@ -174,10 +174,9 @@ int _chdir(const char* path) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb.ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_TRAVERSE | SYNCHRONIZE, &oa, &iosb, nullptr, 0,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE,
-                          FILE_OPEN, FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_ALERT,
-                          nullptr, 0);
+    status = NtCreateFile(&h, FILE_TRAVERSE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_OPEN,
+                          FILE_DIRECTORY_FILE, nullptr, 0);
     free(buf);
 
     if (!success(status)) {
