@@ -1668,7 +1668,7 @@ int __fileno(FILE* file) {
 }
 
 extern "C"
-int __chmod(const char* path, mode_t mode) {
+int _chmod(const char* path, mode_t mode) {
     auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
     nt_status status;
     OBJECT_ATTRIBUTES oa;
