@@ -1471,21 +1471,48 @@ static int open2(const char* path, int flags, int pmode) {
     free(u16pathname);
 
     if (iosb.Information == FILE_CREATED) {
-        // FIXME - this should be atomic
+        HANDLE h2;
 
-        auto mode = (uint32_t)pmode & ~umask_value;
+        auto cleanup = [](HANDLE h) {
+            nt_status status;
+            HANDLE del_handle;
+            IO_STATUS_BLOCK iosb;
 
-        status = NtSetInformationFile(h, &iosb, &mode, sizeof(mode),
-                                      FILE_INFORMATION_CLASS::MoxnoxFchmod);
-        if (!success(status)) {
+            status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                                       &del_handle, DELETE, 0,
+                                       DUPLICATE_SAME_ATTRIBUTES);
+            if (!success(status))
+                return;
+
             FILE_DISPOSITION_INFORMATION fdi;
 
             fdi.DeleteFile = true;
 
-            NtSetInformationFile(h, &iosb, &fdi, sizeof(fdi),
+            NtSetInformationFile(del_handle, &iosb, &fdi, sizeof(fdi),
                                  FILE_INFORMATION_CLASS::DispositionInformation);
-            NtClose(h);
+            NtClose(del_handle);
+        };
 
+        status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                                   &h2, WRITE_DAC, 0, DUPLICATE_SAME_ATTRIBUTES);
+        if (!success(status)) {
+            cleanup(h);
+            NtClose(h);
+            *_errno() = nt_status_to_errno(status);
+            return -1;
+        }
+
+        // FIXME - this should be atomic
+
+        auto mode = (uint32_t)pmode & ~umask_value;
+
+        status = NtSetInformationFile(h2, &iosb, &mode, sizeof(mode),
+                                      FILE_INFORMATION_CLASS::MoxnoxFchmod);
+        NtClose(h2);
+
+        if (!success(status)) {
+            cleanup(h);
+            NtClose(h);
             *_errno() = nt_status_to_errno(status);
             return -1;
         }
