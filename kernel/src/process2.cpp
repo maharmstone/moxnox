@@ -3545,8 +3545,55 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
 
     if (options & DUPLICATE_SAME_ACCESS)
         desired_access = current_access;
-    else if (desired_access & ~current_access)
-        return nt_status::ACCESS_DENIED;
+    else {
+        // FIXME - should be doing access check
+        if (desired_access & MAXIMUM_ALLOWED) {
+            desired_access &= ~MAXIMUM_ALLOWED;
+            desired_access |= current_access;
+        }
+
+        switch (objrw.get().type) {
+            case object_type::thread:
+                status = resolve_access_mask<::thread>(desired_access);
+                break;
+
+            case object_type::timer:
+                status = resolve_access_mask<timer>(desired_access);
+                break;
+
+            case object_type::event:
+                status = resolve_access_mask<event>(desired_access);
+                break;
+
+            case object_type::process:
+                status = resolve_access_mask<process>(desired_access);
+                break;
+
+            case object_type::section:
+                status = resolve_access_mask<section>(desired_access);
+                break;
+
+            case object_type::file:
+                status = resolve_access_mask<file>(desired_access);
+                break;
+
+            case object_type::token:
+                status = resolve_access_mask<token>(desired_access);
+                break;
+
+            default:
+                print("NtDuplicateObject: unexpected HANDLE for {} encountered\n",
+                      objrw.get().type);
+                return nt_status::INTERNAL_ERROR;
+        }
+
+        if (!success(status))
+            return status;
+
+        // FIXME - can we ask for more bits, if an access check would let us?
+        if (desired_access & ~current_access)
+            return nt_status::ACCESS_DENIED;
+    }
 
     auto& obj = objrw.get();
 
