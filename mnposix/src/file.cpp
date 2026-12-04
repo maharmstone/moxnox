@@ -1841,7 +1841,7 @@ int fchownat(int dirfd, const char* path, uid_t owner, gid_t group, int flags) {
     if (flags & AT_SYMLINK_NOFOLLOW)
         options |= FILE_OPEN_REPARSE_POINT;
 
-    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES, &oa, &iosb, nullptr,
+    status = NtCreateFile(&h, WRITE_OWNER, &oa, &iosb, nullptr,
                           FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN, options,
                           nullptr, 0);
     if (!success(status)) {
