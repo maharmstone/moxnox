@@ -102,8 +102,8 @@ static void cat_file_mmap(u16string_view fn) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&file, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
+    status = NtCreateFile(&file, FILE_READ_DATA, &oa, &iosb, nullptr, 0, 0,
+                          FILE_OPEN, 0, nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
         print_stderr("cat: {}: No such file or directory\n", fn);
