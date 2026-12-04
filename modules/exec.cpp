@@ -591,7 +591,10 @@ export int do_exec(const char* path, char* const* argv, char* const* envp,
 
     // create process
 
-    status = NtCreateProcess(&h, MAXIMUM_ALLOWED, nullptr, NtCurrentProcess(),
+    status = NtCreateProcess(&h, PROCESS_TERMINATE | PROCESS_CREATE_THREAD |
+                             PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE |
+                             PROCESS_DUP_HANDLE | PROCESS_SET_INFORMATION |
+                             PROCESS_QUERY_INFORMATION, nullptr, NtCurrentProcess(),
                              false, sect.get(), 0, 0);
     if (!success(status))
         return nt_status_to_errno(status);
