@@ -3261,8 +3261,8 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
     if (img.characteristics & IMAGE_FILE_DLL)
         return nt_status::INVALID_IMAGE_FORMAT;
 
-    status = deref_handle_check(parent_process, object_type::process, 0,
-                                parent);
+    status = deref_handle_check(parent_process, object_type::process,
+                                PROCESS_CREATE_PROCESS, parent);
     if (!success(status))
         return status;
 
