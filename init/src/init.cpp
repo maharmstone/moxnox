@@ -554,7 +554,7 @@ static void mount_dev() {
     us.Length = us.MaximumLength = (uint16_t)(directory.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)directory.data();
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&h, FILE_TRAVERSE, &oa, &iosb, nullptr, 0, 0,
                           FILE_OPEN_IF, FILE_DIRECTORY_FILE, nullptr, 0);
     if (success(status))
         dir.reset(h);
