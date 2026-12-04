@@ -1505,8 +1505,9 @@ int mkdirat(int dirfd, const char* path, mode_t mode) {
     oa.ObjectName = &us;
     oa.RootDirectory = dirh;
 
-    status = NtCreateFile(&file, 0, &oa, &iosb, nullptr, FILE_ATTRIBUTE_DIRECTORY,
-                          0, FILE_CREATE, FILE_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&file, WRITE_DAC | DELETE, &oa, &iosb, nullptr,
+                          FILE_ATTRIBUTE_DIRECTORY, 0, FILE_CREATE,
+                          FILE_DIRECTORY_FILE, nullptr, 0);
 
     free(u16);
 
