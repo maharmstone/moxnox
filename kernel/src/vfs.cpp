@@ -229,6 +229,15 @@ public:
     file(object& ino, uint32_t create_options, uint32_t access_mask);
     ~file();
 
+    static constexpr ACCESS_MASK generic_read = READ_CONTROL | FILE_READ_DATA | FILE_READ_ATTRIBUTES |
+                                                FILE_READ_EA | SYNCHRONIZE;
+    static constexpr ACCESS_MASK generic_write = READ_CONTROL | FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES |
+                                                 FILE_WRITE_EA | FILE_APPEND_DATA | SYNCHRONIZE;
+    static constexpr ACCESS_MASK generic_execute = READ_CONTROL | FILE_READ_ATTRIBUTES | FILE_EXECUTE |
+                                                   SYNCHRONIZE;
+    static constexpr ACCESS_MASK generic_all = FILE_ALL_ACCESS;
+    static constexpr ACCESS_MASK valid_access_mask = FILE_ALL_ACCESS;
+
     void acquire() {
         refcount++;
     }

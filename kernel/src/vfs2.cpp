@@ -1069,6 +1069,11 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
     TRACE4("NtCreateFile", access_mask, object_attributes,
            create_disposition, create_options);
 
+    // FIXME - MAXIMUM_ALLOWED should depend on what's available
+    status = resolve_access_mask<file>(access_mask);
+    if (!success(status))
+        return status;
+
     if (!p)
         return nt_status::INVALID_PARAMETER;
 
@@ -1179,21 +1184,6 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                 drw->get().release();
 
             return nt_status::NOT_A_DIRECTORY;
-        }
-
-        if (access_mask & GENERIC_READ) {
-            access_mask &= ~GENERIC_READ;
-            access_mask |= FILE_GENERIC_READ;
-        }
-
-        if (access_mask & GENERIC_WRITE) {
-            access_mask &= ~GENERIC_WRITE;
-            access_mask |= FILE_GENERIC_WRITE;
-        }
-
-        if (access_mask & GENERIC_EXECUTE) {
-            access_mask &= ~GENERIC_EXECUTE;
-            access_mask |= FILE_GENERIC_EXECUTE;
         }
 
         auto f = new file(ino, create_options, access_mask);
