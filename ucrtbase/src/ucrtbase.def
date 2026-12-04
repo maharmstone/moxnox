@@ -284,7 +284,7 @@ strncat
 div
 ldiv
 lldiv
-_mktemp = __mktemp
+_mktemp
 log1p
 log1pf
 asinh

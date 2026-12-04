@@ -3363,7 +3363,7 @@ static char mktemp_char(unsigned int i) {
 }
 
 extern "C"
-char* __mktemp(char* templ) {
+char* _mktemp(char* templ) {
     auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
     auto len = strlen(templ);
 
