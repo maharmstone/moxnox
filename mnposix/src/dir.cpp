@@ -58,7 +58,9 @@ DIR* opendir(const char* name) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb.ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE,
+    // FILE_LIST_DIRECTORY because we want to fail if we can't get this
+    // MAXIMUM_ALLOWED because we don't know what dirfd is going to be used for
+    status = NtCreateFile(&h, FILE_LIST_DIRECTORY | MAXIMUM_ALLOWED,
                           &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
                           FILE_SHARE_READ | FILE_SHARE_WRITE,
                           FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
