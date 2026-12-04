@@ -141,7 +141,7 @@ bool get_dos_path(HANDLE h, UNICODE_STRING& us) {
 }
 
 extern "C"
-int __chdir(const char* path) {
+int _chdir(const char* path) {
     const auto& teb = *NtCurrentTeb();
     const auto& peb = *teb.ProcessEnvironmentBlock;
     OBJECT_ATTRIBUTES oa;

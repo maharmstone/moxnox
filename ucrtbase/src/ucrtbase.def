@@ -178,7 +178,7 @@ frexp
 frexpf
 modf
 modff
-_chdir = __chdir
+_chdir
 atol
 atoi
 _strnicmp = __strnicmp

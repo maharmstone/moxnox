@@ -126,7 +126,7 @@ extern "C" int _getpid();
 extern "C" int* __errno();
 
 // dir.cpp
-extern "C" int __chdir(const char* path);
+extern "C" int _chdir(const char* path);
 extern "C++" bool get_dos_path(HANDLE h, UNICODE_STRING& us);
 
 extern "C++"
@@ -3314,7 +3314,7 @@ static void handle_exec_info(exec_info* info) {
         }
 
         case chdir: {
-            auto ret = __chdir(info->chdir.path);
+            auto ret = _chdir(info->chdir.path);
             if (ret == -1) {
                 print_stderr("_chdir(\"{}\") failed (errno {})\n",
                              info->chdir.path, errno_to_string_view(*__errno()));
