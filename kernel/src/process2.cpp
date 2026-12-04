@@ -5707,7 +5707,8 @@ nt_status process::do_exec(span<const uint8_t> buffer) {
 
     auto h = *(HANDLE*)buffer.data();
 
-    auto status = deref_handle_check(h, object_type::thread, 0, threadobj);
+    auto status = deref_handle_check(h, object_type::thread, THREAD_RESUME,
+                                     threadobj);
     if (!success(status))
         return status;
 
