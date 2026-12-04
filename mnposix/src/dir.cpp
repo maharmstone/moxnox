@@ -222,9 +222,8 @@ int scandir(const char* dir, dirent*** namelist, int (*sel)(const dirent*),
     oa.ObjectName = &us;
     oa.RootDirectory = peb.ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE,
-                          &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE,
+    status = NtCreateFile(&h, FILE_LIST_DIRECTORY, &oa, &iosb, nullptr,
+                          FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_WRITE,
                           FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
