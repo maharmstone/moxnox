@@ -3140,15 +3140,74 @@ NTSTATUS process::unmap_view_of_section(void* base_address) {
     return nt_status::SUCCESS;
 }
 
+static void print_process_access_mask(ACCESS_MASK access_mask) {
+    static constexpr pair<ACCESS_MASK, string_view> values[] = {
+        { PROCESS_TERMINATE, "PROCESS_TERMINATE" },
+        { PROCESS_CREATE_THREAD, "PROCESS_CREATE_THREAD" },
+        { PROCESS_SET_SESSIONID, "PROCESS_SET_SESSIONID" },
+        { PROCESS_VM_OPERATION, "PROCESS_VM_OPERATION" },
+        { PROCESS_VM_READ, "PROCESS_VM_READ" },
+        { PROCESS_VM_WRITE, "PROCESS_VM_WRITE" },
+        { PROCESS_DUP_HANDLE, "PROCESS_DUP_HANDLE" },
+        { PROCESS_CREATE_PROCESS, "PROCESS_CREATE_PROCESS" },
+        { PROCESS_SET_QUOTA, "PROCESS_SET_QUOTA" },
+        { PROCESS_SET_INFORMATION, "PROCESS_SET_INFORMATION" },
+        { PROCESS_QUERY_INFORMATION, "PROCESS_QUERY_INFORMATION" },
+        { PROCESS_SUSPEND_RESUME, "PROCESS_SUSPEND_RESUME" },
+        { PROCESS_QUERY_LIMITED_INFORMATION, "PROCESS_QUERY_LIMITED_INFORMATION" },
+        { PROCESS_SET_LIMITED_INFORMATION, "PROCESS_SET_LIMITED_INFORMATION" },
+        { PROCESS_RESERVED1, "PROCESS_RESERVED1" },
+        { PROCESS_RESERVED2, "PROCESS_RESERVED2" },
+        { DELETE, "DELETE" },
+        { READ_CONTROL, "READ_CONTROL" },
+        { WRITE_DAC, "WRITE_DAC" },
+        { WRITE_OWNER, "WRITE_OWNER" },
+        { SYNCHRONIZE, "SYNCHRONIZE" },
+        { ACCESS_SYSTEM_SECURITY, "ACCESS_SYSTEM_SECURITY" },
+        { MAXIMUM_ALLOWED, "MAXIMUM_ALLOWED" },
+        { GENERIC_ALL, "GENERIC_ALL" },
+        { GENERIC_EXECUTE, "GENERIC_EXECUTE" },
+        { GENERIC_WRITE, "GENERIC_WRITE" },
+        { GENERIC_READ, "GENERIC_READ" },
+    };
+
+    bool first = true;
+
+    for (auto& v : values) {
+        if ((access_mask & v.first) == v.first) {
+            access_mask &= ~v.first;
+
+            if (!first)
+                print(" | ");
+
+            print("{}", v.second);
+            first = false;
+        }
+    }
+
+    if (access_mask != 0) {
+        if (!first)
+            print(" | ");
+
+        print("{:x}", access_mask);
+    }
+
+    if (first && access_mask == 0)
+        print("0");
+}
+
 extern "C"
 void trace_NtCreateProcess(uintptr_t* args) {
-    auto parent_process = (HANDLE)args[0];
-    auto section_handle = (HANDLE)args[1];
-    auto token_handle = (HANDLE)args[2];
+    auto desired_access = (ACCESS_MASK)args[0];
+    auto parent_process = (HANDLE)args[1];
+    auto section_handle = (HANDLE)args[2];
+    auto token_handle = (HANDLE)args[3];
 
     start_deferred_print();
 
-    print("NtCreateProcess: parent_process = ");
+    print("NtCreateProcess: desired_access = ");
+    print_process_access_mask(desired_access);
+    print(", parent_process = ");
     print_handle(parent_process);
     print(", section_handle = ");
     print_handle(section_handle);
@@ -3160,13 +3219,14 @@ void trace_NtCreateProcess(uintptr_t* args) {
 }
 
 extern "C"
-NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRIBUTES*,
-                         HANDLE parent_process, bool, HANDLE section_handle,
-                         HANDLE, HANDLE token_handle) {
+NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
+                         const OBJECT_ATTRIBUTES*, HANDLE parent_process, bool,
+                         HANDLE section_handle, HANDLE, HANDLE token_handle) {
     object_ref parent, sect;
     nt_status status;
 
-    TRACE3("NtCreateProcess", parent_process, section_handle, token_handle);
+    TRACE4("NtCreateProcess", desired_access, parent_process, section_handle,
+           token_handle);
 
 #ifdef __aarch64__
     static const uint16_t this_arch = IMAGE_FILE_MACHINE_ARM64;
@@ -3174,13 +3234,16 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
     static const uint16_t this_arch = IMAGE_FILE_MACHINE_AMD64;
 #endif
 
-    // FIXME - desired_access
     // FIXME - object_attributes
     // FIXME - inherit_object_table
     // FIXME - debug_port
 
     if (disallow_new_processes)
         return nt_status::SYSTEM_SHUTDOWN;
+
+    status = resolve_access_mask<process>(desired_access);
+    if (!success(status))
+        return status;
 
     status = deref_handle_check(section_handle, object_type::section,
                                 SECTION_MAP_EXECUTE, sect);
@@ -3347,7 +3410,7 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK, const OBJECT_ATTRI
 
     handle_t h;
 
-    status = curproc.add_handle(p, 0, true, h); // FIXME - access mask
+    status = curproc.add_handle(p, desired_access, true, h);
     if (!success(status)) {
         p.release();
         return status;
@@ -4772,62 +4835,6 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK /*desired_access*/,
     *new_process_handle = h;
 
     return nt_status::SUCCESS;
-}
-
-void print_process_access_mask(ACCESS_MASK access_mask) {
-    static constexpr pair<ACCESS_MASK, string_view> values[] = {
-        { PROCESS_TERMINATE, "PROCESS_TERMINATE" },
-        { PROCESS_CREATE_THREAD, "PROCESS_CREATE_THREAD" },
-        { PROCESS_SET_SESSIONID, "PROCESS_SET_SESSIONID" },
-        { PROCESS_VM_OPERATION, "PROCESS_VM_OPERATION" },
-        { PROCESS_VM_READ, "PROCESS_VM_READ" },
-        { PROCESS_VM_WRITE, "PROCESS_VM_WRITE" },
-        { PROCESS_DUP_HANDLE, "PROCESS_DUP_HANDLE" },
-        { PROCESS_CREATE_PROCESS, "PROCESS_CREATE_PROCESS" },
-        { PROCESS_SET_QUOTA, "PROCESS_SET_QUOTA" },
-        { PROCESS_SET_INFORMATION, "PROCESS_SET_INFORMATION" },
-        { PROCESS_QUERY_INFORMATION, "PROCESS_QUERY_INFORMATION" },
-        { PROCESS_SUSPEND_RESUME, "PROCESS_SUSPEND_RESUME" },
-        { PROCESS_QUERY_LIMITED_INFORMATION, "PROCESS_QUERY_LIMITED_INFORMATION" },
-        { PROCESS_SET_LIMITED_INFORMATION, "PROCESS_SET_LIMITED_INFORMATION" },
-        { PROCESS_RESERVED1, "PROCESS_RESERVED1" },
-        { PROCESS_RESERVED2, "PROCESS_RESERVED2" },
-        { DELETE, "DELETE" },
-        { READ_CONTROL, "READ_CONTROL" },
-        { WRITE_DAC, "WRITE_DAC" },
-        { WRITE_OWNER, "WRITE_OWNER" },
-        { SYNCHRONIZE, "SYNCHRONIZE" },
-        { ACCESS_SYSTEM_SECURITY, "ACCESS_SYSTEM_SECURITY" },
-        { MAXIMUM_ALLOWED, "MAXIMUM_ALLOWED" },
-        { GENERIC_ALL, "GENERIC_ALL" },
-        { GENERIC_EXECUTE, "GENERIC_EXECUTE" },
-        { GENERIC_WRITE, "GENERIC_WRITE" },
-        { GENERIC_READ, "GENERIC_READ" },
-    };
-
-    bool first = true;
-
-    for (auto& v : values) {
-        if ((access_mask & v.first) == v.first) {
-            access_mask &= ~v.first;
-
-            if (!first)
-                print(" | ");
-
-            print("{}", v.second);
-            first = false;
-        }
-    }
-
-    if (access_mask != 0) {
-        if (!first)
-            print(" | ");
-
-        print("{:x}", access_mask);
-    }
-
-    if (first && access_mask == 0)
-        print("0");
 }
 
 extern "C"

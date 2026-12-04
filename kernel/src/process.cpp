@@ -102,6 +102,15 @@ public:
     process(process_group& pg, token& tk);
     ~process();
 
+    static constexpr ACCESS_MASK generic_read = READ_CONTROL | PROCESS_VM_READ | PROCESS_QUERY_INFORMATION;
+    static constexpr ACCESS_MASK generic_write = READ_CONTROL | PROCESS_SUSPEND_RESUME | PROCESS_SET_INFORMATION |
+                                                 PROCESS_SET_QUOTA | PROCESS_CREATE_PROCESS | PROCESS_DUP_HANDLE |
+                                                 PROCESS_VM_WRITE | PROCESS_VM_OPERATION | PROCESS_CREATE_THREAD;
+    static constexpr ACCESS_MASK generic_execute = READ_CONTROL | SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION |
+                                                   PROCESS_TERMINATE;
+    static constexpr ACCESS_MASK generic_all = PROCESS_ALL_ACCESS;
+    static constexpr ACCESS_MASK valid_access_mask = PROCESS_ALL_ACCESS;
+
     void release() {
         if (--refcount == 0)
             delete this;
