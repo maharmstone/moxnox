@@ -2062,8 +2062,9 @@ int mkfifoat(int fd, const char* path, mode_t mode) {
     oa.ObjectName = &us;
     oa.RootDirectory = dirh;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES | DELETE, &oa, &iosb, nullptr,
-                          0, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES | DELETE | WRITE_DAC, &oa,
+                          &iosb, nullptr, 0, 0, FILE_CREATE,
+                          FILE_NON_DIRECTORY_FILE, nullptr, 0);
 
     free(u16);
 
