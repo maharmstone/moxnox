@@ -123,6 +123,7 @@ public:
 };
 
 static_assert(has_ioctls<section>);
+static_assert(object_can_have_handle<section>);
 
 class image_section_cache {
 public:

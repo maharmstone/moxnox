@@ -71,6 +71,14 @@ export span<char> do_format_arg(span<char> sp, string_view, object_type arg) {
 
 export
 template<typename T>
+concept object_can_have_handle = is_same_v<remove_cvref_t<decltype(T::generic_read)>, ACCESS_MASK> &&
+    is_same_v<remove_cvref_t<decltype(T::generic_write)>, ACCESS_MASK> &&
+    is_same_v<remove_cvref_t<decltype(T::generic_execute)>, ACCESS_MASK> &&
+    is_same_v<remove_cvref_t<decltype(T::generic_all)>, ACCESS_MASK> &&
+    is_same_v<remove_cvref_t<decltype(T::valid_access_mask)>, ACCESS_MASK>;
+
+export
+template<object_can_have_handle T>
 nt_status resolve_access_mask(ACCESS_MASK& access_mask) {
     if (access_mask & GENERIC_READ) {
         access_mask &= ~GENERIC_READ;

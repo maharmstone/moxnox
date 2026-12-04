@@ -163,6 +163,7 @@ public:
 } __attribute__ ((aligned (16)));
 
 static_assert(is_sync_object<::thread>);
+static_assert(object_can_have_handle<::thread>);
 
 static_assert(offsetof(::thread, context) == THREAD_CONTEXT);
 static_assert(offsetof(::thread, proc) == THREAD_PROC);

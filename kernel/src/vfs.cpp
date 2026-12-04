@@ -299,6 +299,7 @@ static_assert(is_writable_object_with_offset<file>);
 static_assert(has_ioctls<file>);
 static_assert(has_last_handle_closed<file>);
 static_assert(has_handle_closed<file>);
+static_assert(object_can_have_handle<file>);
 
 export list_entry filesystem_types = { &filesystem_types, &filesystem_types };
 export dentry* root_dentry;

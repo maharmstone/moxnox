@@ -41,5 +41,7 @@ public:
     MAX_SID owner;
 };
 
+static_assert(object_can_have_handle<token>);
+
 export object_ref create_init_token();
 export object_ref get_thread_token();

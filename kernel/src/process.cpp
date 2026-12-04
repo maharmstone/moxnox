@@ -257,6 +257,7 @@ private:
 };
 
 static_assert(is_sync_object<process>);
+static_assert(object_can_have_handle<process>);
 
 #ifdef __aarch64__
 static_assert(offsetof(process, ttbr0) == PROCESS_TTBR0);

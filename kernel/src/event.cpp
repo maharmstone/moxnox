@@ -34,6 +34,7 @@ public:
 
 static_assert(is_sync_object<event>);
 static_assert(object_has_on_wake<event>);
+static_assert(object_can_have_handle<event>);
 
 export object_ref create_event(bool autoreset);
 export void set_event(event& e);
