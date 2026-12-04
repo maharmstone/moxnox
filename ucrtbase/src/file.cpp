@@ -3414,9 +3414,9 @@ char* _mktemp(char* templ) {
         oa.ObjectName = &us;
         oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-        auto status = NtCreateFile(&h, MAXIMUM_ALLOWED, &oa, &iosb, nullptr,
-                                   FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
-                                   0, nullptr, 0);
+        auto status = NtCreateFile(&h, 0, &oa, &iosb, nullptr,
+                                   FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN, 0,
+                                   nullptr, 0);
 
         free(u16pathname);
 
