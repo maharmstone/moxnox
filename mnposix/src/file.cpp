@@ -1207,12 +1207,32 @@ static int openat2(int dirfd, const char* path, int flags, int pmode) {
     free(u16pathname);
 
     if (iosb.Information == FILE_CREATED) {
+        HANDLE h2;
+
+        status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                                   &h2, WRITE_DAC, 0, DUPLICATE_SAME_ATTRIBUTES);
+        if (!success(status)) {
+            FILE_DISPOSITION_INFORMATION fdi;
+
+            fdi.DeleteFile = true;
+
+            NtSetInformationFile(h, &iosb, &fdi, sizeof(fdi),
+                                 FILE_INFORMATION_CLASS::DispositionInformation);
+            NtClose(h);
+
+            *_errno() = nt_status_to_errno(status);
+
+            return -1;
+        }
+
         // FIXME - this should be atomic
 
         auto mode = (uint32_t)pmode & ~mn_get_umask();
 
-        status = NtSetInformationFile(h, &iosb, &mode, sizeof(mode),
+        status = NtSetInformationFile(h2, &iosb, &mode, sizeof(mode),
                                       FILE_INFORMATION_CLASS::MoxnoxFchmod);
+        NtClose(h2);
+
         if (!success(status)) {
             FILE_DISPOSITION_INFORMATION fdi;
 
