@@ -4863,9 +4863,15 @@ NTSTATUS NtOpenProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
                        const OBJECT_ATTRIBUTES* /*object_attributes*/,
                        const CLIENT_ID* client_id) {
     auto& t = *get_current_thread();
+    nt_status status;
     object_ref proc;
 
     TRACE2("NtOpenProcess", desired_access, client_id);
+
+    // FIXME - MAXIMUM_ALLOWED is different here
+    status = resolve_access_mask<process>(desired_access);
+    if (!success(status))
+        return status;
 
     if (!client_id)
         return nt_status::INVALID_PARAMETER;
@@ -4891,7 +4897,7 @@ NTSTATUS NtOpenProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
 
     handle_t h;
 
-    auto status = t.proc->add_handle(proc.get(), desired_access, true, h);
+    status = t.proc->add_handle(proc.get(), desired_access, true, h);
     if (!success(status)) {
         print("add_handle failed\n");
         static_cast<process&>(proc.get()).release();
