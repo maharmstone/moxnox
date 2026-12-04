@@ -5850,8 +5850,8 @@ nt_status NtQueryVirtualMemory(HANDLE process_handle, const void* base_address,
     TRACE5("NtQueryVirtualMemory", process_handle, base_address, info_class,
            buffer, buffer_size);
 
-    auto status = deref_handle_check(process_handle, object_type::process, 0,
-                                     obj);
+    auto status = deref_handle_check(process_handle, object_type::process,
+                                     PROCESS_QUERY_INFORMATION, obj);
     if (!success(status))
         return status;
 
