@@ -80,7 +80,7 @@ static HANDLE create_thread(uint32_t (*start)(void*), void* param) {
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, NtCurrentProcess(),
+    status = NtCreateThread(&h, THREAD_RESUME, nullptr, NtCurrentProcess(),
                             &client_id, &context, &initial_teb, true);
 
     if (!success(status)) {
