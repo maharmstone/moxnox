@@ -769,7 +769,8 @@ NTSTATUS NtMapViewOfSection(HANDLE section_handle, HANDLE process_handle, void**
     TRACE6("NtMapViewOfSection", section_handle, process_handle, base_address,
            section_offset, view_size, win32_protect);
 
-    status = deref_handle_check(process_handle, object_type::process, 0, proc);
+    status = deref_handle_check(process_handle, object_type::process,
+                                PROCESS_VM_OPERATION, proc);
     if (!success(status))
         return status;
 
