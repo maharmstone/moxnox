@@ -895,8 +895,8 @@ NTSTATUS NtUnmapViewOfSection(HANDLE process_handle, void* base_address) {
 
     TRACE2("NtUnmapViewOfSection", process_handle, base_address);
 
-    auto status = deref_handle_check(process_handle, object_type::process, 0,
-                                     objrw);
+    auto status = deref_handle_check(process_handle, object_type::process,
+                                     PROCESS_VM_OPERATION, objrw);
     if (!success(status))
         return status;
 
