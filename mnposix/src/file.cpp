@@ -498,9 +498,8 @@ ssize_t readlinkat(int dirfd, const char* path, char* buf, size_t bufsiz) {
     oa.ObjectName = &us;
     oa.RootDirectory = dirh;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
-                          FILE_OPEN_REPARSE_POINT, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                          0, FILE_OPEN, FILE_OPEN_REPARSE_POINT, nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
         *_errno() = nt_status_to_errno(status);
