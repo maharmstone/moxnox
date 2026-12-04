@@ -839,11 +839,25 @@ int fchmodat(int dirfd, const char* path, mode_t mode, int flags) {
 
 extern "C"
 int fchmod(int fd, mode_t mode) {
+    HANDLE h2;
+    nt_status status;
+
     auto h = (HANDLE)_get_osfhandle(fd);
     if (h == (HANDLE)-1)
         return -1;
 
-    return do_fchmod(h, mode);
+    status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                               &h2, WRITE_DAC, 0, DUPLICATE_SAME_ATTRIBUTES);
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    auto ret = do_fchmod(h2, mode);
+
+    NtClose(h2);
+
+    return ret;
 }
 
 extern "C"
