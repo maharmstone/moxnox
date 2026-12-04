@@ -490,15 +490,19 @@ void trace_NtResumeThread(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtResumeThread(HANDLE thread_handle, uint32_t* suspend_count) {
+    ACCESS_MASK access_mask;
     object_ref objrw;
     uint32_t count;
 
     TRACE1("NtResumeThread", thread_handle);
 
-    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
-                                     objrw);
+    auto status = deref_handle_check_returning_access(thread_handle, object_type::thread,
+                                                      objrw, access_mask);
     if (!success(status))
         return status;
+
+    if (!(access_mask & (THREAD_RESUME | THREAD_SUSPEND_RESUME)))
+        return nt_status::ACCESS_DENIED;
 
     auto& t = static_cast<thread&>(objrw.get());
 
