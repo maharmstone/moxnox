@@ -75,7 +75,10 @@ concept object_can_have_handle = is_same_v<remove_cvref_t<decltype(T::generic_re
     is_same_v<remove_cvref_t<decltype(T::generic_write)>, ACCESS_MASK> &&
     is_same_v<remove_cvref_t<decltype(T::generic_execute)>, ACCESS_MASK> &&
     is_same_v<remove_cvref_t<decltype(T::generic_all)>, ACCESS_MASK> &&
-    is_same_v<remove_cvref_t<decltype(T::valid_access_mask)>, ACCESS_MASK>;
+    is_same_v<remove_cvref_t<decltype(T::valid_access_mask)>, ACCESS_MASK> &&
+    requires(T t) {
+        { t.get_maximum_access_mask() } -> same_as<ACCESS_MASK>;
+    };
 
 export
 template<object_can_have_handle T>

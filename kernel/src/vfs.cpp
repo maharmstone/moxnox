@@ -283,6 +283,7 @@ public:
                            span<uint8_t> buf, uint32_t& retlen);
     void last_handle_closed();
     void handle_closed(object& proc);
+    ACCESS_MASK get_maximum_access_mask();
 
 private:
     nt_status set_eof(span<const uint8_t> buf);

@@ -1034,6 +1034,21 @@ void print_create_disposition(uint32_t create_disposition) {
     }
 }
 
+ACCESS_MASK file::get_maximum_access_mask() {
+    ACCESS_MASK ret = valid_access_mask;
+
+    // FIXME - check modes etc.
+
+    if (ino.type == object_type::inode) {
+        auto& i = static_cast<inode&>(ino);
+
+        if (i.fs.readonly)
+            ret &= ~(FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE);
+    }
+
+    return ret;
+}
+
 extern "C"
 void trace_NtCreateFile(uintptr_t* args) {
     auto access_mask = (ACCESS_MASK)args[0];
@@ -1065,11 +1080,16 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
     optional<reference_wrapper<dentry>> root_dir;
     bool shared_okay = true;
     object_ref root_dir_file;
+    bool maximum_allowed = false;
 
     TRACE4("NtCreateFile", access_mask, object_attributes,
            create_disposition, create_options);
 
-    // FIXME - MAXIMUM_ALLOWED should depend on what's available
+    if (access_mask & MAXIMUM_ALLOWED) {
+        access_mask &= ~MAXIMUM_ALLOWED;
+        maximum_allowed = true;
+    }
+
     status = resolve_access_mask<file>(access_mask);
     if (!success(status))
         return status;
@@ -1198,11 +1218,18 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
         if (drw)
             f->dentry = &drw->get();
 
-        if (ino.fs.readonly) {
-            if (access_mask & (FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE)) {
-                delete f;
+        auto allowed = f->get_maximum_access_mask();
+
+        if (maximum_allowed)
+            access_mask |= allowed;
+
+        if (access_mask & ~allowed) {
+            delete f;
+
+            if (ino.fs.readonly && (access_mask & (FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE)))
                 return nt_status::MEDIA_WRITE_PROTECTED;
-            }
+            else
+                return nt_status::ACCESS_DENIED;
         }
 
         auto ho = (handle_obj*)malloc(sizeof(handle_obj));
@@ -1374,7 +1401,13 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
 
         object_ref ref{*f};
 
-        // FIXME - GENERIC_READ, GENERIC_WRITE, GENERIC_EXECUTE (different for each object type)
+        auto allowed = f->get_maximum_access_mask();
+
+        if (maximum_allowed)
+            access_mask |= allowed;
+
+        if (access_mask & ~allowed)
+            return nt_status::ACCESS_DENIED;
 
         status = p->add_handle(*f, access_mask, shared_okay, h);
         if (!success(status))

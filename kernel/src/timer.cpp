@@ -35,6 +35,10 @@ public:
     static constexpr ACCESS_MASK generic_all = TIMER_ALL_ACCESS;
     static constexpr ACCESS_MASK valid_access_mask = TIMER_ALL_ACCESS;
 
+    static constexpr ACCESS_MASK get_maximum_access_mask() {
+        return valid_access_mask;
+    }
+
     void release() {
         if (--refcount == 0)
             delete this;

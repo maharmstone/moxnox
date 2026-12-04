@@ -84,6 +84,10 @@ public:
     static constexpr ACCESS_MASK generic_all = THREAD_ALL_ACCESS;
     static constexpr ACCESS_MASK valid_access_mask = THREAD_ALL_ACCESS;
 
+    static constexpr ACCESS_MASK get_maximum_access_mask() {
+        return valid_access_mask;
+    }
+
 #ifdef __x86_64__
     static void* operator new(size_t) {
         return ::operator new(offsetof(::thread, xsave) + XSAVE_SIZE,
