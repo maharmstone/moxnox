@@ -22,6 +22,7 @@ import scheduler;
 import vfs;
 import vec;
 import trace;
+import objects;
 
 using namespace std;
 
@@ -569,6 +570,10 @@ NTSTATUS NtCreateNamedPipeFile(HANDLE* file_handle, ACCESS_MASK desired_access,
     // FIXME - outbound_quote
     // FIXME - default_timeout
 
+    status = resolve_access_mask<file>(desired_access);
+    if (!success(status))
+        return status;
+
     switch (create_disposition) {
         case FILE_SUPERSEDE:
             print("FIXME - FILE_SUPERSEDE\n");
@@ -600,8 +605,6 @@ NTSTATUS NtCreateNamedPipeFile(HANDLE* file_handle, ACCESS_MASK desired_access,
 
     if (!object_attributes->ObjectName || !object_attributes->ObjectName->Buffer)
         return nt_status::INVALID_PARAMETER;
-
-    // FIXME - check desired_access
 
     auto u16name = u16string_view(object_attributes->ObjectName->Buffer, object_attributes->ObjectName->Length / sizeof(char16_t));
 
