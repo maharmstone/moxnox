@@ -4999,6 +4999,26 @@ object_ref create_init_process() {
             bsod_format("Error {} opening /dev/null", status);
     }
 
+    {
+        auto f = new file(initin.get(), 0, FILE_READ_DATA);
+        if (!f)
+            bsod_format("new failed while creating init process");
+
+        auto obj = object_ref{*f};
+
+        swap(initin, obj);
+    }
+
+    {
+        auto f = new file(initout.get(), 0, FILE_WRITE_DATA);
+        if (!f)
+            bsod_format("new failed while creating init process");
+
+        auto obj = object_ref{*f};
+
+        swap(initout, obj);
+    }
+
     static const u16string_view init_cmdline_pref = u"init.exe ";
 
     auto init_cmdline_len = init_cmdline_pref.size() + utf8_to_utf16_len(cmdline);
