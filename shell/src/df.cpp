@@ -90,8 +90,8 @@ static void get_mount_info(HANDLE vfsctl, uint64_t num, mount_info& mi,
     oa.ObjectName = &us;
     oa.RootDirectory = 0;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr,
-                          0, 0, FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          FILE_DIRECTORY_FILE, nullptr, 0);
     if (!success(status)) {
         print_stderr("NtCreateFile returned {} for {}\n", status, directory);
         return;
@@ -158,8 +158,8 @@ static int list_all(bool human_readable) {
     us.Length = us.MaximumLength = (uint16_t)(sizeof(vfsctl_path) - sizeof(char16_t));
     us.Buffer = (char16_t*)vfsctl_path;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, 0, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0,
+                          nullptr, 0);
     if (!success(status)) {
         print_stderr("mount: NtCreateFile returned {} for /dev/vfsctl\n", status);
         return 1;
