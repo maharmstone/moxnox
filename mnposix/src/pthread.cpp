@@ -537,8 +537,9 @@ int pthread_create(pthread_t* thread, const pthread_attr_t* attr,
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, NtCurrentProcess(),
-                            &client_id, &context, &initial_teb, true);
+    status = NtCreateThread(&h, THREAD_RESUME | THREAD_SET_INFORMATION | SYNCHRONIZE,
+                            nullptr, NtCurrentProcess(), &client_id, &context,
+                            &initial_teb, true);
     if (!success(status)) {
         size_t region_size = 0;
 
