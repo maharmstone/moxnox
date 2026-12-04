@@ -82,8 +82,9 @@ static unique_handle create_thread(uint32_t (*start)(void*), void* param) {
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, NtCurrentProcess(),
-                            &client_id, &context, &initial_teb, true);
+    status = NtCreateThread(&h, THREAD_RESUME | SYNCHRONIZE, nullptr,
+                            NtCurrentProcess(), &client_id, &context,
+                            &initial_teb, true);
 
     if (!success(status)) {
         print_stderr("NtCreateThread returned {}\n", status);
