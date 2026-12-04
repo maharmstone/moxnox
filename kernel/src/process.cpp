@@ -111,10 +111,6 @@ public:
     static constexpr ACCESS_MASK generic_all = PROCESS_ALL_ACCESS;
     static constexpr ACCESS_MASK valid_access_mask = PROCESS_ALL_ACCESS;
 
-    static constexpr ACCESS_MASK get_maximum_access_mask() {
-        return valid_access_mask;
-    }
-
     void release() {
         if (--refcount == 0)
             delete this;
@@ -182,6 +178,7 @@ public:
                        span<uint8_t> buffer, size_t& return_length);
     nt_status query_vm_basic_info(const void* base_address, span<uint8_t> buffer,
                                   size_t& return_length);
+    ACCESS_MASK get_maximum_access_mask();
 
     optional<reference_wrapper<section>> img;
 

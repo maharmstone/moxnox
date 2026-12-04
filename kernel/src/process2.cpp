@@ -4952,6 +4952,18 @@ void trace_NtOpenProcess(uintptr_t* args) {
     end_deferred_print();
 }
 
+ACCESS_MASK process::get_maximum_access_mask() {
+    auto ret = valid_access_mask;
+
+    // FIXME - do this properly with ACLs
+
+    // don't allow init to be terminated
+    if (tree.key == 1)
+        ret &= ~PROCESS_TERMINATE;
+
+    return ret;
+}
+
 extern "C"
 NTSTATUS NtOpenProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
                        const OBJECT_ATTRIBUTES* /*object_attributes*/,
