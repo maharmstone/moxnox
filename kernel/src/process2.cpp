@@ -3546,10 +3546,11 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
     if (options & DUPLICATE_SAME_ACCESS)
         desired_access = current_access;
     else {
-        // FIXME - should be doing access check
+        bool maximum_allowed = false;
+
         if (desired_access & MAXIMUM_ALLOWED) {
             desired_access &= ~MAXIMUM_ALLOWED;
-            desired_access |= current_access;
+            maximum_allowed = true;
         }
 
         switch (objrw.get().type) {
@@ -3590,8 +3591,12 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
         if (!success(status))
             return status;
 
-        // FIXME - can we ask for more bits, if an access check would let us?
-        if (desired_access & ~current_access)
+        auto allowed = object_get_maximum_access_mask(objrw);
+
+        if (maximum_allowed)
+            desired_access |= allowed;
+
+        if (desired_access & ~allowed)
             return nt_status::ACCESS_DENIED;
     }
 

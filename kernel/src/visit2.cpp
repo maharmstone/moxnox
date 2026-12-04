@@ -303,3 +303,14 @@ nt_status object_userspace_open(object_ref& objref) {
 
     return ret;
 }
+
+ACCESS_MASK object_get_maximum_access_mask(object_ref& objref) {
+    ACCESS_MASK ret = 0;
+
+    visit_obj(objref.get(), [&](auto&& o) {
+        if constexpr (object_can_have_handle<remove_reference_t<decltype(o)>>)
+            ret = o.get_maximum_access_mask();
+    });
+
+    return ret;
+}

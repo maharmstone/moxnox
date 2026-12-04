@@ -38,3 +38,4 @@ export rw_sync_object& object_get_rw_sync_object(object& obj);
 export void object_last_handle_closed(object& obj);
 export void object_handle_closed(object& obj, object& proc);
 export nt_status object_userspace_open(object_ref& objref);
+export ACCESS_MASK object_get_maximum_access_mask(object_ref& objref);
