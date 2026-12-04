@@ -1904,13 +1904,15 @@ int lchown(const char* path, uid_t owner, gid_t group) {
 }
 
 extern "C"
-int faccessat(int dirfd, const char* path, int /*mode*/, int flags) {
+int faccessat(int dirfd, const char* path, int mode, int flags) {
     auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
     nt_status status;
     OBJECT_ATTRIBUTES oa;
     UNICODE_STRING us;
     IO_STATUS_BLOCK iosb;
-    HANDLE h, dirh;
+    HANDLE h, h2, dirh;
+    ACCESS_MASK access;
+    unique_ptr<char16_t[]> u16pathname;
 
     if (dirfd == AT_FDCWD)
         dirh = peb->ProcessParameters->CurrentDirectory.Handle;
@@ -1930,20 +1932,25 @@ int faccessat(int dirfd, const char* path, int /*mode*/, int flags) {
         return -1;
     }
 
+    if (mode & ~(F_OK | R_OK | W_OK | X_OK)) {
+        *_errno() = EINVAL;
+        return -1;
+    }
+
     auto sv = string_view(path);
 
     auto u16len = utf8_to_utf16_len(sv);
 
-    auto u16pathname = (char16_t*)malloc(u16len * sizeof(char16_t));
+    u16pathname.reset(new char16_t[u16len]);
     if (!u16pathname) {
         *_errno() = ENOMEM;
         return -1;
     }
 
-    utf8_to_utf16(span(u16pathname, u16len), sv);
+    utf8_to_utf16(span(u16pathname.get(), u16len), sv);
 
     us.Length = us.MaximumLength = (uint16_t)(u16len * sizeof(char16_t));
-    us.Buffer = u16pathname;
+    us.Buffer = u16pathname.get();
 
     memset(&oa, 0, sizeof(oa));
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
@@ -1952,20 +1959,42 @@ int faccessat(int dirfd, const char* path, int /*mode*/, int flags) {
 
     // FIXME - AT_EACCESS
 
-    // FIXME - translate mode into access mask
-    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
-                          0, nullptr, 0);
+    access = 0;
+
+    if (mode & R_OK)
+        access |= GENERIC_READ;
+
+    if (mode & W_OK)
+        access |= GENERIC_WRITE;
+
+    if (mode & X_OK)
+        access |= GENERIC_EXECUTE;
+
+    // open the file with no access bits first of all, so as not to block on FIFOs...
+
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                          FILE_SHARE_READ, FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
-        free(u16pathname);
         *_errno() = nt_status_to_errno(status);
         return -1;
     }
 
-    free(u16pathname);
+    if (access == 0) {
+        NtClose(h);
+        return 0;
+    }
 
-    // FIXME - do this properly
+    // ...then duplicate it to what we actually want, so we can check if it works or not
 
+    status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                               &h2, access, 0, DUPLICATE_SAME_ATTRIBUTES);
+    if (!success(status)) {
+        NtClose(h);
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    NtClose(h2);
     NtClose(h);
 
     return 0;
