@@ -2933,7 +2933,7 @@ export nt_status create_process(u16string_view exe, u16string_view cmdline,
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, proc.get(),
+    status = NtCreateThread(&h, THREAD_RESUME, nullptr, proc.get(),
                             &client_id, &context, &initial_teb, true);
     if (!success(status))
         return status;
