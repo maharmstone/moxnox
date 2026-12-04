@@ -591,7 +591,7 @@ int symlinkat(const char* target, int newdirfd, const char* linkpath) {
     oa.ObjectName = &us;
     oa.RootDirectory = dirh;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES | DELETE, &oa, &iosb, nullptr,
+    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES | DELETE, &oa, &iosb, nullptr,
                           0, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE, nullptr, 0);
 
     free(u16);
