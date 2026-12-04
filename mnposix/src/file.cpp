@@ -1055,8 +1055,8 @@ int statvfs(const char* path, struct statvfs* buf) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr,
-                          0, 0, FILE_OPEN, 0, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0,
+                          nullptr, 0);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         return -1;
