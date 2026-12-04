@@ -103,9 +103,8 @@ static unique_handle open_netctl() {
     us.Length = us.MaximumLength = (uint16_t)(sizeof(netctl_path) - sizeof(char16_t));
     us.Buffer = (char16_t*)netctl_path;
 
-    auto status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0,
-                               0, FILE_OPEN, FILE_SYNCHRONOUS_IO_ALERT, nullptr,
-                               0);
+    auto status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                               FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
     if (!success(status)) {
         print_stderr("NtCreateFile returned {}\n", status);
         return {};
