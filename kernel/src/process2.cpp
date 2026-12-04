@@ -4760,18 +4760,21 @@ NTSTATUS NtGetNextThread(HANDLE process_handle, HANDLE thread_handle,
 extern "C"
 void trace_NtGetNextProcess(uintptr_t* args) {
     auto process_handle = (HANDLE)args[0];
+    auto desired_access = (ACCESS_MASK)args[1];
 
     start_deferred_print();
 
     print("NtGetNextProcess: process_handle = ");
     print_handle(process_handle);
+    print(", desired_access = ");
+    print_process_access_mask(desired_access);
     print("\n");
 
     end_deferred_print();
 }
 
 extern "C"
-NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK /*desired_access*/,
+NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK desired_access,
                           ULONG /*handle_attributes*/, ULONG /*flags*/,
                           HANDLE* new_process_handle) {
     auto& t = *get_current_thread();
@@ -4779,9 +4782,13 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK /*desired_access*/,
     process* new_proc;
     nt_status status;
 
-    TRACE1("NtGetNextProcess", process_handle);
+    TRACE2("NtGetNextProcess", process_handle, desired_access);
 
-    // FIXME - desired_access, handle_attributes, flags
+    status = resolve_access_mask<process>(desired_access);
+    if (!success(status))
+        return status;
+
+    // FIXME - handle_attributes, flags
 
     if (process_handle != 0) {
         status = deref_handle_check(process_handle, object_type::process, 0,
@@ -4823,7 +4830,7 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK /*desired_access*/,
 
     handle_t h;
 
-    status = t.proc->add_handle(*new_proc, 0, true, h);
+    status = t.proc->add_handle(*new_proc, desired_access, true, h);
     if (!success(status)) {
         print("add_handle failed\n");
         new_proc->release();
