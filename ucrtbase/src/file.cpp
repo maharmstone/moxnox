@@ -1905,6 +1905,7 @@ int _access(const char* path, int /*mode*/) {
     IO_STATUS_BLOCK iosb;
     HANDLE h;
     nt_status status;
+    unique_ptr<char16_t[]> u16pathname;
 
     if (!path || path[0] == 0) {
         *__errno() = EINVAL;
@@ -1914,16 +1915,16 @@ int _access(const char* path, int /*mode*/) {
     auto sv = string_view(path);
     auto u16len = utf8_to_utf16_len(sv);
 
-    auto u16pathname = (char16_t*)malloc(u16len * sizeof(char16_t));
+    u16pathname.reset(new char16_t[u16len]);
     if (!u16pathname) {
         *__errno() = ENOMEM;
         return -1;
     }
 
-    utf8_to_utf16(span(u16pathname, u16len), sv);
+    utf8_to_utf16(span(u16pathname.get(), u16len), sv);
 
     us.Length = us.MaximumLength = (uint16_t)(u16len * sizeof(char16_t));
-    us.Buffer = u16pathname;
+    us.Buffer = u16pathname.get();
 
     memset(&oa, 0, sizeof(oa));
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
@@ -1935,12 +1936,9 @@ int _access(const char* path, int /*mode*/) {
                           FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
                           0, nullptr, 0);
     if (!success(status)) {
-        free(u16pathname);
         *__errno() = nt_status_to_errno(status);
         return -1;
     }
-
-    free(u16pathname);
 
     return 0;
 }
