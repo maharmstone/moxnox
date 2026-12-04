@@ -2,8 +2,10 @@
 #include <algorithm>
 #include <span>
 #include <string_view>
+#include <memory>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 
 import nt;
 import ntdll;
@@ -14,80 +16,49 @@ import list;
 using namespace std;
 
 struct ps_entry {
-    ~ps_entry() {
-        if (image_path)
-            free(image_path);
-    }
-
     list_entry le;
     uintptr_t pid;
-    char16_t* image_path = nullptr;
+    unique_ptr<char16_t[]> image_path;
     u16string_view image_path_sv;
 };
 
-void* operator new(size_t count) {
-    return malloc(count);
-}
-
-void operator delete(void* ptr) noexcept {
-    free(ptr);
-}
-
-void operator delete(void* ptr, size_t) noexcept {
-    free(ptr);
-}
-
-static void get_process_name(ps_entry& e, HANDLE proc, void* peb_address) {
-    PEB peb;
-    RTL_USER_PROCESS_PARAMETERS params;
+static void get_process_name(ps_entry& e, HANDLE proc) {
     nt_status status;
-    uint32_t read;
+    UNICODE_STRING us;
+    uint32_t retlen;
+    unique_ptr<uint8_t[]> buffer;
 
-    // FIXME - ProcessWow64Information if 32-bit?
-
-    status = NtReadVirtualMemory(proc, peb_address, &peb, sizeof(peb), &read);
-    if (!success(status)) {
-        print_stderr("NtReadVirtualMemory returned {}\n", status);
-        return;
-    } else if (read < sizeof(peb)) {
-        print_stderr("short read while reading PEB ({} bytes, expected {})\n",
-              read, sizeof(peb));
+    status = NtQueryInformationProcess(proc, PROCESS_INFORMATION_CLASS::ImageFileName,
+                                       &us, sizeof(us), &retlen);
+    if (!success(status) && status != nt_status::INFO_LENGTH_MISMATCH) {
+        print_stderr("NtQueryInformationProcess returned {}\n", status);
         return;
     }
 
-    status = NtReadVirtualMemory(proc, peb.ProcessParameters, &params,
-                                 sizeof(params), &read);
-    if (!success(status)) {
-        print_stderr("NtReadVirtualMemory returned {}\n", status);
-        return;
-    } else if (read < sizeof(params)) {
-        print_stderr("short read while reading process params ({} bytes, expected {})\n",
-              read, sizeof(params));
+    buffer.reset(new uint8_t[retlen]);
+    if (!buffer) {
+        print_stderr("new failed\n");
         return;
     }
 
-    if (params.ImagePathName.Length == 0)
+    status = NtQueryInformationProcess(proc, PROCESS_INFORMATION_CLASS::ImageFileName,
+                                       buffer.get(), retlen, &retlen);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationProcess returned {}\n", status);
         return;
+    }
 
-    e.image_path = (char16_t*)malloc(params.ImagePathName.Length);
+    auto& us2 = *(UNICODE_STRING*)buffer.get();
+
+    e.image_path.reset(new char16_t[us2.Length / sizeof(char16_t)]);
     if (!e.image_path) {
-        print_stderr("malloc failed\n");
+        print_stderr("new failed\n");
         return;
     }
 
-    status = NtReadVirtualMemory(proc, params.ImagePathName.Buffer, e.image_path,
-                                 params.ImagePathName.Length, &read);
-    if (!success(status)) {
-        print_stderr("NtReadVirtualMemory returned {}\n", status);
-        return;
-    } else if (read < params.ImagePathName.Length) {
-        print_stderr("short read while reading image path name ({} bytes, expected {})\n",
-              read, params.ImagePathName.Length);
-        return;
-    }
+    memcpy(e.image_path.get(), us2.Buffer, us2.Length);
 
-    e.image_path_sv = u16string_view(e.image_path,
-                                     params.ImagePathName.Length / sizeof(char16_t));
+    e.image_path_sv = u16string_view(e.image_path.get(), us2.Length / sizeof(char16_t));
 }
 
 int main() {
@@ -98,7 +69,7 @@ int main() {
     unsigned int num_entries = 0;
 
     while (true) {
-        auto status = NtGetNextProcess(proc.get(), PROCESS_QUERY_INFORMATION | PROCESS_VM_READ,
+        auto status = NtGetNextProcess(proc.get(), PROCESS_QUERY_LIMITED_INFORMATION,
                                        0, 0, &h);
         if (status == nt_status::NO_MORE_ENTRIES)
             break;
@@ -117,7 +88,6 @@ int main() {
             return 1;
         }
 
-        // auto e = (ps_entry*)malloc(sizeof(ps_entry));
         auto e = new ps_entry;
         if (!e) {
             print_stderr("new failed\n");
@@ -126,9 +96,7 @@ int main() {
 
         e->pid = pbi.UniqueProcessId;
 
-        get_process_name(*e, proc.get(), pbi.PebBaseAddress);
-
-        // FIXME - get process name
+        get_process_name(*e, proc.get());
 
         insert_tail_list(list, e->le);
         num_entries++;
