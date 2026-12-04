@@ -463,8 +463,8 @@ NTSTATUS NtCreateThread(HANDLE* thread_handle, ACCESS_MASK desired_access,
     if (!success(status))
         return status;
 
-    status = deref_handle_check(process_handle, object_type::process, 0,
-                                objrw);
+    status = deref_handle_check(process_handle, object_type::process,
+                                PROCESS_CREATE_THREAD, objrw);
     if (!success(status))
         return status;
 
