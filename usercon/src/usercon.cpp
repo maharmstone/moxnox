@@ -2072,8 +2072,12 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
 
     // create process
 
-    status = NtCreateProcess(&h, MAXIMUM_ALLOWED, nullptr, NtCurrentProcess(),
-                             false, sect.get(), 0, token);
+    status = NtCreateProcess(&h, PROCESS_TERMINATE | PROCESS_CREATE_THREAD |
+                             PROCESS_VM_OPERATION | PROCESS_VM_READ | PROCESS_VM_WRITE |
+                             PROCESS_DUP_HANDLE | PROCESS_SET_INFORMATION |
+                             PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
+                             nullptr, NtCurrentProcess(), false, sect.get(),
+                             0, token);
     if (!success(status))
         return status;
 
