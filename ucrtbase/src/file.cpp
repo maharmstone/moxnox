@@ -1702,8 +1702,8 @@ int _chmod(const char* path, mode_t mode) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES, &oa, &iosb, nullptr,
-                          0, 0, FILE_OPEN, 0, nullptr, 0);
+    status = NtCreateFile(&h, WRITE_DAC, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          0, nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
         *_errno() = nt_status_to_errno(status);
