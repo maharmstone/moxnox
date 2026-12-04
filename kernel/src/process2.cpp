@@ -4592,15 +4592,20 @@ NTSTATUS NtFlushVirtualMemory(HANDLE proc_handle, void** base_address,
     return p.flush_vm(base_address, region_size);
 }
 
-nt_status process::get_next_thread(void* pthreadptr, ACCESS_MASK /*desired_access*/,
+nt_status process::get_next_thread(void* pthreadptr, ACCESS_MASK desired_access,
                                    uint32_t /*handle_attributes*/, uint32_t /*flags*/,
                                    HANDLE* new_thread_handle) {
     auto threadptr = (::thread*)pthreadptr;
+    nt_status status;
     object_ref obj;
     handle_t h;
 
-    // FIXME - desired_access, handle_attributes, flags
+    // FIXME - handle_attributes, flags
     // FIXME - skips threads that we don't have access to?
+
+    status = resolve_access_mask<::thread>(desired_access);
+    if (!success(status))
+        return status;
 
     {
         lock_guard lg(threads_lock);
@@ -4625,7 +4630,7 @@ nt_status process::get_next_thread(void* pthreadptr, ACCESS_MASK /*desired_acces
 
     auto p = get_current_thread()->proc;
 
-    auto status = p->add_handle(obj.get(), 0, true, h); // FIXME - access mask
+    status = p->add_handle(obj.get(), desired_access, true, h);
     if (!success(status))
         return status;
 
