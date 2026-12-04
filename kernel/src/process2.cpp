@@ -2329,8 +2329,8 @@ NTSTATUS NtSuspendProcess(HANDLE proc_handle) {
 
     TRACE1("NtSuspendProcess", proc_handle);
 
-    auto status = deref_handle_check(proc_handle, object_type::process, 0,
-                                     objrw);
+    auto status = deref_handle_check(proc_handle, object_type::process,
+                                     PROCESS_SUSPEND_RESUME, objrw);
     if (!success(status))
         return status;
 
