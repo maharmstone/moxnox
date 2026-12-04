@@ -226,7 +226,7 @@ export struct filesystem_recognizer {
 
 export class file : public object {
 public:
-    file(object& ino, uint32_t create_options, uint32_t access_mask);
+    file(object& ino, uint32_t create_options);
     ~file();
 
     static constexpr ACCESS_MASK generic_read = READ_CONTROL | FILE_READ_DATA | FILE_READ_ATTRIBUTES |
@@ -253,7 +253,8 @@ public:
     uint64_t query_dir_index = 0;
     dentry* dentry = nullptr;
     uint32_t create_options;
-    uint32_t access_mask;
+    bool open_for_reading = false;
+    bool open_for_writing = false;
     atomic<bool> nonblock = false;
 
     NTSTATUS read(span<const span<uint8_t>> v, uint64_t& read_bytes);

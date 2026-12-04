@@ -1564,7 +1564,7 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
         unix_socket* old_server = nullptr;
         unix_socket* c;
 
-        auto f = new file(*newsock, 0, 0);
+        auto f = new file(*newsock, 0);
         if (!f) {
             print("new failed\n");
 

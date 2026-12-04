@@ -3056,7 +3056,7 @@ nt_status tcp_socket<FAMILY>::do_accept(HANDLE& sock, void* us_addr, int& addrle
             c->on_accepted_list = true;
         }
 
-        auto f = new file(*c, 0, 0);
+        auto f = new file(*c, 0);
         if (!f) {
             print("new failed\n");
 

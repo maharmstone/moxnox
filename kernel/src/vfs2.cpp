@@ -1206,7 +1206,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
             return nt_status::NOT_A_DIRECTORY;
         }
 
-        auto f = new file(ino, create_options, access_mask);
+        auto f = new file(ino, create_options);
 
         if (!f) {
             if (drw)
@@ -1231,6 +1231,12 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
             else
                 return nt_status::ACCESS_DENIED;
         }
+
+        if (access_mask & FILE_READ_DATA)
+            f->open_for_reading = true;
+
+        if (access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA))
+            f->open_for_writing = true;
 
         auto ho = (handle_obj*)malloc(sizeof(handle_obj));
         if (!ho) {
@@ -1394,7 +1400,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
         if (drw) // FIXME - shouldn't happen, as only inodes get dentries at the moment
             drw->get().release();
 
-        auto f = new file(ino_ref.get(), 0, 0);
+        auto f = new file(ino_ref.get(), 0);
 
         if (!f)
             return nt_status::INSUFFICIENT_RESOURCES;
@@ -1743,7 +1749,7 @@ nt_status inode::write_nonblock(span<const span<const uint8_t>> v,
     return ret;
 }
 
-file::file(object& ino, uint32_t create_options, uint32_t access_mask) : object(object_type::file), ino(ino), create_options(create_options), access_mask(access_mask) {
+file::file(object& ino, uint32_t create_options) : object(object_type::file), ino(ino), create_options(create_options) {
     ino.acquire();
     ino.handle_count++;
 }
@@ -3545,7 +3551,7 @@ void reassign_posix_locks(object& obj1, object& obj2) {
 }
 
 void file::last_handle_closed() {
-    if (access_mask & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA) && ino.type == object_type::inode) {
+    if ((open_for_reading || open_for_writing) && ino.type == object_type::inode) {
         auto& i = static_cast<inode&>(ino);
         fifo_object* fifo = nullptr;
 
@@ -3565,7 +3571,7 @@ void file::last_handle_closed() {
                 lock_guard lock1(sl);
                 lock_guard lock2(fifo->lock);
 
-                if (access_mask & FILE_READ_DATA) {
+                if (open_for_reading) {
                     fifo->num_readers--;
 
                     if (fifo->num_readers == 0) {
@@ -3577,7 +3583,7 @@ void file::last_handle_closed() {
                     }
                 }
 
-                if (access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA)) {
+                if (open_for_writing) {
                     fifo->num_writers--;
 
                     if (fifo->num_writers == 0) {
