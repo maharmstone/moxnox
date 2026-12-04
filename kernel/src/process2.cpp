@@ -2679,8 +2679,8 @@ NTSTATUS NtAllocateVirtualMemory(HANDLE proc_handle, void** base_address, uintpt
             return nt_status::INVALID_PARAMETER;
     }
 
-    auto status = deref_handle_check(proc_handle, object_type::process, 0,
-                                     objrw);
+    auto status = deref_handle_check(proc_handle, object_type::process,
+                                     PROCESS_VM_OPERATION, objrw);
     if (!success(status))
         return status;
 
