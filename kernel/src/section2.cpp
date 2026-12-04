@@ -1318,8 +1318,14 @@ NTSTATUS NtOpenSection(HANDLE* section_handle, ACCESS_MASK desired_access,
     auto t = get_current_thread();
     auto p = t->proc;
     nt_status status;
+    bool maximum_allowed = false;
 
     TRACE2("NtOpenSection", desired_access, object_attributes);
+
+    if (desired_access & MAXIMUM_ALLOWED) {
+        desired_access &= ~MAXIMUM_ALLOWED;
+        maximum_allowed = true;
+    }
 
     status = resolve_access_mask<section>(desired_access);
     if (!success(status))
@@ -1377,9 +1383,18 @@ NTSTATUS NtOpenSection(HANDLE* section_handle, ACCESS_MASK desired_access,
     if (obj_ref.get().type != object_type::section)
         return nt_status::OBJECT_TYPE_MISMATCH;
 
+    auto& s = static_cast<section&>(obj_ref.get());
+    auto allowed = s.get_maximum_access_mask();
+
+    if (maximum_allowed)
+        desired_access |= allowed;
+
+    if (desired_access & ~allowed)
+        return nt_status::ACCESS_DENIED;
+
     handle_t h;
 
-    status = p->add_handle(obj_ref.get(), desired_access, true, h);
+    status = p->add_handle(s, desired_access, true, h);
     if (!success(status))
         return status;
 
