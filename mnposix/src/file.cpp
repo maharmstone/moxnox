@@ -922,8 +922,8 @@ int linkat(int olddirfd, const char* oldpath, int newdirfd, const char* newpath,
     if (!(flags & AT_SYMLINK_FOLLOW))
         options |= FILE_OPEN_REPARSE_POINT;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr,
-                          0, 0, FILE_OPEN, options, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN, options,
+                          nullptr, 0);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         return -1;
