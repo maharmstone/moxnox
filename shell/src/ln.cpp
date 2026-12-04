@@ -53,8 +53,9 @@ static int create_symlink(string_view target, string_view symlink) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES | DELETE, &oa, &iosb, nullptr,
-                          0, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES | DELETE, &oa, &iosb,
+                          nullptr, 0, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE,
+                          nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_COLLISION) {
         print_stderr("ln: '{}': file already exists\n", symlink);
@@ -147,8 +148,8 @@ static int create_hardlink(string_view src, string_view dest) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr,
-                          0, 0, FILE_OPEN, FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
                           nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
