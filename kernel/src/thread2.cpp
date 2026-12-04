@@ -343,8 +343,8 @@ NTSTATUS NtTerminateThread(HANDLE thread_handle, NTSTATUS exit_status) {
 
     TRACE2("NtTerminateThread", thread_handle, exit_status);
 
-    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
-                                     obj);
+    auto status = deref_handle_check(thread_handle, object_type::thread,
+                                     THREAD_TERMINATE, obj);
     if (!success(status))
         return status;
 
