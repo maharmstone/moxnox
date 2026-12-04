@@ -700,8 +700,8 @@ NTSTATUS NtSuspendThread(HANDLE thread_handle, uint32_t* previous_suspend_count)
 
     TRACE1("NtSuspendThread", thread_handle);
 
-    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
-                                     objrw);
+    auto status = deref_handle_check(thread_handle, object_type::thread,
+                                     THREAD_SUSPEND_RESUME, objrw);
     if (!success(status))
         return status;
 
