@@ -192,7 +192,6 @@ strtoull
 wcsnlen
 _exit
 mbrlen = _mbrlen
-_mkdir = __mkdir
 clearerr
 ___mb_cur_max_func = ____mb_cur_max_func
 towlower = _towlower
