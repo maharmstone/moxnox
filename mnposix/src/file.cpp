@@ -823,8 +823,8 @@ int fchmodat(int dirfd, const char* path, mode_t mode, int flags) {
     if (flags & AT_SYMLINK_NOFOLLOW)
         options |= FILE_OPEN_REPARSE_POINT;
 
-    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES, &oa, &iosb, nullptr,
-                          0, 0, FILE_OPEN, options, nullptr, 0);
+    status = NtCreateFile(&h, WRITE_DAC, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          options, nullptr, 0);
 
     free(u16pathname);
 
