@@ -3634,7 +3634,8 @@ NTSTATUS NtReadVirtualMemory(HANDLE process_handle, void* base_address,
     if (buffer_size == 0)
         return nt_status::INVALID_PARAMETER;
 
-    status = deref_handle_check(process_handle, object_type::process, 0, objrw);
+    status = deref_handle_check(process_handle, object_type::process,
+                                PROCESS_VM_READ, objrw);
     if (!success(status))
         return status;
 
