@@ -744,8 +744,8 @@ NTSTATUS NtGetContextThread(HANDLE thread_handle, CONTEXT* context) {
 #else
     object_ref objrw;
 
-    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
-                                     objrw);
+    auto status = deref_handle_check(thread_handle, object_type::thread,
+                                     THREAD_GET_CONTEXT, objrw);
     if (!success(status))
         return status;
 
