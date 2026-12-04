@@ -3896,7 +3896,11 @@ NTSTATUS NtWriteVirtualMemory(HANDLE process_handle, void* base_address,
     return nt_status::SUCCESS;
 }
 
-nt_status process::query_basic_info(span<uint8_t> buf, uint32_t& return_length) {
+nt_status process::query_basic_info(span<uint8_t> buf, uint32_t& return_length,
+                                    ACCESS_MASK access_mask) {
+    if (!(access_mask & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)))
+        return nt_status::ACCESS_DENIED;
+
     if (buf.size() < sizeof(PROCESS_BASIC_INFORMATION))
         return nt_status::INFO_LENGTH_MISMATCH;
 
@@ -3922,9 +3926,13 @@ nt_status process::query_basic_info(span<uint8_t> buf, uint32_t& return_length) 
     return nt_status::SUCCESS;
 }
 
-nt_status process::query_image_file_name(span<uint8_t> buf, uint32_t& return_length) {
+nt_status process::query_image_file_name(span<uint8_t> buf, uint32_t& return_length,
+                                         ACCESS_MASK access_mask) {
     RTL_USER_PROCESS_PARAMETERS* params;
     UNICODE_STRING path_name;
+
+    if (!(access_mask & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)))
+        return nt_status::ACCESS_DENIED;
 
     auto status = read_vm(&peb->ProcessParameters, &params, sizeof(params), nullptr);
     if (!success(status))
@@ -3961,8 +3969,12 @@ nt_status process::query_image_file_name(span<uint8_t> buf, uint32_t& return_len
     return nt_status::SUCCESS;
 }
 
-nt_status process::query_times(span<uint8_t> buf, uint32_t& return_length) {
+nt_status process::query_times(span<uint8_t> buf, uint32_t& return_length,
+                               ACCESS_MASK access_mask) {
     uint64_t time_running = 0, time_running_in_userspace = 0;
+
+    if (!(access_mask & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)))
+        return nt_status::ACCESS_DENIED;
 
     if (buf.size() < sizeof(KERNEL_USER_TIMES))
         return nt_status::BUFFER_TOO_SMALL;
@@ -3997,8 +4009,12 @@ nt_status process::query_times(span<uint8_t> buf, uint32_t& return_length) {
     return nt_status::SUCCESS;
 }
 
-nt_status process::query_children_times(span<uint8_t> buf, uint32_t& return_length) {
+nt_status process::query_children_times(span<uint8_t> buf, uint32_t& return_length,
+                                        ACCESS_MASK access_mask) {
     uint64_t time_running = 0, time_running_in_userspace = 0;
+
+    if (!(access_mask & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)))
+        return nt_status::ACCESS_DENIED;
 
     if (buf.size() < sizeof(KERNEL_USER_TIMES))
         return nt_status::BUFFER_TOO_SMALL;
@@ -4026,7 +4042,11 @@ nt_status process::query_children_times(span<uint8_t> buf, uint32_t& return_leng
     return nt_status::SUCCESS;
 }
 
-nt_status process::query_find_ntdll(span<uint8_t> buf, uint32_t& return_length) {
+nt_status process::query_find_ntdll(span<uint8_t> buf, uint32_t& return_length,
+                                    ACCESS_MASK access_mask) {
+    if (!(access_mask & PROCESS_QUERY_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     if (buf.size() < sizeof(uintptr_t))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -4198,8 +4218,11 @@ nt_status process::set_wait_pid(span<const uint8_t> buf) {
     } while (true);
 }
 
-nt_status process::query_is_our_child(uint32_t& return_length) {
+nt_status process::query_is_our_child(uint32_t& return_length, ACCESS_MASK access_mask) {
     auto& t = *get_current_thread();
+
+    if (!(access_mask & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)))
+        return nt_status::ACCESS_DENIED;
 
     {
         lock_guard lock(t.proc->children_lock);
@@ -4217,7 +4240,11 @@ nt_status process::query_is_our_child(uint32_t& return_length) {
     return nt_status::NOT_FOUND;
 }
 
-nt_status process::query_session_id(span<uint8_t> buf, uint32_t& return_length) {
+nt_status process::query_session_id(span<uint8_t> buf, uint32_t& return_length,
+                                    ACCESS_MASK access_mask) {
+    if (!(access_mask & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)))
+        return nt_status::ACCESS_DENIED;
+
     if (buf.size() < sizeof(uintptr_t))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -4233,7 +4260,11 @@ nt_status process::query_session_id(span<uint8_t> buf, uint32_t& return_length) 
 }
 
 nt_status process::query_process_group(span<uint8_t> buf,
-                                       uint32_t& return_length) {
+                                       uint32_t& return_length,
+                                       ACCESS_MASK access_mask) {
+    if (!(access_mask & (PROCESS_QUERY_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION)))
+        return nt_status::ACCESS_DENIED;
+
     if (buf.size() < sizeof(uintptr_t))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -4249,33 +4280,33 @@ nt_status process::query_process_group(span<uint8_t> buf,
 }
 
 NTSTATUS process::query_info(enum PROCESS_INFORMATION_CLASS process_information_class, span<uint8_t> buf,
-                             uint32_t& return_length) {
+                             uint32_t& return_length, ACCESS_MASK access_mask) {
     switch (process_information_class) {
         using enum PROCESS_INFORMATION_CLASS;
 
         case BasicInformation:
-            return query_basic_info(buf, return_length);
+            return query_basic_info(buf, return_length, access_mask);
 
         case ImageFileName:
-            return query_image_file_name(buf, return_length);
+            return query_image_file_name(buf, return_length, access_mask);
 
         case Times:
-            return query_times(buf, return_length);
+            return query_times(buf, return_length, access_mask);
 
         case MoxnoxFindNtdll:
-            return query_find_ntdll(buf, return_length);
+            return query_find_ntdll(buf, return_length, access_mask);
 
         case MoxnoxIsOurChild:
-            return query_is_our_child(return_length);
+            return query_is_our_child(return_length, access_mask);
 
         case MoxnoxChildrenTimes:
-            return query_children_times(buf, return_length);
+            return query_children_times(buf, return_length, access_mask);
 
         case MoxnoxGetSessionId:
-            return query_session_id(buf, return_length);
+            return query_session_id(buf, return_length, access_mask);
 
         case MoxnoxGetProcessGroup:
-            return query_process_group(buf, return_length);
+            return query_process_group(buf, return_length, access_mask);
 
         default:
             print("process::query_info: unhandled info class {:x}\n",
@@ -4306,19 +4337,21 @@ NTSTATUS NtQueryInformationProcess(HANDLE process_handle, enum PROCESS_INFORMATI
                                    void* process_information, uint32_t process_information_length,
                                    uint32_t* return_length) {
     object_ref objrw;
+    ACCESS_MASK access_mask;
 
     TRACE4("NtQueryInformationProcess", process_handle, process_information_class,
            process_information, process_information_length);
 
-    auto status = deref_handle_check(process_handle, object_type::process, 0,
-                                     objrw);
+    auto status = deref_handle_check_returning_access(process_handle,
+                                                      object_type::process,
+                                                      objrw, access_mask);
     if (!success(status))
         return status;
 
     auto& p = static_cast<process&>(objrw.get());
 
     return p.query_info(process_information_class, span((uint8_t*)process_information, process_information_length),
-                        *return_length);
+                        *return_length, access_mask);
 }
 
 object_ref process::get_stderr() {
