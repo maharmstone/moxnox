@@ -3596,8 +3596,20 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
         if (maximum_allowed)
             desired_access |= allowed;
 
-        if (desired_access & ~allowed)
+        if (desired_access & ~allowed) {
+            if (objrw.get().type == object_type::file) {
+                auto& f = static_cast<file&>(objrw.get());
+
+                if (f.ino.type == object_type::inode) {
+                    auto& ino = static_cast<inode&>(f.ino);
+
+                    if (ino.fs.readonly && (desired_access & (FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE)))
+                        return nt_status::MEDIA_WRITE_PROTECTED;
+                }
+            }
+
             return nt_status::ACCESS_DENIED;
+        }
     }
 
     auto& obj = objrw.get();
