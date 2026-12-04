@@ -898,8 +898,8 @@ export int do_exec(const char* path, char* const* argv, char* const* envp,
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_ALL_ACCESS, nullptr, proc.get(),
-                            &client_id, &context, &initial_teb, true);
+    status = NtCreateThread(&h, THREAD_RESUME | THREAD_SET_INFORMATION, nullptr,
+                            proc.get(), &client_id, &context, &initial_teb, true);
     if (!success(status))
         return nt_status_to_errno(status);
 
