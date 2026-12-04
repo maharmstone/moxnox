@@ -1898,17 +1898,23 @@ ssize_t _read(int fd, void* buffer, size_t count) {
 }
 
 extern "C"
-int _access(const char* path, int /*mode*/) {
+int _access(const char* path, int mode) {
     auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
     OBJECT_ATTRIBUTES oa;
     UNICODE_STRING us;
     IO_STATUS_BLOCK iosb;
-    HANDLE h;
+    HANDLE h, h2;
     nt_status status;
+    ACCESS_MASK access;
     unique_ptr<char16_t[]> u16pathname;
 
     if (!path || path[0] == 0) {
         *__errno() = EINVAL;
+        return -1;
+    }
+
+    if (mode & ~(F_OK | R_OK | W_OK | X_OK)) {
+        *_errno() = EINVAL;
         return -1;
     }
 
@@ -1931,14 +1937,43 @@ int _access(const char* path, int /*mode*/) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    // FIXME - translate mode into access mask
-    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_OPEN,
-                          0, nullptr, 0);
+    access = 0;
+
+    if (mode & R_OK)
+        access |= GENERIC_READ;
+
+    if (mode & W_OK)
+        access |= GENERIC_WRITE;
+
+    if (mode & X_OK)
+        access |= GENERIC_EXECUTE;
+
+    // open the file with no access bits first of all, so as not to block on FIFOs...
+
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                          FILE_SHARE_READ, FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         *__errno() = nt_status_to_errno(status);
         return -1;
     }
+
+    if (access == 0) {
+        NtClose(h);
+        return 0;
+    }
+
+    // ...then duplicate it to what we actually want, so we can check if it works or not
+
+    status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                               &h2, access, 0, DUPLICATE_SAME_ATTRIBUTES);
+    if (!success(status)) {
+        NtClose(h);
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    NtClose(h2);
+    NtClose(h);
 
     return 0;
 }
