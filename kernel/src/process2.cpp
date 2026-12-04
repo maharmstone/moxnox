@@ -3508,13 +3508,13 @@ NTSTATUS NtDuplicateObject(HANDLE source_process_handle, HANDLE source_handle, H
     // FIXME - handle_attributes
     // FIXME - options (DUPLICATE_SAME_ATTRIBUTES, DUPLICATE_CLOSE_SOURCE)
 
-    status = deref_handle_check(source_process_handle, object_type::process, 0,
-                                srcprocobj);
+    status = deref_handle_check(source_process_handle, object_type::process,
+                                PROCESS_DUP_HANDLE, srcprocobj);
     if (!success(status))
         return status;
 
-    status = deref_handle_check(target_process_handle, object_type::process, 0,
-                                destprocobj);
+    status = deref_handle_check(target_process_handle, object_type::process,
+                                PROCESS_DUP_HANDLE, destprocobj);
     if (!success(status))
         return status;
 
