@@ -266,7 +266,7 @@ int posix_openpt(int oflag) {
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtOpenFile(&ptyctl, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&ptyctl, 0, &oa, &iosb, 0, 0);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         return -1;
