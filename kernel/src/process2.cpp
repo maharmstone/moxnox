@@ -4057,9 +4057,12 @@ nt_status process::query_find_ntdll(span<uint8_t> buf, uint32_t& return_length,
     return nt_status::SUCCESS;
 }
 
-nt_status process::set_wait_pid(span<const uint8_t> buf) {
+nt_status process::set_wait_pid(span<const uint8_t> buf, ACCESS_MASK access_mask) {
     auto& t = *get_current_thread();
     nt_status status;
+
+    if (!(access_mask & PROCESS_QUERY_LIMITED_INFORMATION))
+        return nt_status::ACCESS_DENIED;
 
     if (buf.size() < sizeof(MN_WAITPID))
         return nt_status::BUFFER_TOO_SMALL;
@@ -5108,21 +5111,27 @@ extern "C"
 NTSTATUS NtSetInformationProcess(HANDLE process_handle, PROCESS_INFORMATION_CLASS info_class,
                                  const void* buffer, uint32_t buffer_size) {
     object_ref obj;
+    ACCESS_MASK access_mask;
 
     TRACE4("NtSetInformationProcess", process_handle, info_class, buffer,
            buffer_size);
 
-    auto status = deref_handle_check(process_handle, object_type::process, 0,
-                                     obj);
+    auto status = deref_handle_check_returning_access(process_handle,
+                                                      object_type::process, obj,
+                                                      access_mask);
     if (!success(status))
         return status;
 
     auto& p = static_cast<process&>(obj.get());
 
-    return p.set_information(info_class, span((uint8_t*)buffer, buffer_size));
+    return p.set_information(info_class, span((uint8_t*)buffer, buffer_size),
+                             access_mask);
 }
 
-nt_status process::new_session() {
+nt_status process::new_session(ACCESS_MASK access_mask) {
+    if (!(access_mask & PROCESS_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     auto sess2 = new session;
     if (!sess2) {
         print("new failed\n");
@@ -5185,8 +5194,12 @@ nt_status process::new_session() {
     return fail ? nt_status::INVALID_PARAMETER : nt_status::SUCCESS;
 }
 
-nt_status process::set_controlling_terminal(span<const uint8_t> buffer) {
+nt_status process::set_controlling_terminal(span<const uint8_t> buffer,
+                                            ACCESS_MASK access_mask) {
     uintptr_t written;
+
+    if (!(access_mask & PROCESS_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
 
     // get object
 
@@ -5255,7 +5268,11 @@ nt_status process::set_controlling_terminal(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
-nt_status process::set_process_group(span<const uint8_t> buffer) {
+nt_status process::set_process_group(span<const uint8_t> buffer,
+                                     ACCESS_MASK access_mask) {
+    if (!(access_mask & PROCESS_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() != sizeof(uintptr_t))
         return nt_status::INVALID_PARAMETER;
 
@@ -5375,7 +5392,10 @@ nt_status process::set_process_group(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
-nt_status process::mark_as_child() {
+nt_status process::mark_as_child(ACCESS_MASK access_mask) {
+    if (!(access_mask & PROCESS_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     if (!parent_process)
         return nt_status::INVALID_PARAMETER;
 
@@ -5387,7 +5407,10 @@ nt_status process::mark_as_child() {
     return nt_status::SUCCESS;
 }
 
-nt_status process::memory_unmap(span<const uint8_t> buf) {
+nt_status process::memory_unmap(span<const uint8_t> buf, ACCESS_MASK access_mask) {
+    if (!(access_mask & PROCESS_VM_OPERATION))
+        return nt_status::ACCESS_DENIED;
+
     if (buf.size() < sizeof(MN_MEMORY_UNMAP))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -5511,8 +5534,12 @@ nt_status process::memory_unmap(span<const uint8_t> buf) {
     return nt_status::SUCCESS;
 }
 
-nt_status process::set_alarm_timer(span<const uint8_t> buffer) {
+nt_status process::set_alarm_timer(span<const uint8_t> buffer,
+                                   ACCESS_MASK access_mask) {
     object_ref timerobj;
+
+    if (!(access_mask & PROCESS_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
 
     if (buffer.size() != sizeof(HANDLE))
         return nt_status::INVALID_PARAMETER;
@@ -5544,42 +5571,43 @@ nt_status process::set_alarm_timer(span<const uint8_t> buffer) {
 }
 
 nt_status process::set_information(PROCESS_INFORMATION_CLASS info_class,
-                                   span<const uint8_t> buffer) {
+                                   span<const uint8_t> buffer,
+                                   ACCESS_MASK access_mask) {
     switch (info_class) {
         using enum PROCESS_INFORMATION_CLASS;
 
         case MoxnoxSetPendingSignal:
-            return set_pending_signal(buffer);
+            return set_pending_signal(buffer, access_mask);
 
         case MoxnoxExec:
             return do_exec(buffer);
 
         case MoxnoxNewSession:
-            return new_session();
+            return new_session(access_mask);
 
         case MoxnoxSetControllingTerminal:
-            return set_controlling_terminal(buffer);
+            return set_controlling_terminal(buffer, access_mask);
 
         case MoxnoxSetProcessGroup:
-            return set_process_group(buffer);
+            return set_process_group(buffer, access_mask);
 
         case MoxnoxSetPendingSignalProcessGroup:
             return set_pending_signal_process_group(buffer);
 
         case MoxnoxWaitPid:
-            return set_wait_pid(buffer);
+            return set_wait_pid(buffer, access_mask);
 
         case MoxnoxMarkAsChild:
-            return mark_as_child();
+            return mark_as_child(access_mask);
 
         case MoxnoxMemoryUnmap:
-            return memory_unmap(buffer);
+            return memory_unmap(buffer, access_mask);
 
         case MoxnoxFork:
             return do_fork(buffer);
 
         case MoxnoxAlarmTimer:
-            return set_alarm_timer(buffer);
+            return set_alarm_timer(buffer, access_mask);
 
         default:
             return nt_status::NOT_IMPLEMENTED;
@@ -5661,7 +5689,11 @@ static nt_status set_pending_signal2(process& proc, int sig) {
     return nt_status::SUCCESS;
 }
 
-nt_status process::set_pending_signal(span<const uint8_t> buffer) {
+nt_status process::set_pending_signal(span<const uint8_t> buffer,
+                                      ACCESS_MASK access_mask) {
+    if (!(access_mask & PROCESS_TERMINATE))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() != sizeof(int))
         return nt_status::INVALID_PARAMETER;
 
@@ -5717,6 +5749,8 @@ nt_status send_signal_to_process_group(process_group& pg, int sig) {
     }
 
     auto status = nt_status::SUCCESS;
+
+    // FIXME - check that we would have PROCESS_TERMINATE rights on all the processes
 
     for (size_t i = 0; i < count; i++) {
         if (auto status2 = set_pending_signal2(*procs[i], sig); !success(status2))

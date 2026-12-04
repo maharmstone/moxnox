@@ -163,13 +163,17 @@ public:
                               uint32_t handle_attributes, uint32_t flags,
                               HANDLE* new_thread_handle);
     nt_status set_information(PROCESS_INFORMATION_CLASS info_class,
-                              span<const uint8_t> buffer);
-    nt_status set_pending_signal(span<const uint8_t> buffer);
+                              span<const uint8_t> buffer,
+                              ACCESS_MASK access_mask);
+    nt_status set_pending_signal(span<const uint8_t> buffer,
+                                 ACCESS_MASK access_mask);
     nt_status set_pending_signal_process_group(span<const uint8_t> buffer);
     nt_status do_exec(span<const uint8_t> buffer);
-    nt_status new_session();
-    nt_status set_controlling_terminal(span<const uint8_t> buffer);
-    nt_status set_process_group(span<const uint8_t> buffer);
+    nt_status new_session(ACCESS_MASK access_mask);
+    nt_status set_controlling_terminal(span<const uint8_t> buffer,
+                                       ACCESS_MASK access_mask);
+    nt_status set_process_group(span<const uint8_t> buffer,
+                                ACCESS_MASK access_mask);
     nt_status query_vm(const void* base_address, MEMORY_INFORMATION_CLASS info_class,
                        span<uint8_t> buffer, size_t& return_length);
     nt_status query_vm_basic_info(const void* base_address, span<uint8_t> buffer,
@@ -245,11 +249,11 @@ private:
                                  ACCESS_MASK access_mask);
     nt_status query_process_group(span<uint8_t> buf, uint32_t& return_length,
                                   ACCESS_MASK access_mask);
-    nt_status set_wait_pid(span<const uint8_t> buf);
-    nt_status mark_as_child();
-    nt_status memory_unmap(span<const uint8_t> buf);
+    nt_status set_wait_pid(span<const uint8_t> buf, ACCESS_MASK access_mask);
+    nt_status mark_as_child(ACCESS_MASK access_mask);
+    nt_status memory_unmap(span<const uint8_t> buf, ACCESS_MASK access_mask);
     nt_status do_fork(span<const uint8_t> buf);
-    nt_status set_alarm_timer(span<const uint8_t> buf);
+    nt_status set_alarm_timer(span<const uint8_t> buf, ACCESS_MASK access_mask);
 };
 
 static_assert(is_sync_object<process>);
