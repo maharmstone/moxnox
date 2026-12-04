@@ -104,11 +104,11 @@ public:
                                 span<uint8_t> buffer, uint32_t& return_length,
                                 ACCESS_MASK access_mask);
     nt_status set_information(THREAD_INFORMATION_CLASS info_class,
-                              span<const uint8_t> buffer);
-    nt_status set_pending_signal(span<const uint8_t> buffer);
-    nt_status block_signals(span<const uint8_t> buffer);
-    nt_status unblock_signals(span<const uint8_t> buffer);
-    nt_status set_signals_mask(span<const uint8_t> buffer);
+                              span<const uint8_t> buffer, ACCESS_MASK access_mask);
+    nt_status set_pending_signal(span<const uint8_t> buffer, ACCESS_MASK access_mask);
+    nt_status block_signals(span<const uint8_t> buffer, ACCESS_MASK access_mask);
+    nt_status unblock_signals(span<const uint8_t> buffer, ACCESS_MASK access_mask);
+    nt_status set_signals_mask(span<const uint8_t> buffer, ACCESS_MASK access_mask);
     nt_status query_signals_mask(span<uint8_t> buffer, uint32_t& return_length,
                                  ACCESS_MASK access_mask);
     nt_status queue_apc(PS_APC_ROUTINE apc_routine, void* apc_arg1,

@@ -1422,21 +1422,22 @@ static nt_status do_poll(span<const uint8_t> buffer) {
 }
 
 nt_status thread::set_information(THREAD_INFORMATION_CLASS info_class,
-                                  span<const uint8_t> buffer) {
+                                  span<const uint8_t> buffer,
+                                  ACCESS_MASK access_mask) {
     switch (info_class) {
         using enum THREAD_INFORMATION_CLASS;
 
         case MoxnoxSetPendingSignal:
-            return set_pending_signal(buffer);
+            return set_pending_signal(buffer, access_mask);
 
         case MoxnoxBlockSignals:
-            return block_signals(buffer);
+            return block_signals(buffer, access_mask);
 
         case MoxnoxUnblockSignals:
-            return unblock_signals(buffer);
+            return unblock_signals(buffer, access_mask);
 
         case MoxnoxSignalsMask:
-            return set_signals_mask(buffer);
+            return set_signals_mask(buffer, access_mask);
 
         case MoxnoxWaitForSignal:
             return wait_for_signal(buffer);
@@ -1449,7 +1450,11 @@ nt_status thread::set_information(THREAD_INFORMATION_CLASS info_class,
     }
 }
 
-nt_status thread::set_pending_signal(span<const uint8_t> buffer) {
+nt_status thread::set_pending_signal(span<const uint8_t> buffer,
+                                     ACCESS_MASK access_mask) {
+    if (!(access_mask & THREAD_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() != sizeof(int))
         return nt_status::INVALID_PARAMETER;
 
@@ -1478,7 +1483,11 @@ nt_status thread::set_pending_signal(span<const uint8_t> buffer) {
                      (void*)(uintptr_t)sig, nullptr, nullptr);
 }
 
-nt_status thread::block_signals(span<const uint8_t> buffer) {
+nt_status thread::block_signals(span<const uint8_t> buffer,
+                                ACCESS_MASK access_mask) {
+    if (!(access_mask & THREAD_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() != sizeof(sigset_t))
         return nt_status::INVALID_PARAMETER;
 
@@ -1495,8 +1504,12 @@ nt_status thread::block_signals(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
-nt_status thread::unblock_signals(span<const uint8_t> buffer) {
+nt_status thread::unblock_signals(span<const uint8_t> buffer,
+                                  ACCESS_MASK access_mask) {
     nt_status status;
+
+    if (!(access_mask & THREAD_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
 
     if (buffer.size() != sizeof(sigset_t))
         return nt_status::INVALID_PARAMETER;
@@ -1534,8 +1547,12 @@ nt_status thread::unblock_signals(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
-nt_status thread::set_signals_mask(span<const uint8_t> buffer) {
+nt_status thread::set_signals_mask(span<const uint8_t> buffer,
+                                   ACCESS_MASK access_mask) {
     nt_status status;
+
+    if (!(access_mask & THREAD_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
 
     if (buffer.size() != sizeof(sigset_t))
         return nt_status::INVALID_PARAMETER;
@@ -1707,18 +1724,20 @@ extern "C"
 NTSTATUS NtSetInformationThread(HANDLE thread_handle, THREAD_INFORMATION_CLASS info_class,
                                 const void* buffer, uint32_t buffer_size) {
     object_ref obj;
+    ACCESS_MASK access_mask;
 
     TRACE4("NtSetInformationThread", thread_handle, info_class, buffer,
            buffer_size);
 
-    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
-                                     obj);
+    auto status = deref_handle_check_returning_access(thread_handle, object_type::thread,
+                                                      obj, access_mask);
     if (!success(status))
         return status;
 
     auto& t = static_cast<thread&>(obj.get());
 
-    return t.set_information(info_class, span((uint8_t*)buffer, buffer_size));
+    return t.set_information(info_class, span((uint8_t*)buffer, buffer_size),
+                             access_mask);
 }
 
 void thread::alert() {
