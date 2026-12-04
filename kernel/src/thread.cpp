@@ -101,18 +101,21 @@ public:
     }
 
     nt_status query_information(THREAD_INFORMATION_CLASS info_class,
-                                span<uint8_t> buffer, uint32_t& return_length);
+                                span<uint8_t> buffer, uint32_t& return_length,
+                                ACCESS_MASK access_mask);
     nt_status set_information(THREAD_INFORMATION_CLASS info_class,
                               span<const uint8_t> buffer);
     nt_status set_pending_signal(span<const uint8_t> buffer);
     nt_status block_signals(span<const uint8_t> buffer);
     nt_status unblock_signals(span<const uint8_t> buffer);
     nt_status set_signals_mask(span<const uint8_t> buffer);
-    nt_status query_signals_mask(span<uint8_t> buffer, uint32_t& return_length);
+    nt_status query_signals_mask(span<uint8_t> buffer, uint32_t& return_length,
+                                 ACCESS_MASK access_mask);
     nt_status queue_apc(PS_APC_ROUTINE apc_routine, void* apc_arg1,
                         void* apc_arg2, void* apc_arg3);
     nt_status wait_for_signal(span<const uint8_t> buffer);
-    nt_status query_signals_pending(span<uint8_t> buffer, uint32_t& return_length);
+    nt_status query_signals_pending(span<uint8_t> buffer, uint32_t& return_length,
+                                    ACCESS_MASK access_mask);
     void break_apc_waits();
     void alert();
 
@@ -238,6 +241,9 @@ export object_ref deref_handle(handle_t h);
 export object_ref deref_handle(handle_t h, ACCESS_MASK& access_mask);
 export nt_status deref_handle_check(handle_t h, object_type type,
                                     ACCESS_MASK mask, object_ref& objref);
+export nt_status deref_handle_check_returning_access(handle_t h, object_type type,
+                                                     object_ref& objref,
+                                                     ACCESS_MASK& access_mask);
 export object_ref add_kernel_thread(void (*func)(void*, void*), void* param1, void* param2);
 
 export object_ref add_kernel_thread(void (*func)(void*), void* param) {

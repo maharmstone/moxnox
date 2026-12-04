@@ -265,10 +265,10 @@ object_ref deref_handle(handle_t h, ACCESS_MASK& access_mask) {
     return t->proc->deref_handle(h, access_mask);
 }
 
-nt_status deref_handle_check(handle_t h, object_type type, ACCESS_MASK mask,
-                             object_ref& objref) {
+nt_status deref_handle_check_returning_access(handle_t h, object_type type,
+                                              object_ref& objref,
+                                              ACCESS_MASK& access_mask) {
     object_ref obj;
-    ACCESS_MASK access_mask;
     auto& t = *get_current_thread();
 
     if (!t.proc)
@@ -319,6 +319,21 @@ nt_status deref_handle_check(handle_t h, object_type type, ACCESS_MASK mask,
                 return nt_status::OBJECT_TYPE_MISMATCH;
             break;
     }
+
+    swap(obj, objref);
+
+    return nt_status::SUCCESS;
+}
+
+nt_status deref_handle_check(handle_t h, object_type type, ACCESS_MASK mask,
+                             object_ref& objref) {
+    nt_status status;
+    object_ref obj;
+    ACCESS_MASK access_mask;
+
+    status = deref_handle_check_returning_access(h, type, obj, access_mask);
+    if (!success(status))
+        return status;
 
     if ((access_mask & mask) != mask)
         return nt_status::ACCESS_DENIED;
@@ -517,24 +532,30 @@ NTSTATUS NtQueryInformationThread(HANDLE thread_handle,
                                   THREAD_INFORMATION_CLASS info_class,
                                   void* buffer, uint32_t buffer_size,
                                   uint32_t* return_length) {
+    ACCESS_MASK access_mask;
     object_ref obj;
 
     TRACE4("NtQueryInformationThread", thread_handle, info_class, buffer,
            buffer_size);
 
-    auto status = deref_handle_check(thread_handle, object_type::thread, 0,
-                                     obj);
+    auto status = deref_handle_check_returning_access(thread_handle,
+                                                      object_type::thread,
+                                                      obj, access_mask);
     if (!success(status))
         return status;
 
     auto& t = static_cast<thread&>(obj.get());
 
     return t.query_information(info_class, span((uint8_t*)buffer, buffer_size),
-                               *return_length);
+                               *return_length, access_mask);
 }
 
 nt_status thread::query_signals_pending(span<uint8_t> buffer,
-                                        uint32_t& return_length) {
+                                        uint32_t& return_length,
+                                        ACCESS_MASK access_mask) {
+    if (!(access_mask & THREAD_QUERY_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() < sizeof(sigset_t))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -552,22 +573,27 @@ nt_status thread::query_signals_pending(span<uint8_t> buffer,
 }
 
 nt_status thread::query_information(THREAD_INFORMATION_CLASS info_class,
-                                    span<uint8_t> buffer, uint32_t& return_length) {
+                                    span<uint8_t> buffer, uint32_t& return_length,
+                                    ACCESS_MASK access_mask) {
     switch (info_class) {
         using enum THREAD_INFORMATION_CLASS;
 
         case MoxnoxSignalsMask:
-            return query_signals_mask(buffer, return_length);
+            return query_signals_mask(buffer, return_length, access_mask);
 
         case MoxnoxSignalsPending:
-            return query_signals_pending(buffer, return_length);
+            return query_signals_pending(buffer, return_length, access_mask);
 
         default:
             return nt_status::NOT_IMPLEMENTED;
     }
 }
 
-nt_status thread::query_signals_mask(span<uint8_t> buffer, uint32_t& return_length) {
+nt_status thread::query_signals_mask(span<uint8_t> buffer, uint32_t& return_length,
+                                     ACCESS_MASK access_mask) {
+    if (!(access_mask & THREAD_QUERY_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() != sizeof(sigset_t))
         return nt_status::INTERNAL_ERROR;
 
