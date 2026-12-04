@@ -4166,7 +4166,8 @@ nt_status process::set_wait_pid(span<const uint8_t> buf) {
         if (child) {
             handle_t h;
 
-            status = t.proc->add_handle(*child, 0, true, h); // FIXME - access mask?
+            status = t.proc->add_handle(*child, PROCESS_QUERY_LIMITED_INFORMATION,
+                                        true, h);
             if (!success(status)) {
                 child->release();
                 return status;
