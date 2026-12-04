@@ -1898,7 +1898,7 @@ ssize_t _read(int fd, void* buffer, size_t count) {
 }
 
 extern "C"
-int __access(const char* path, int /*mode*/) {
+int _access(const char* path, int /*mode*/) {
     auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
     OBJECT_ATTRIBUTES oa;
     UNICODE_STRING us;

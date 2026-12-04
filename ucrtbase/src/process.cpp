@@ -24,7 +24,7 @@ using namespace std;
 
 extern "C" int* __errno();
 extern "C" char*** ___p__environ();
-extern "C" int __access(const char* path, int mode);
+extern "C" int _access(const char* path, int mode);
 
 extern "C"
 int _getpid() {
@@ -147,7 +147,7 @@ int _execv(const char* path, char* const argv[]) {
 extern "C"
 int _execvp(const char* file, char* const argv[]) {
     auto check_access = [](const char* exe) -> int {
-        if (!__access(exe, X_OK))
+        if (!_access(exe, X_OK))
             return 0;
         else
             return *__errno();
