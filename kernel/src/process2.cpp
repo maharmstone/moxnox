@@ -4959,10 +4959,15 @@ NTSTATUS NtOpenProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
     auto& t = *get_current_thread();
     nt_status status;
     object_ref proc;
+    bool maximum_allowed = false;
 
     TRACE2("NtOpenProcess", desired_access, client_id);
 
-    // FIXME - MAXIMUM_ALLOWED is different here
+    if (desired_access & MAXIMUM_ALLOWED) {
+        desired_access &= ~MAXIMUM_ALLOWED;
+        maximum_allowed = true;
+    }
+
     status = resolve_access_mask<process>(desired_access);
     if (!success(status))
         return status;
@@ -4989,12 +4994,20 @@ NTSTATUS NtOpenProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
         proc = p;
     }
 
+    auto& p = static_cast<process&>(proc.get());
+    auto allowed = p.get_maximum_access_mask();
+
+    if (maximum_allowed)
+        desired_access |= allowed;
+
+    if (desired_access & ~allowed)
+        return nt_status::ACCESS_DENIED;
+
     handle_t h;
 
     status = t.proc->add_handle(proc.get(), desired_access, true, h);
     if (!success(status)) {
         print("add_handle failed\n");
-        static_cast<process&>(proc.get()).release();
         return status;
     }
 
