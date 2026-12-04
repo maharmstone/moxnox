@@ -4770,7 +4770,8 @@ NTSTATUS NtGetNextThread(HANDLE process_handle, HANDLE thread_handle,
 
     TRACE3("NtGetNextThread", process_handle, thread_handle, desired_access);
 
-    status = deref_handle_check(process_handle, object_type::process, 0, proc);
+    status = deref_handle_check(process_handle, object_type::process,
+                                PROCESS_QUERY_INFORMATION, proc);
     if (!success(status))
         return status;
 
