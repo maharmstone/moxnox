@@ -69,7 +69,7 @@ int main(int argc, char** argv) {
     while (true) {
         HANDLE h;
 
-        auto status = NtGetNextProcess(proc.get(), PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+        auto status = NtGetNextProcess(proc.get(), PROCESS_QUERY_LIMITED_INFORMATION,
                                        0, 0, &h);
         if (status == nt_status::NO_MORE_ENTRIES)
             break;
