@@ -2762,8 +2762,8 @@ NTSTATUS NtFreeVirtualMemory(HANDLE proc_handle, void** base_address, size_t* re
     TRACE4("NtFreeVirtualMemory", proc_handle, base_address, region_size,
            free_type);
 
-    auto status = deref_handle_check(proc_handle, object_type::process, 0,
-                                     objrw);
+    auto status = deref_handle_check(proc_handle, object_type::process,
+                                     PROCESS_VM_OPERATION, objrw);
     if (!success(status))
         return status;
 
