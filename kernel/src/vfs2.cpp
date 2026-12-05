@@ -1519,15 +1519,18 @@ nt_status vec_NtWriteFile(HANDLE file_handle, HANDLE, PIO_APC_ROUTINE, void*,
                           const LARGE_INTEGER* byte_offset,
                           const uint32_t*) {
     ACCESS_MASK access_mask;
+    object_ref objrw;
+    nt_status status;
     auto vec_size = get_vec_size(v);
 
     TRACE3("NtWriteFile", file_handle, vec_size, byte_offset);
 
     static const uint64_t WRITE_TO_END_OF_FILE = 0xffffffffffffffff;
 
-    auto objrw = deref_handle(file_handle, access_mask);
-    if (!objrw)
-        return nt_status::INVALID_HANDLE;
+    status = deref_handle_check_returning_access(file_handle, object_type::file,
+                                                 objrw, access_mask);
+    if (!success(status))
+        return status;
 
     if (!(access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA)))
         return nt_status::ACCESS_DENIED;
@@ -1545,26 +1548,21 @@ nt_status vec_NtWriteFile(HANDLE file_handle, HANDLE, PIO_APC_ROUTINE, void*,
         offset = WRITE_TO_END_OF_FILE;
 
     size_t written;
-    nt_status status;
 
     if (offset.has_value() && *offset == WRITE_TO_END_OF_FILE) {
-        if (obj.type != object_type::file)
+        auto& f = static_cast<file&>(obj);
+
+        if (f.ino.type != object_type::inode)
             status = nt_status::INVALID_PARAMETER;
         else {
-            auto& f = static_cast<file&>(obj);
+            auto& ino = static_cast<inode&>(f.ino);
 
-            if (f.ino.type != object_type::inode)
-                status = nt_status::INVALID_PARAMETER;
-            else {
-                auto& ino = static_cast<inode&>(f.ino);
-
-                {
-                    lock_guard lock(ino.inode_lock);
-                    offset = ino.file_size;
-                }
-
-                status = f.write(v, *offset, written);
+            {
+                lock_guard lock(ino.inode_lock);
+                offset = ino.file_size;
             }
+
+            status = f.write(v, *offset, written);
         }
     } else if (offset.has_value())
         status = object_write_with_offset(obj, v, *offset, written);
