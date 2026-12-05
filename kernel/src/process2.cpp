@@ -627,7 +627,7 @@ object_ref create_process(string_view fn, string_view curdir,
 
     handle_t curdirh;
 
-    status = p.add_handle(curdir_ref.get(), 0, true, curdirh); // FIXME - access mask
+    status = p.add_handle(curdir_ref.get(), FILE_TRAVERSE, true, curdirh);
     if (!success(status)) {
         print("add_handle failed\n");
         p.release();
