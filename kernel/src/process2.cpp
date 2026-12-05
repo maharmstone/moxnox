@@ -4888,8 +4888,14 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK desired_access,
     object_ref old_proc;
     process* new_proc;
     nt_status status;
+    bool maximum_allowed = false;
 
     TRACE2("NtGetNextProcess", process_handle, desired_access);
+
+    if (desired_access & MAXIMUM_ALLOWED) {
+        desired_access &= ~MAXIMUM_ALLOWED;
+        maximum_allowed = true;
+    }
 
     status = resolve_access_mask<process>(desired_access);
     if (!success(status))
@@ -4931,6 +4937,19 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK desired_access,
             old_proc = object_ref{*new_proc};
             continue;
         }
+
+        auto allowed = new_proc->get_maximum_access_mask();
+        auto access = desired_access;
+
+        if (maximum_allowed)
+            access |= allowed;
+
+        if (access & ~allowed) { // skip if we don't have permissions
+            old_proc = object_ref{*new_proc};
+            continue;
+        }
+
+        desired_access = access;
 
         break;
     }
