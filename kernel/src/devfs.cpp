@@ -79,6 +79,8 @@ public:
         return nt_status::NOT_SUPPORTED;
     }
 
+    ACCESS_MASK get_maximum_access_mask() override;
+
     devfs_filesystem& fs; // FIXME - use reference in ::inode
     list_entry le;
     uint64_t otime, atime;
@@ -518,4 +520,8 @@ nt_status devfs_inode::query_lx_information(span<uint8_t> buffer, uint64_t& retl
     retlen = sizeof(fsli);
 
     return nt_status::SUCCESS;
+}
+
+ACCESS_MASK devfs_inode::get_maximum_access_mask() {
+    return file::generic_read | FILE_TRAVERSE;
 }

@@ -595,37 +595,26 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                     (dispo == FILE_CREATE || dispo == FILE_OPEN_IF || dispo == FILE_OVERWRITE_IF || dispo == FILE_SUPERSEDE)) {
                     optional<reference_wrapper<inode>> inorw;
 
-                    {
-                        auto f = new file(*dir.inode, 0);
-                        if (!f) {
-                            print("new failed\n");
-                            dir.release();
-                            return nt_status::INSUFFICIENT_RESOURCES;
-                        }
+                    auto allowed = dir.inode->get_maximum_access_mask();
 
-                        object_ref parent_file{*f};
-
-                        auto allowed = f->get_maximum_access_mask();
-
-                        if (create_options & FILE_DIRECTORY_FILE) {
-                            if (!(allowed & FILE_ADD_SUBDIRECTORY)) {
-                                if (dir.inode->fs.readonly) {
-                                    dir.release();
-                                    return nt_status::MEDIA_WRITE_PROTECTED;
-                                } else {
-                                    dir.release();
-                                    return nt_status::ACCESS_DENIED;
-                                }
+                    if (create_options & FILE_DIRECTORY_FILE) {
+                        if (!(allowed & FILE_ADD_SUBDIRECTORY)) {
+                            if (dir.inode->fs.readonly) {
+                                dir.release();
+                                return nt_status::MEDIA_WRITE_PROTECTED;
+                            } else {
+                                dir.release();
+                                return nt_status::ACCESS_DENIED;
                             }
-                        } else {
-                            if (!(allowed & FILE_ADD_FILE)) {
-                                if (dir.inode->fs.readonly) {
-                                    dir.release();
-                                    return nt_status::MEDIA_WRITE_PROTECTED;
-                                } else {
-                                    dir.release();
-                                    return nt_status::ACCESS_DENIED;
-                                }
+                        }
+                    } else {
+                        if (!(allowed & FILE_ADD_FILE)) {
+                            if (dir.inode->fs.readonly) {
+                                dir.release();
+                                return nt_status::MEDIA_WRITE_PROTECTED;
+                            } else {
+                                dir.release();
+                                return nt_status::ACCESS_DENIED;
                             }
                         }
                     }
@@ -686,27 +675,15 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                 return nt_status::FILE_IS_A_DIRECTORY;
             }
 
-            {
-                auto f = new file(ino, 0);
-                if (!f) {
-                    print("new failed\n");
-                    drw->get().release();
-                    dir.release();
-                    return nt_status::INSUFFICIENT_RESOURCES;
-                }
+            auto allowed = ino.get_maximum_access_mask();
 
-                object_ref obj{*f};
+            if ((dispo == FILE_SUPERSEDE && !(allowed & DELETE)) || (dispo != FILE_SUPERSEDE && !(allowed & FILE_WRITE_DATA))) {
+                auto readonly = ino.fs.readonly;
 
-                auto allowed = f->get_maximum_access_mask();
+                drw->get().release();
+                dir.release();
 
-                if ((dispo == FILE_SUPERSEDE && !(allowed & DELETE)) || (dispo != FILE_SUPERSEDE && !(allowed & FILE_WRITE_DATA))) {
-                    auto readonly = ino.fs.readonly;
-
-                    drw->get().release();
-                    dir.release();
-
-                    return readonly ? nt_status::MEDIA_WRITE_PROTECTED : nt_status::ACCESS_DENIED;
-                }
+                return readonly ? nt_status::MEDIA_WRITE_PROTECTED : nt_status::ACCESS_DENIED;
             }
 
             if (dispo == FILE_SUPERSEDE)
@@ -1096,18 +1073,12 @@ void print_create_disposition(uint32_t create_disposition) {
 }
 
 ACCESS_MASK file::get_maximum_access_mask() {
-    ACCESS_MASK ret = valid_access_mask;
+    if (ino.type != object_type::inode)
+        return valid_access_mask;
 
-    // FIXME - check modes etc.
+    auto& i = static_cast<inode&>(ino);
 
-    if (ino.type == object_type::inode) {
-        auto& i = static_cast<inode&>(ino);
-
-        if (i.fs.readonly)
-            ret &= ~(FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE);
-    }
-
-    return ret;
+    return i.get_maximum_access_mask();
 }
 
 extern "C"
@@ -2327,20 +2298,9 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
 
     // check would have FILE_ADD_FILE right
 
-    {
-        auto f = new file(destdir.get(), 0);
-        if (!f) {
-            print("new failed\n");
-            drw->get().release();
-            return nt_status::INSUFFICIENT_RESOURCES;
-        }
-
-        object_ref parent_file{*f};
-
-        if (!(f->get_maximum_access_mask() & FILE_ADD_FILE)) {
-            drw->get().release();
-            return nt_status::ACCESS_DENIED;
-        }
+    if (!(dest_dir_inode.get_maximum_access_mask() & FILE_ADD_FILE)) {
+        drw->get().release();
+        return nt_status::ACCESS_DENIED;
     }
 
     string_view namepart;
@@ -2536,20 +2496,9 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
 
     // check would have FILE_ADD_FILE right
 
-    {
-        auto f = new file(destdir.get(), 0);
-        if (!f) {
-            print("new failed\n");
-            drw->get().release();
-            return nt_status::INSUFFICIENT_RESOURCES;
-        }
-
-        object_ref parent_file{*f};
-
-        if (!(f->get_maximum_access_mask() & FILE_ADD_FILE)) {
-            drw->get().release();
-            return nt_status::ACCESS_DENIED;
-        }
+    if (!(dest_dir_inode.get_maximum_access_mask() & FILE_ADD_FILE)) {
+        drw->get().release();
+        return nt_status::ACCESS_DENIED;
     }
 
     string_view namepart;

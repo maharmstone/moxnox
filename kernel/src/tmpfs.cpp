@@ -77,6 +77,7 @@ public:
     nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
                          span<uint8_t> outbuf, uint32_t& retlen,
                          dentry* dentry, ACCESS_MASK access_mask) override;
+    ACCESS_MASK get_maximum_access_mask() override;
 
     tmpfs_filesystem& fs; // FIXME - use reference in ::inode
     uint64_t otime, atime;
@@ -848,22 +849,12 @@ nt_status tmpfs_inode::rename(::dentry& dentry, ::dentry& dest_dir,
         if (!replace_if_exists)
             return nt_status::OBJECT_NAME_COLLISION;
 
-        {
-            auto f = new file(victim.get(), 0);
-            if (!f) {
-                print("new failed\n");
-                return nt_status::INSUFFICIENT_RESOURCES;
-            }
-
-            object_ref victim_file{*f};
-
-            if (!(f->get_maximum_access_mask() & DELETE))
-                return nt_status::ACCESS_DENIED;
-        }
-
         assert(victim.get().type == object_type::inode);
 
         auto& victim_ino = static_cast<tmpfs_inode&>(victim.get());
+
+        if (!(victim_ino.get_maximum_access_mask() & DELETE))
+            return nt_status::ACCESS_DENIED;
 
         if (&victim_ino == fs.root_inode)
             return nt_status::ACCESS_DENIED;
@@ -1207,22 +1198,12 @@ nt_status tmpfs_inode::hardlink(::dentry& dentry, ::dentry& dest_dir,
         if (!replace_if_exists)
             return nt_status::OBJECT_NAME_COLLISION;
 
-        {
-            auto f = new file(victim.get(), 0);
-            if (!f) {
-                print("new failed\n");
-                return nt_status::INSUFFICIENT_RESOURCES;
-            }
-
-            object_ref victim_file{*f};
-
-            if (!(f->get_maximum_access_mask() & DELETE))
-                return nt_status::ACCESS_DENIED;
-        }
-
         assert(victim.get().type == object_type::inode);
 
         auto& victim_ino = static_cast<tmpfs_inode&>(victim.get());
+
+        if (!(victim_ino.get_maximum_access_mask() & DELETE))
+            return nt_status::ACCESS_DENIED;
 
         {
             lock_guard lg2(victim_ino.inode_lock);
@@ -1448,4 +1429,13 @@ nt_status tmpfs_inode::query_lx_information(span<uint8_t> buffer, uint64_t& retl
     retlen = sizeof(fsli);
 
     return nt_status::SUCCESS;
+}
+
+ACCESS_MASK tmpfs_inode::get_maximum_access_mask() {
+    auto ret = file::valid_access_mask;
+
+    if (fs.readonly)
+        ret &= ~(FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE);
+
+    return ret;
 }
