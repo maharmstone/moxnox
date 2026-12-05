@@ -1161,14 +1161,21 @@ extern "C" NTSTATUS NtWaitForMultipleObjects(uint32_t object_count, HANDLE* obje
     array<object*, MAXIMUM_WAIT_OBJECTS> objs;
 
     for (unsigned int i = 0; i < object_count; i++) {
-        // FIXME - check handles have SYNCHRONIZE access
+        ACCESS_MASK access_mask;
 
-        auto objrw = deref_handle(objects_array[i]);
+        auto objrw = deref_handle(objects_array[i], access_mask);
         if (!objrw) {
             for (unsigned int j = 0; j < i; j++) {
                 object_release(*objs[j]);
             }
             return nt_status::INVALID_HANDLE;
+        }
+
+        if (!(access_mask & SYNCHRONIZE)) {
+            for (unsigned int j = 0; j < i; j++) {
+                object_release(*objs[j]);
+            }
+            return nt_status::ACCESS_DENIED;
         }
 
         if (objrw.get().type == object_type::file) {
