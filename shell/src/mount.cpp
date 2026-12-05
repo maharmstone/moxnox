@@ -68,6 +68,8 @@ static int mount(string_view source, string_view directory) {
     // open source
 
     if (source != "none") {
+        ACCESS_MASK access;
+
         auto u16len = utf8_to_utf16_len(source);
         auto u16 = (char16_t*)malloc(u16len * sizeof(char16_t));
         if (!u16) {
@@ -80,9 +82,13 @@ static int mount(string_view source, string_view directory) {
         us.Length = us.MaximumLength = (uint16_t)(u16len * sizeof(char16_t));
         us.Buffer = u16;
 
-        status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr,
-                              0, 0, FILE_OPEN, FILE_NON_DIRECTORY_FILE,
-                              nullptr, 0);
+        access = FILE_READ_DATA;
+
+        if (!(options & MOXNOX_VFSCTL_MOUNT_READONLY))
+            access |= FILE_WRITE_DATA;
+
+        status = NtCreateFile(&h, access, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                              FILE_NON_DIRECTORY_FILE, nullptr, 0);
 
         free(u16);
 
@@ -110,8 +116,8 @@ static int mount(string_view source, string_view directory) {
         us.Length = us.MaximumLength = (uint16_t)(u16len * sizeof(char16_t));
         us.Buffer = u16;
 
-        status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                            FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
+        status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                              FILE_DIRECTORY_FILE, nullptr, 0);
 
         free(u16);
 
@@ -128,7 +134,7 @@ static int mount(string_view source, string_view directory) {
     us.Length = us.MaximumLength = (uint16_t)(sizeof(vfsctl_path) - sizeof(char16_t));
     us.Buffer = (char16_t*)vfsctl_path;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0,
                           FILE_OPEN, FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
     if (success(status))
         vfsctl.reset(h);
@@ -225,8 +231,8 @@ static int list_mounts() {
     us.Length = us.MaximumLength = (uint16_t)(sizeof(vfsctl_path) - sizeof(char16_t));
     us.Buffer = (char16_t*)vfsctl_path;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, 0, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0,
+                          nullptr, 0);
     if (!success(status)) {
         print_stderr("mount: NtCreateFile returned {} for /dev/vfsctl\n", status);
         return 1;
