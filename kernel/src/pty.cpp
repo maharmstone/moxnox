@@ -1253,7 +1253,8 @@ nt_status pty_client::get_info_stream(span<uint8_t> outbuf) {
 
     handle_t h;
 
-    status = t.proc->add_handle(*f, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
+    status = t.proc->add_handle(*f,
+                                FILE_READ_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | FILE_WRITE_DATA | SYNCHRONIZE,
                                 true, h);
     if (!success(status)) {
         f->release();
