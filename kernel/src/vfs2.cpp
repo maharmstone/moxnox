@@ -686,6 +686,29 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                 return nt_status::FILE_IS_A_DIRECTORY;
             }
 
+            {
+                auto f = new file(ino, 0);
+                if (!f) {
+                    print("new failed\n");
+                    drw->get().release();
+                    dir.release();
+                    return nt_status::INSUFFICIENT_RESOURCES;
+                }
+
+                object_ref obj{*f};
+
+                auto allowed = f->get_maximum_access_mask();
+
+                if ((dispo == FILE_SUPERSEDE && !(allowed & DELETE)) || (dispo != FILE_SUPERSEDE && !(allowed & FILE_WRITE_DATA))) {
+                    auto readonly = ino.fs.readonly;
+
+                    drw->get().release();
+                    dir.release();
+
+                    return readonly ? nt_status::MEDIA_WRITE_PROTECTED : nt_status::ACCESS_DENIED;
+                }
+            }
+
             if (dispo == FILE_SUPERSEDE)
                 create_result = FILE_SUPERSEDED;
             else
