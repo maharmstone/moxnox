@@ -1031,16 +1031,21 @@ static nt_status do_poll(span<const uint8_t> buffer) {
     size_t valid = 0, total_non_zero = 0;
 
     for (size_t i = 0; i < p.nfds; i++) {
+        ACCESS_MASK access_mask;
+
         if (entries[i].h == 0) {
             objs[valid] = nullptr;
             valid++;
             continue;
         }
 
-        // FIXME - check handles have SYNCHRONIZE access
-
-        auto objrw = deref_handle(entries[i].h);
+        auto objrw = deref_handle(entries[i].h, access_mask);
         if (!objrw) {
+            entries[i].revents = POLLNVAL;
+            continue;
+        }
+
+        if (!(access_mask & SYNCHRONIZE)) {
             entries[i].revents = POLLNVAL;
             continue;
         }
