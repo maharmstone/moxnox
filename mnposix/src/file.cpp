@@ -1775,8 +1775,8 @@ int fstatat(int dirfd, const char* path, struct stat* st, int flags) {
     if (flags & AT_SYMLINK_NOFOLLOW)
         options |= FILE_OPEN_REPARSE_POINT;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN, options,
+    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES | READ_CONTROL, &oa, &iosb,
+                          nullptr, FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN, options,
                           nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
@@ -1795,7 +1795,6 @@ extern "C"
 int stat(const char* path, struct stat* st) {
     return fstatat(AT_FDCWD, path, st, 0);
 }
-
 
 extern "C"
 int lstat(const char* path, struct stat* st) {
