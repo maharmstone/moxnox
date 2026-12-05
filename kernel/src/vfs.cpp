@@ -131,7 +131,7 @@ public:
                                       FILE_INFORMATION_CLASS file_information_class) = 0;
     virtual nt_status query_information(span<uint8_t> buffer,
                                         FILE_INFORMATION_CLASS file_information_class,
-                                        uint64_t& retlen) = 0;
+                                        uint64_t& retlen, ACCESS_MASK access_mask) = 0;
     virtual nt_status query_directory_inode(string_view name, span<uint8_t> buf,
                                             FILE_INFORMATION_CLASS file_information_class) = 0;
     virtual nt_status rename(::dentry& dentry, ::dentry& dest_dir, string_view name,
@@ -277,7 +277,7 @@ public:
                              FILE_INFORMATION_CLASS file_information_class);
     NTSTATUS query_information(void* buffer, uint32_t buffer_size,
                                FILE_INFORMATION_CLASS file_information_class,
-                               uint64_t& retlen);
+                               uint64_t& retlen, ACCESS_MASK access_mask);
     nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
                          span<uint8_t> outbuf, uint32_t& retlen);
     nt_status query_volume(FS_INFORMATION_CLASS fs_information_class,

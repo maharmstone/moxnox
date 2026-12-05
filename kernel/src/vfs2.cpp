@@ -3130,18 +3130,21 @@ NTSTATUS NtQueryInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb, void*
                                 uint32_t buffer_size, FILE_INFORMATION_CLASS file_information_class) {
     object_ref objrw;
     uint64_t retlen;
+    ACCESS_MASK access_mask;
 
     TRACE4("NtQueryInformationFile", file_handle, buffer, buffer_size,
            file_information_class);
 
-    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    auto status = deref_handle_check_returning_access(file_handle,
+                                                      object_type::file,
+                                                      objrw, access_mask);
     if (!success(status))
         return status;
 
     auto& f = static_cast<file&>(objrw.get());
 
     auto ret = f.query_information(buffer, buffer_size, file_information_class,
-                                   retlen);
+                                   retlen, access_mask);
 
     if (!success(ret) && ret != nt_status::BUFFER_OVERFLOW) {
         iosb->Information = 0;
@@ -3190,7 +3193,11 @@ static nt_status query_name(dentry& dentry, span<uint8_t> buf, uint64_t& retlen)
 }
 
 static nt_status query_information_non_inode_basic(span<uint8_t> buffer,
-                                                   uint64_t& retlen) {
+                                                   uint64_t& retlen,
+                                                   ACCESS_MASK access_mask) {
+    if (!(access_mask & FILE_READ_ATTRIBUTES))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() < sizeof(FILE_BASIC_INFORMATION))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -3250,7 +3257,11 @@ static nt_status query_information_non_inode_internal(file& f, span<uint8_t> buf
 }
 
 static nt_status query_information_non_inode_lx(file& f, span<uint8_t> buffer,
-                                                uint64_t& retlen) {
+                                                uint64_t& retlen,
+                                                ACCESS_MASK access_mask) {
+    if (!(access_mask & FILE_READ_ATTRIBUTES) || !(access_mask & READ_CONTROL))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() < sizeof(FILE_STAT_LX_INFORMATION))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -3311,12 +3322,13 @@ static nt_status query_information_non_inode_lx(file& f, span<uint8_t> buffer,
 
 static nt_status query_information_non_inode(file& f, span<uint8_t> buf,
                                              FILE_INFORMATION_CLASS file_information_class,
-                                             uint64_t& retlen) {
+                                             uint64_t& retlen,
+                                             ACCESS_MASK access_mask) {
     switch (file_information_class) {
         using enum FILE_INFORMATION_CLASS;
 
         case BasicInformation:
-            return query_information_non_inode_basic(buf, retlen);
+            return query_information_non_inode_basic(buf, retlen, access_mask);
 
         case StandardInformation:
             return query_information_non_inode_standard(buf, retlen);
@@ -3325,7 +3337,7 @@ static nt_status query_information_non_inode(file& f, span<uint8_t> buf,
             return query_information_non_inode_internal(f, buf, retlen);
 
         case StatLxInformation:
-            return query_information_non_inode_lx(f, buf, retlen);
+            return query_information_non_inode_lx(f, buf, retlen, access_mask);
 
         default:
             return nt_status::NOT_SUPPORTED;
@@ -3334,7 +3346,7 @@ static nt_status query_information_non_inode(file& f, span<uint8_t> buf,
 
 NTSTATUS file::query_information(void* buffer, uint32_t buffer_size,
                                  FILE_INFORMATION_CLASS file_information_class,
-                                 uint64_t& retlen) {
+                                 uint64_t& retlen, ACCESS_MASK access_mask) {
     switch (file_information_class) {
         using enum FILE_INFORMATION_CLASS;
 
@@ -3359,6 +3371,9 @@ NTSTATUS file::query_information(void* buffer, uint32_t buffer_size,
         }
 
         case PositionInformation: {
+            if (!(access_mask & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA)))
+                return nt_status::ACCESS_DENIED;
+
             if (buffer_size < sizeof(FILE_POSITION_INFORMATION))
                 return nt_status::BUFFER_TOO_SMALL;
 
@@ -3389,10 +3404,11 @@ NTSTATUS file::query_information(void* buffer, uint32_t buffer_size,
 
             if (ino.type != object_type::inode) {
                 return query_information_non_inode(*this, buf, file_information_class,
-                                                   retlen);
+                                                   retlen, access_mask);
             } else {
                 return static_cast<inode&>(ino).query_information(buf, file_information_class,
-                                                                  retlen);
+                                                                  retlen,
+                                                                  access_mask);
             }
         }
     }
