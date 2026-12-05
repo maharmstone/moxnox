@@ -100,6 +100,8 @@ ssize_t getline(char** lineptr, size_t* pn, FILE* stream) {
 
 extern "C"
 int futimens(int fd, const timespec* times) {
+    HANDLE h2;
+    nt_status status;
     FILE_BASIC_INFORMATION fbi;
     IO_STATUS_BLOCK iosb;
     LARGE_INTEGER now;
@@ -107,6 +109,14 @@ int futimens(int fd, const timespec* times) {
     auto h = (HANDLE)_get_osfhandle(fd);
     if (h == (HANDLE)-1) {
         *_errno() = EBADF;
+        return -1;
+    }
+
+    status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                               &h2, FILE_WRITE_ATTRIBUTES, 0,
+                               DUPLICATE_SAME_ATTRIBUTES);
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
         return -1;
     }
 
@@ -139,8 +149,11 @@ int futimens(int fd, const timespec* times) {
             fbi.LastWriteTime.QuadPart = timespec_to_filetime(times[1]);
     }
 
-    auto status = NtSetInformationFile(h, &iosb, &fbi, sizeof(fbi),
-                                       FILE_INFORMATION_CLASS::BasicInformation);
+    status = NtSetInformationFile(h2, &iosb, &fbi, sizeof(fbi),
+                                  FILE_INFORMATION_CLASS::BasicInformation);
+
+    NtClose(h2);
+
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         return -1;
