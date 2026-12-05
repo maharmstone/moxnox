@@ -849,15 +849,19 @@ void trace_NtWaitForSingleObject(uintptr_t* args) {
     end_deferred_print();
 }
 
-extern "C" NTSTATUS NtWaitForSingleObject(HANDLE object_handle, bool alertable,
+extern "C"
+NTSTATUS NtWaitForSingleObject(HANDLE object_handle, bool alertable,
                                const LARGE_INTEGER* timeout) {
+    ACCESS_MASK access_mask;
+
     TRACE3("NtWaitForSingleObject", object_handle, alertable, timeout);
 
-    auto objrw = deref_handle(object_handle);
+    auto objrw = deref_handle(object_handle, access_mask);
     if (!objrw)
         return nt_status::INVALID_HANDLE;
 
-    // FIXME - check handle has SYNCHRONIZE access
+    if (!(access_mask & SYNCHRONIZE))
+        return nt_status::ACCESS_DENIED;
 
     if (objrw.get().type == object_type::file) {
         auto& f = static_cast<file&>(objrw.get());
