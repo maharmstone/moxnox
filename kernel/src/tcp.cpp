@@ -3073,7 +3073,8 @@ nt_status tcp_socket<FAMILY>::do_accept(HANDLE& sock, void* us_addr, int& addrle
 
         object_ref ref{*f};
 
-        status = t.proc->add_handle(ref.get(), FILE_READ_DATA | FILE_WRITE_DATA,
+        status = t.proc->add_handle(ref.get(),
+                                    FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                                     true, sock);
         if (!success(status)) {
             {
