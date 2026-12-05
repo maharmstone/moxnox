@@ -2070,7 +2070,8 @@ NTSTATUS NtQueryDirectoryFile(HANDLE file_handle, HANDLE event, PIO_APC_ROUTINE 
     TRACE5("NtQueryDirectoryFile", file_handle, file_information, length,
            file_information_class, restart_scan);
 
-    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    auto status = deref_handle_check(file_handle, object_type::file,
+                                     FILE_LIST_DIRECTORY, objrw);
     if (!success(status))
         return status;
 
