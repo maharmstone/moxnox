@@ -167,20 +167,20 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
         orig_stderr = peb->ProcessParameters->StandardError;
 
     status = NtDuplicateObject(NtCurrentProcess(), *orig_stdin,
-                               proc.get(), &stdinh, FILE_READ_DATA, 0,
-                               DUPLICATE_SAME_ATTRIBUTES);
+                               proc.get(), &stdinh, 0, 0,
+                               DUPLICATE_SAME_ATTRIBUTES | DUPLICATE_SAME_ACCESS);
     if (!success(status))
         return status;
 
     status = NtDuplicateObject(NtCurrentProcess(), *orig_stdout,
-                               proc.get(), &stdouth, FILE_WRITE_DATA, 0,
-                               DUPLICATE_SAME_ATTRIBUTES);
+                               proc.get(), &stdouth, 0, 0,
+                               DUPLICATE_SAME_ATTRIBUTES | DUPLICATE_SAME_ACCESS);
     if (!success(status))
         return status;
 
     status = NtDuplicateObject(NtCurrentProcess(), *orig_stderr,
-                               proc.get(), &stderrh, FILE_WRITE_DATA, 0,
-                               DUPLICATE_SAME_ATTRIBUTES);
+                               proc.get(), &stderrh, 0, 0,
+                               DUPLICATE_SAME_ATTRIBUTES | DUPLICATE_SAME_ACCESS);
     if (!success(status))
         return status;
 
@@ -382,15 +382,15 @@ static uint32_t do_serial(void*) {
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb, nullptr,
-                          0, 0, FILE_OPEN, 0, nullptr, 0);
+    status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
+                          &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0, nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
         us.Length = us.MaximumLength = (uint16_t)(sizeof(dev2) - sizeof(char16_t));
         us.Buffer = (char16_t*)dev2;
 
-        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb,
-                              nullptr, 0, 0, FILE_OPEN, 0, nullptr, 0);
+        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
+                              &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0, nullptr, 0);
     }
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND ||
