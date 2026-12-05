@@ -595,6 +595,41 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                     (dispo == FILE_CREATE || dispo == FILE_OPEN_IF || dispo == FILE_OVERWRITE_IF || dispo == FILE_SUPERSEDE)) {
                     optional<reference_wrapper<inode>> inorw;
 
+                    {
+                        auto f = new file(*dir.inode, 0);
+                        if (!f) {
+                            print("new failed\n");
+                            dir.release();
+                            return nt_status::INSUFFICIENT_RESOURCES;
+                        }
+
+                        object_ref parent_file{*f};
+
+                        auto allowed = f->get_maximum_access_mask();
+
+                        if (create_options & FILE_DIRECTORY_FILE) {
+                            if (!(allowed & FILE_ADD_SUBDIRECTORY)) {
+                                if (dir.inode->fs.readonly) {
+                                    dir.release();
+                                    return nt_status::MEDIA_WRITE_PROTECTED;
+                                } else {
+                                    dir.release();
+                                    return nt_status::ACCESS_DENIED;
+                                }
+                            }
+                        } else {
+                            if (!(allowed & FILE_ADD_FILE)) {
+                                if (dir.inode->fs.readonly) {
+                                    dir.release();
+                                    return nt_status::MEDIA_WRITE_PROTECTED;
+                                } else {
+                                    dir.release();
+                                    return nt_status::ACCESS_DENIED;
+                                }
+                            }
+                        }
+                    }
+
                     status = dir.inode->create_child(name, create_options,
                                                      inorw, socket);
                     if (success(status)) {
