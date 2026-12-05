@@ -7610,6 +7610,19 @@ nt_status btrfs_inode::rename(::dentry& dentry, ::dentry& dest_dir,
                 return status;
             }
 
+            {
+                auto f = new file(victim.get(), 0);
+                if (!f) {
+                    print("new failed\n");
+                    return nt_status::INSUFFICIENT_RESOURCES;
+                }
+
+                object_ref victim_file{*f};
+
+                if (!(f->get_maximum_access_mask() & DELETE))
+                    return nt_status::ACCESS_DENIED;
+            }
+
             assert(victim.get().type == object_type::inode);
 
             auto& victim_ino = static_cast<btrfs_inode&>(victim.get());

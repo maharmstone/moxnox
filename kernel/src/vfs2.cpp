@@ -2301,8 +2301,6 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
     if (victim) {
         assert(victim.get().type == object_type::inode);
 
-        // FIXME - check would have DELETE right
-
         if (success(status)) {
             optional<reference_wrapper<::dentry>> vdrw;
 
