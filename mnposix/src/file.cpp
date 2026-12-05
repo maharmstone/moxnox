@@ -1899,11 +1899,25 @@ int fchownat(int dirfd, const char* path, uid_t owner, gid_t group, int flags) {
 
 extern "C"
 int fchown(int fd, uid_t owner, gid_t group) {
+    HANDLE h2;
+    nt_status status;
+
     auto h = (HANDLE)_get_osfhandle(fd);
     if (h == (HANDLE)-1)
         return -1;
 
-    return do_fchown(h, owner, group);
+    status = NtDuplicateObject(NtCurrentProcess(), h, NtCurrentProcess(),
+                               &h2, WRITE_OWNER, 0, DUPLICATE_SAME_ATTRIBUTES);
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    auto ret = do_fchown(h2, owner, group);
+
+    NtClose(h2);
+
+    return ret;
 }
 
 extern "C"
