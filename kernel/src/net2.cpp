@@ -3061,12 +3061,14 @@ static nt_status netctl_socketpair(span<const uint8_t> inbuf,
     if (!success(status))
         return status;
 
-    status = proc.add_handle(ref1.get(), FILE_READ_DATA | FILE_WRITE_DATA,
+    status = proc.add_handle(ref1.get(),
+                             FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                              true, h1);
     if (!success(status))
         return status;
 
-    status = proc.add_handle(ref2.get(), FILE_READ_DATA | FILE_WRITE_DATA,
+    status = proc.add_handle(ref2.get(),
+                             FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                              true, h2);
     if (!success(status)) {
         // FIXME - close handle h1
