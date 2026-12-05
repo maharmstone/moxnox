@@ -868,7 +868,8 @@ nt_status vec_NtReadFile(HANDLE file_handle, HANDLE, PIO_APC_ROUTINE, void*,
     if (byte_offset && byte_offset->QuadPart < 0)
         return nt_status::INVALID_PARAMETER;
 
-    status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    status = deref_handle_check(file_handle, object_type::file, FILE_READ_DATA,
+                                objrw);
     if (!success(status))
         return status;
 
