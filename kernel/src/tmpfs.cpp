@@ -1207,6 +1207,19 @@ nt_status tmpfs_inode::hardlink(::dentry& dentry, ::dentry& dest_dir,
         if (!replace_if_exists)
             return nt_status::OBJECT_NAME_COLLISION;
 
+        {
+            auto f = new file(victim.get(), 0);
+            if (!f) {
+                print("new failed\n");
+                return nt_status::INSUFFICIENT_RESOURCES;
+            }
+
+            object_ref victim_file{*f};
+
+            if (!(f->get_maximum_access_mask() & DELETE))
+                return nt_status::ACCESS_DENIED;
+        }
+
         assert(victim.get().type == object_type::inode);
 
         auto& victim_ino = static_cast<tmpfs_inode&>(victim.get());

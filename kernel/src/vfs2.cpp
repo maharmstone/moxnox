@@ -2510,8 +2510,6 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
     if (victim) {
         assert(victim.get().type == object_type::inode);
 
-        // FIXME - check would have DELETE right
-
         if (success(status)) {
             optional<reference_wrapper<::dentry>> vdrw;
 
