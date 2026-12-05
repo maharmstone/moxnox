@@ -391,29 +391,15 @@ nt_status NtQueryInformationToken(HANDLE token_handle,
                                   uint32_t* return_length) {
     ACCESS_MASK access_mask;
     object_ref objref;
+    nt_status status;
 
     TRACE4("NtQueryInformationToken", token_handle, token_information_class,
            token_information, token_information_length);
 
-    switch (token_handle) {
-        case NtCurrentProcessToken():
-        case NtCurrentThreadEffectiveToken():
-            objref = get_thread_token();
-            access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
-            break;
-
-        case NtCurrentThreadToken():
-            return nt_status::NO_TOKEN;
-
-        default:
-            objref = deref_handle(token_handle, access_mask);
-            if (!objref)
-                return nt_status::INVALID_HANDLE;
-
-            if (objref.get().type != object_type::token)
-                return nt_status::OBJECT_TYPE_MISMATCH;
-            break;
-    }
+    status = deref_handle_check_returning_access(token_handle, object_type::token,
+                                                 objref, access_mask);
+    if (!success(status))
+        return status;
 
     auto& tk = static_cast<token&>(objref.get());
 
