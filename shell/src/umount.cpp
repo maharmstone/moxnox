@@ -42,8 +42,8 @@ static int umount(u16string_view path) {
     us.Length = us.MaximumLength = (uint16_t)(path.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)path.data();
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          FILE_DIRECTORY_FILE, nullptr, 0);
     if (status == nt_status::OBJECT_NAME_NOT_FOUND ||
         status == nt_status::OBJECT_PATH_NOT_FOUND) {
         print_stderr("umount: {}: No such file or directory\n", path);
@@ -63,8 +63,8 @@ static int umount(u16string_view path) {
     us.Length = us.MaximumLength = (uint16_t)(sizeof(vfsctl_path) - sizeof(char16_t));
     us.Buffer = (char16_t*)vfsctl_path;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, 0, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0,
+                          nullptr, 0);
     if (success(status))
         vfsctl.reset(h);
     else {
