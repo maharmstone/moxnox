@@ -4330,6 +4330,8 @@ static nt_status vfsctl_unmount(span<const uint8_t> inbuf) {
 nt_status vfsctl::ioctl(uint32_t code, span<const uint8_t> inbuf,
                         span<uint8_t> outbuf, uintptr_t& written,
                         ACCESS_MASK /*access_mask*/) {
+    // FIXME - privilege to mount and unmount?
+
     switch (code) {
         case IOCTL_MOXNOX_VFSCTL_MOUNT:
             return vfsctl_mount(inbuf);
