@@ -599,7 +599,8 @@ object_ref create_process(string_view fn, string_view curdir,
     handle_t stdinh = 0, stdouth = 0, stderrh = 0;
 
     if (stdinobj) {
-        status = p.add_handle(stdinobj.get(), FILE_READ_DATA | SYNCHRONIZE,
+        status = p.add_handle(stdinobj.get(),
+                              FILE_READ_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE,
                               true, stdinh);
         if (!success(status)) {
             print("add_handle failed\n");
@@ -609,7 +610,8 @@ object_ref create_process(string_view fn, string_view curdir,
     }
 
     if (stdoutobj) {
-        status = p.add_handle(stdoutobj.get(), FILE_WRITE_DATA | SYNCHRONIZE,
+        status = p.add_handle(stdoutobj.get(),
+                              FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE,
                               true, stdouth);
         if (!success(status)) {
             print("add_handle failed\n");
@@ -619,7 +621,8 @@ object_ref create_process(string_view fn, string_view curdir,
     }
 
     if (stderrobj) {
-        status = p.add_handle(stderrobj.get(), FILE_WRITE_DATA | SYNCHRONIZE,
+        status = p.add_handle(stderrobj.get(),
+                              FILE_WRITE_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE,
                               true, stderrh);
         if (!success(status)) {
             print("add_handle failed\n");
