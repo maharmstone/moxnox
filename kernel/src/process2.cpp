@@ -4934,6 +4934,7 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK desired_access,
         }
 
         if (new_proc->signalled) { // process is dead, go to next one
+            old_proc.reset();
             old_proc = object_ref{*new_proc};
             continue;
         }
@@ -4945,6 +4946,7 @@ NTSTATUS NtGetNextProcess(HANDLE process_handle, ACCESS_MASK desired_access,
             access |= allowed;
 
         if (access & ~allowed) { // skip if we don't have permissions
+            old_proc.reset();
             old_proc = object_ref{*new_proc};
             continue;
         }
