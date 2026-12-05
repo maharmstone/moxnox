@@ -355,7 +355,7 @@ static nt_status create_pty(span<const uint8_t> inbuf, span<uint8_t> outbuf,
     auto obj5 = object_ref{*server_file};
 
     status = t.proc->add_handle(*server_file,
-                                FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
+                                FILE_READ_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | FILE_WRITE_DATA | SYNCHRONIZE,
                                 true, server_handle);
     if (!success(status))
         return status;
@@ -376,7 +376,7 @@ static nt_status create_pty(span<const uint8_t> inbuf, span<uint8_t> outbuf,
     auto obj6 = object_ref{*client_file};
 
     status = t.proc->add_handle(*client_file,
-                                FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
+                                FILE_READ_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | FILE_WRITE_DATA | SYNCHRONIZE,
                                 true, client_handle);
     if (!success(status)) {
         t.proc->close_handle(server_handle);
