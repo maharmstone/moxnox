@@ -45,7 +45,7 @@ SOCKET socket(int af, int type, int protocol) {
     us.Buffer = (char16_t*)netctl_path;
 
     auto status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                               FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
+                               0, nullptr, 0);
     if (success(status))
         netctl.reset(h);
     else {
