@@ -2478,7 +2478,23 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
         return nt_status::NOT_SAME_DEVICE;
     }
 
-    // FIXME - check would have FILE_ADD_FILE right
+    // check would have FILE_ADD_FILE right
+
+    {
+        auto f = new file(destdir.get(), 0);
+        if (!f) {
+            print("new failed\n");
+            drw->get().release();
+            return nt_status::INSUFFICIENT_RESOURCES;
+        }
+
+        object_ref parent_file{*f};
+
+        if (!(f->get_maximum_access_mask() & FILE_ADD_FILE)) {
+            drw->get().release();
+            return nt_status::ACCESS_DENIED;
+        }
+    }
 
     string_view namepart;
     object_ref victim;
