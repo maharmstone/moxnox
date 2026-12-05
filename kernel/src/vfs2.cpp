@@ -3778,11 +3778,20 @@ static nt_status vfsctl_mount(span<const uint8_t> inbuf) {
         mount_type = string_view(mount_type.data(), n);
 
     if (m.source != 0) {
+        ACCESS_MASK access_mask;
+
         // dereference source
 
-        status = deref_handle_check(m.source, object_type::file, 0, sourcerw);
+        status = deref_handle_check_returning_access(m.source, object_type::file,
+                                                     sourcerw, access_mask);
         if (!success(status))
             return status;
+
+        if (!(access_mask & FILE_READ_DATA))
+            return nt_status::ACCESS_DENIED;
+
+        if (!(m.options & MOXNOX_VFSCTL_MOUNT_READONLY) && !(access_mask & FILE_WRITE_DATA))
+            return nt_status::ACCESS_DENIED;
 
         auto& f = static_cast<file&>(sourcerw.get());
 
