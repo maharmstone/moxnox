@@ -1683,7 +1683,7 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
             addrlen = (int)(offsetof(sockaddr_un, sun_path) + namelen);
         }
 
-        status = t.proc->add_handle(*f, FILE_READ_DATA | FILE_WRITE_DATA,
+        status = t.proc->add_handle(*f, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                                     true, sock);
         if (!success(status)) {
             newsock->other_end = nullptr;
