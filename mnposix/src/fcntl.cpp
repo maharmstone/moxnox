@@ -206,6 +206,9 @@ static int setlk(int fd, const flock* lock, bool nowait) {
                 }
 
                 continue;
+            } else if (status == nt_status::ACCESS_DENIED) {
+                *_errno() = EBADF;
+                return -1;
             } else if (!success(status)) {
                 *_errno() = nt_status_to_errno(status);
                 return -1;
