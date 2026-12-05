@@ -2185,6 +2185,7 @@ NTSTATUS NtSetInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb, void* b
 
 NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
     nt_status status;
+    unique_ptr<char[]> name;
 
     if (!(access_mask & DELETE))
         return nt_status::ACCESS_DENIED;
@@ -2237,13 +2238,13 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
     if (namelen == 0)
         return nt_status::INVALID_PARAMETER;
 
-    auto name = (char*)malloc(namelen);
+    name.reset(new char[namelen]);
     if (!name)
         return nt_status::INSUFFICIENT_RESOURCES;
 
-    utf16_to_utf8(span(name, namelen), u16name);
+    utf16_to_utf8(span(name.get(), namelen), u16name);
 
-    auto fn = string_view(name, namelen);
+    auto fn = string_view(name.get(), namelen);
 
     auto& root_dir_dentry = rootdir ? *static_cast<file&>(rootdir.get()).dentry : *root_dentry;
 
@@ -2252,13 +2253,10 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
     status = open_inode(fn, root_dir_dentry, destdir, drw, FILE_OPEN,
                         FILE_DIRECTORY_FILE, create_result, true);
 
-    if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
-        free(name);
+    if (status == nt_status::OBJECT_NAME_NOT_FOUND)
         return nt_status::OBJECT_PATH_NOT_FOUND;
-    } else if (!success(status)) {
-        free(name);
+    else if (!success(status))
         return status;
-    }
 
     assert(destdir);
     assert(destdir.get().type == object_type::inode);
@@ -2268,7 +2266,6 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
 
     if (&dest_dir_inode.fs != &inode.fs) {
         drw->get().release();
-        free(name);
         return nt_status::NOT_SAME_DEVICE;
     }
 
@@ -2344,7 +2341,6 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
         auto name_buf = (char*)malloc(namepart.size());
         if (!name_buf) {
             drw->get().release();
-            free(name);
             return nt_status::INSUFFICIENT_RESOURCES;
         }
 
@@ -2381,7 +2377,6 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
     }
 
     drw->get().release();
-    free(name);
 
     return status;
 }
