@@ -369,42 +369,44 @@ static bool do_open(const char* pathname, const char* mode, HANDLE& h, int& fd,
         using enum mode_type;
 
         case r:
-            perms = FILE_READ_DATA;
+            perms = GENERIC_READ;
             create_options = FILE_OPEN;
             readable = true;
             writable = false;
             break;
 
         case rplus:
-            perms = FILE_READ_DATA | FILE_WRITE_DATA;
+            perms = GENERIC_READ | GENERIC_WRITE;
             create_options = FILE_OPEN;
             readable = true;
             writable = true;
             break;
 
         case w:
-            perms = FILE_WRITE_DATA;
+            perms = GENERIC_WRITE;
             create_options = FILE_OVERWRITE_IF;
             readable = false;
             writable = true;
             break;
 
         case wplus:
-            perms = FILE_READ_DATA | FILE_WRITE_DATA;
+            perms = GENERIC_READ | GENERIC_WRITE;
             create_options = FILE_OVERWRITE_IF;
             readable = true;
             writable = true;
             break;
 
         case a:
-            perms = FILE_APPEND_DATA;
+            perms = FILE_GENERIC_WRITE | FILE_APPEND_DATA;
+            perms &= ~FILE_WRITE_DATA;
             create_options = FILE_OPEN_IF;
             readable = false;
             writable = true;
             break;
 
         case aplus:
-            perms = FILE_READ_DATA | FILE_APPEND_DATA;
+            perms = GENERIC_READ | FILE_GENERIC_WRITE | FILE_APPEND_DATA;
+            perms &= ~FILE_WRITE_DATA;
             create_options = FILE_OPEN_IF;
             readable = true;
             writable = true;
