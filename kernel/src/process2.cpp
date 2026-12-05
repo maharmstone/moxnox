@@ -4804,7 +4804,15 @@ nt_status process::get_next_thread(object_ref& old_thread, ACCESS_MASK desired_a
             obj = object_ref{*next_thread};
         }
 
-        auto allowed = static_cast<::thread&>(obj.get()).get_maximum_access_mask();
+        auto& t = static_cast<::thread&>(obj.get());
+
+        if (t.signalled) { // thread is dead, go to next one
+            swap(old_thread, obj);
+            obj.reset();
+            continue;
+        }
+
+        auto allowed = t.get_maximum_access_mask();
         auto access = desired_access;
 
         if (maximum_allowed)
