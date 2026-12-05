@@ -2634,7 +2634,8 @@ static nt_status netctl_socket(span<const uint8_t> buf) {
 
             object_ref ref2{*f};
 
-            auto status = t->proc->add_handle(ref2.get(), FILE_READ_DATA | FILE_WRITE_DATA,
+            auto status = t->proc->add_handle(ref2.get(),
+                                              FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                                               true, h);
             if (!success(status))
                 return status;
@@ -2712,7 +2713,8 @@ static nt_status netctl_socket(span<const uint8_t> buf) {
 
             object_ref ref2{*f};
 
-            auto status = t->proc->add_handle(ref2.get(), FILE_READ_DATA | FILE_WRITE_DATA,
+            auto status = t->proc->add_handle(ref2.get(),
+                                              FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                                               true, h);
             if (!success(status))
                 return status;
@@ -2753,7 +2755,8 @@ static nt_status netctl_socket(span<const uint8_t> buf) {
 
             object_ref ref2{*f};
 
-            status = t->proc->add_handle(ref2.get(), FILE_READ_DATA | FILE_WRITE_DATA,
+            status = t->proc->add_handle(ref2.get(),
+                                         FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                                          true, h);
             if (!success(status))
                 return status;
