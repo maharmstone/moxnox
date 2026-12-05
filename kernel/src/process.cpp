@@ -159,7 +159,7 @@ public:
                       uint32_t* number_of_bytes_written);
     nt_status flush_vm(void** base_address, size_t* region_size);
     object_ref get_stderr();
-    nt_status get_next_thread(void* threadptr, ACCESS_MASK desired_access,
+    nt_status get_next_thread(object_ref& old_thread, ACCESS_MASK desired_access,
                               uint32_t handle_attributes, uint32_t flags,
                               HANDLE* new_thread_handle);
     nt_status set_information(PROCESS_INFORMATION_CLASS info_class,

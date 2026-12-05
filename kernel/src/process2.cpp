@@ -4761,40 +4761,64 @@ NTSTATUS NtFlushVirtualMemory(HANDLE proc_handle, void** base_address,
     return p.flush_vm(base_address, region_size);
 }
 
-nt_status process::get_next_thread(void* pthreadptr, ACCESS_MASK desired_access,
+nt_status process::get_next_thread(object_ref& old_thread, ACCESS_MASK desired_access,
                                    uint32_t /*handle_attributes*/, uint32_t /*flags*/,
                                    HANDLE* new_thread_handle) {
-    auto threadptr = (::thread*)pthreadptr;
     nt_status status;
     object_ref obj;
     handle_t h;
+    bool maximum_allowed = false;
+
+    if (desired_access & MAXIMUM_ALLOWED) {
+        desired_access &= ~MAXIMUM_ALLOWED;
+        maximum_allowed = true;
+    }
 
     // FIXME - handle_attributes, flags
-    // FIXME - skips threads that we don't have access to?
 
     status = resolve_access_mask<::thread>(desired_access);
     if (!success(status))
         return status;
 
-    {
-        lock_guard lg(threads_lock);
+    while (true) {
+        {
+            lock_guard lg(threads_lock);
 
-        ::thread* next_thread;
+            ::thread* next_thread;
 
-        if (!threadptr) {
-            if (is_list_empty(threads))
-                return nt_status::NO_MORE_ENTRIES;
+            if (!old_thread) {
+                if (is_list_empty(threads))
+                    return nt_status::NO_MORE_ENTRIES;
 
-            next_thread = (::thread*)((uint8_t*)threads.next - offsetof(::thread, process_le));
-        } else {
-            if (threadptr->process_le.next == &threads)
-                return nt_status::NO_MORE_ENTRIES;
+                next_thread = (::thread*)((uint8_t*)threads.next - offsetof(::thread, process_le));
+            } else {
+                auto& t = static_cast<::thread&>(old_thread.get());
 
-            next_thread = (::thread*)((uint8_t*)threadptr->process_le.next - offsetof(::thread, process_le));
+                if (t.process_le.next == &threads)
+                    return nt_status::NO_MORE_ENTRIES;
+
+                next_thread = (::thread*)((uint8_t*)t.process_le.next - offsetof(::thread, process_le));
+            }
+
+            next_thread->acquire();
+            obj = object_ref{*next_thread};
         }
 
-        next_thread->acquire();
-        obj = object_ref{*next_thread};
+        auto allowed = static_cast<::thread&>(obj.get()).get_maximum_access_mask();
+        auto access = desired_access;
+
+        if (maximum_allowed)
+            access |= allowed;
+
+        if (access & ~allowed) { // skip if we don't have permissions
+            swap(old_thread, obj);
+            obj.reset();
+            continue;
+        }
+
+        desired_access = access;
+
+        break;
     }
 
     auto p = get_current_thread()->proc;
@@ -4833,7 +4857,6 @@ NTSTATUS NtGetNextThread(HANDLE process_handle, HANDLE thread_handle,
                          uint32_t flags, HANDLE* new_thread_handle) {
     nt_status status;
     object_ref proc, threadobj;
-    ::thread* threadptr;
 
     TRACE3("NtGetNextThread", process_handle, thread_handle, desired_access);
 
@@ -4856,11 +4879,9 @@ NTSTATUS NtGetNextThread(HANDLE process_handle, HANDLE thread_handle,
 
         if (t.proc != &p)
             return nt_status::INVALID_PARAMETER;
-
-        threadptr = &t;
     }
 
-    return p.get_next_thread(threadptr, desired_access, handle_attributes,
+    return p.get_next_thread(threadobj, desired_access, handle_attributes,
                              flags, new_thread_handle);
 }
 
