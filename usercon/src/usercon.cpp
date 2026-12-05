@@ -2920,7 +2920,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtOpenFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb, 0, 0);
     if (!success(status)) {
         print("NtOpenFile returned {}\n", status);
         return;
@@ -2933,7 +2933,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     us.Length = us.MaximumLength = (uint16_t)(ptyctl_fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)ptyctl_fn.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&h, 0, &oa, &iosb, 0, 0);
     if (!success(status)) {
         print("NtOpenFile returned {}\n", status);
         return;
@@ -2964,7 +2964,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     us.Length = us.MaximumLength = (uint16_t)(keyboard_pipe_fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)keyboard_pipe_fn.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb, 0, 0);
     if (!success(status)) {
         print("NtOpenFile returned {}\n", status);
         return;
@@ -3426,7 +3426,7 @@ static int do_serial_console() {
     us.Length = us.MaximumLength = (uint16_t)(ptyctl_fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)ptyctl_fn.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&h, 0, &oa, &iosb, 0, 0);
     if (!success(status)) {
         print("NtOpenFile returned {}\n", status);
         return 1;
