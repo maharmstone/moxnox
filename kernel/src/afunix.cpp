@@ -626,7 +626,18 @@ static nt_status open_socket(process& proc, string_view path, object_ref& sock) 
     if (drw)
         drw->get().release();
 
-    // FIXME - check permissions
+    {
+        auto f = new file(obj.get(), 0);
+        if (!f) {
+            print("new failed\n");
+            return nt_status::INSUFFICIENT_RESOURCES;
+        }
+
+        object_ref objrw{*f};
+
+        if (!(f->get_maximum_access_mask() & FILE_WRITE_DATA))
+            return nt_status::ACCESS_DENIED;
+    }
 
     if (obj.get().type != object_type::inode)
         return nt_status::CONNECTION_REFUSED;
