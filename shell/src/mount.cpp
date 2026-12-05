@@ -134,8 +134,8 @@ static int mount(string_view source, string_view directory) {
     us.Length = us.MaximumLength = (uint16_t)(sizeof(vfsctl_path) - sizeof(char16_t));
     us.Buffer = (char16_t*)vfsctl_path;
 
-    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          0, nullptr, 0);
     if (success(status))
         vfsctl.reset(h);
     else {
