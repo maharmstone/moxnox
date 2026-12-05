@@ -130,7 +130,7 @@ public:
 private:
     void init(volatile virtio_input_config& cfg);
     nt_status ioctl_get_absinfo(span<const uint8_t> inbuf, span<uint8_t> outbuf,
-                                uintptr_t& written);
+                                uintptr_t& written, ACCESS_MASK access_mask);
 
     virt_queue* event_queue = nullptr;
     virt_queue* status_queue = nullptr;
@@ -331,10 +331,10 @@ nt_status virtio_input<T>::write(span<const span<const uint8_t>> v,
 template<virtio_device T>
 nt_status virtio_input<T>::ioctl(uint32_t code, span<const uint8_t> inbuf,
                                  span<uint8_t> outbuf, uintptr_t& written,
-                                 ACCESS_MASK /*access_mask*/) {
+                                 ACCESS_MASK access_mask) {
     switch (code) {
         case IOCTL_MOXNOX_EVDEV_GET_ABSINFO:
-            return ioctl_get_absinfo(inbuf, outbuf, written);
+            return ioctl_get_absinfo(inbuf, outbuf, written, access_mask);
 
         default:
             return nt_status::NOT_SUPPORTED;
@@ -344,7 +344,11 @@ nt_status virtio_input<T>::ioctl(uint32_t code, span<const uint8_t> inbuf,
 template<virtio_device T>
 nt_status virtio_input<T>::ioctl_get_absinfo(span<const uint8_t> inbuf,
                                              span<uint8_t> outbuf,
-                                             uintptr_t& written) {
+                                             uintptr_t& written,
+                                             ACCESS_MASK access_mask) {
+    if (!(access_mask & FILE_READ_DATA))
+        return nt_status::ACCESS_DENIED;
+
     if (inbuf.size() < sizeof(evdev_abs_code))
         return nt_status::INVALID_PARAMETER;
 
