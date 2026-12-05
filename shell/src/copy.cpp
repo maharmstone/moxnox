@@ -380,8 +380,8 @@ export void delete_file(u16string_view dir, u16string_view fn,
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          FILE_DIRECTORY_FILE, nullptr, 0);
     if (!success(status)) {
         print_stderr("{}: '{}': NtCreateFile returned {}\n",
                      prog_name, dir, status);

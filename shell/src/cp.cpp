@@ -40,8 +40,8 @@ static int cp(span<u16string_view> srcs, u16string_view dest) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          FILE_DIRECTORY_FILE, nullptr, 0);
 
     if (status == nt_status::OBJECT_PATH_NOT_FOUND) {
         print_stderr("cp: target '{}': No such file or directory\n", dest);
@@ -68,8 +68,8 @@ static int cp(span<u16string_view> srcs, u16string_view dest) {
             us.Length = us.MaximumLength = (uint16_t)(destdir.size() * sizeof(char16_t));
             us.Buffer = (char16_t*)destdir.data();
 
-            status = NtCreateFile(&h, FILE_READ_ATTRIBUTES, &oa, &iosb, nullptr, 0, 0,
-                                  FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
+            status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                                  FILE_DIRECTORY_FILE, nullptr, 0);
             if (success(status))
                 destdirh.reset(h);
         }
