@@ -191,7 +191,7 @@ public:
     void last_handle_closed() override;
     nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
                          span<uint8_t> outbuf, uint32_t& retlen,
-                         dentry* dentry) override;
+                         dentry* dentry, ACCESS_MASK access_mask) override;
 
     root* r;
     btrfs_filesystem& fs; // FIXME - use reference in ::inode
@@ -214,7 +214,8 @@ private:
                               uint64_t length);
     nt_status remove_orphan(bool no_orphan_item);
     nt_status get_reparse_point(span<uint8_t> outbuf, uint32_t& retlen);
-    nt_status set_reparse_point(span<const uint8_t> inbuf, dentry& dentry);
+    nt_status set_reparse_point(span<const uint8_t> inbuf, dentry& dentry,
+                                ACCESS_MASK access_mask);
     nt_status set_reparse_point_symlink(span<const uint8_t> inbuf,
                                         dentry& dentry);
     nt_status set_reparse_point_fifo(dentry& dentry);
@@ -7951,7 +7952,7 @@ nt_status btrfs_inode::hardlink(::dentry& dentry, ::dentry& dest_dir,
 
 nt_status btrfs_inode::fs_control(uint32_t code, span<const uint8_t> inbuf,
                                   span<uint8_t> outbuf, uint32_t& retlen,
-                                  dentry* dentry) {
+                                  dentry* dentry, ACCESS_MASK access_mask) {
     switch (code) {
         case FSCTL_GET_REPARSE_POINT:
             return get_reparse_point(outbuf, retlen);
@@ -7960,7 +7961,7 @@ nt_status btrfs_inode::fs_control(uint32_t code, span<const uint8_t> inbuf,
             if (!dentry)
                 return nt_status::INVALID_PARAMETER;
 
-            return set_reparse_point(inbuf, *dentry);
+            return set_reparse_point(inbuf, *dentry, access_mask);
 
         default:
             return nt_status::NOT_SUPPORTED;
@@ -8333,7 +8334,10 @@ nt_status btrfs_inode::set_reparse_point_fifo(dentry& dentry) {
 }
 
 nt_status btrfs_inode::set_reparse_point(span<const uint8_t> inbuf,
-                                         dentry& dentry) {
+                                         dentry& dentry, ACCESS_MASK access_mask) {
+    if (!(access_mask & (FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES)))
+        return nt_status::ACCESS_DENIED;
+
     if (inbuf.size() < offsetof(REPARSE_DATA_BUFFER, GenericReparseBuffer.DataBuffer))
         return nt_status::BUFFER_TOO_SMALL;
 

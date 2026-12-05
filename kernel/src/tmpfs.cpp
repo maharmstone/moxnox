@@ -76,7 +76,7 @@ public:
                                           dentry& dentry, ACCESS_MASK access_mask);
     nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
                          span<uint8_t> outbuf, uint32_t& retlen,
-                         dentry* dentry) override;
+                         dentry* dentry, ACCESS_MASK access_mask) override;
 
     tmpfs_filesystem& fs; // FIXME - use reference in ::inode
     uint64_t otime, atime;
@@ -90,7 +90,8 @@ public:
 
 private:
     nt_status get_reparse_point(span<uint8_t> outbuf, uint32_t& retlen);
-    nt_status set_reparse_point(span<const uint8_t> inbuf);
+    nt_status set_reparse_point(span<const uint8_t> inbuf,
+                                ACCESS_MASK access_mask);
     nt_status set_reparse_point_symlink(span<const uint8_t> inbuf);
     nt_status set_reparse_point_fifo();
     nt_status do_fchown(span<const uint8_t> buffer, ACCESS_MASK access_mask);
@@ -1009,13 +1010,13 @@ nt_status tmpfs_inode::rename(::dentry& dentry, ::dentry& dest_dir,
 
 nt_status tmpfs_inode::fs_control(uint32_t code, span<const uint8_t> inbuf,
                                   span<uint8_t> outbuf, uint32_t& retlen,
-                                  dentry* /*dentry*/) {
+                                  dentry* /*dentry*/, ACCESS_MASK access_mask) {
     switch (code) {
         case FSCTL_GET_REPARSE_POINT:
             return get_reparse_point(outbuf, retlen);
 
         case FSCTL_SET_REPARSE_POINT:
-            return set_reparse_point(inbuf);
+            return set_reparse_point(inbuf, access_mask);
 
         default:
             return nt_status::NOT_SUPPORTED;
@@ -1133,7 +1134,11 @@ nt_status tmpfs_inode::set_reparse_point_fifo() {
     return nt_status::SUCCESS;
 }
 
-nt_status tmpfs_inode::set_reparse_point(span<const uint8_t> inbuf) {
+nt_status tmpfs_inode::set_reparse_point(span<const uint8_t> inbuf,
+                                         ACCESS_MASK access_mask) {
+    if (!(access_mask & (FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES)))
+        return nt_status::ACCESS_DENIED;
+
     if (inbuf.size() < offsetof(REPARSE_DATA_BUFFER, GenericReparseBuffer.DataBuffer))
         return nt_status::BUFFER_TOO_SMALL;
 

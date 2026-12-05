@@ -288,7 +288,8 @@ static nt_status extract_initrd_file(string_view path, uint64_t mode,
         uint32_t retlen;
 
         status = ino.fs_control(FSCTL_SET_REPARSE_POINT, span((uint8_t*)&rdb, rdblen),
-                                span<uint8_t>(), retlen, nullptr);
+                                span<uint8_t>(), retlen, nullptr,
+                                FILE_WRITE_ATTRIBUTES);
         if (!success(status)) {
             print("FSCTL_SET_REPARSE_POINT returned {}\n", status);
             return status;
@@ -747,7 +748,7 @@ nt_status open_inode(string_view fn, dentry& root_dir,
 
         status = ino.fs_control(FSCTL_GET_REPARSE_POINT, span<uint8_t>(),
                                 span((uint8_t*)buf.get(), sizeof(*buf)), retlen,
-                                nullptr);
+                                nullptr, 0);
         if (!success(status)) {
             rwd.get().release();
             obj_ref.reset();
@@ -4348,13 +4349,14 @@ void remove_partitions(volume& v) {
 }
 
 nt_status file::fs_control(uint32_t code, span<const uint8_t> inbuf,
-                           span<uint8_t> outbuf, uint32_t& retlen) {
+                           span<uint8_t> outbuf, uint32_t& retlen,
+                           ACCESS_MASK access_mask) {
     if (ino.type != object_type::inode)
         return nt_status::INVALID_PARAMETER;
 
     auto& i = static_cast<inode&>(ino);
 
-    return i.fs_control(code, inbuf, outbuf, retlen, dentry);
+    return i.fs_control(code, inbuf, outbuf, retlen, dentry, access_mask);
 }
 
 static void print_fsctl_code(uint32_t code) {
@@ -4403,11 +4405,13 @@ NTSTATUS NtFsControlFile(HANDLE file_handle, HANDLE /*event*/,
                          void* output_buffer, uint32_t output_buffer_length) {
     object_ref objrw;
     uint32_t retlen = 0;
+    ACCESS_MASK access_mask;
 
     TRACE6("NtFsControlFile", file_handle, code, input_buffer, input_buffer_length,
            output_buffer, output_buffer_length);
 
-    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    auto status = deref_handle_check_returning_access(file_handle, object_type::file,
+                                                      objrw, access_mask);
     if (!success(status))
         return status;
 
@@ -4415,7 +4419,7 @@ NTSTATUS NtFsControlFile(HANDLE file_handle, HANDLE /*event*/,
 
     auto ret = f.fs_control(code, span((uint8_t*)input_buffer, input_buffer_length),
                             span((uint8_t*)output_buffer, output_buffer_length),
-                            retlen);
+                            retlen, access_mask);
 
     if (success(ret))
         iosb->Information = retlen;

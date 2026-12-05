@@ -141,7 +141,7 @@ public:
                                bool replace_if_exists, object_ref& victim) = 0;
     virtual nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
                                  span<uint8_t> outbuf, uint32_t& retlen,
-                                 dentry* dentry) = 0;
+                                 dentry* dentry, ACCESS_MASK access_mask) = 0;
     virtual void last_handle_closed();
     rw_sync_object& get_rw_sync_object();
 
@@ -281,7 +281,8 @@ public:
                                FILE_INFORMATION_CLASS file_information_class,
                                uint64_t& retlen, ACCESS_MASK access_mask);
     nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
-                         span<uint8_t> outbuf, uint32_t& retlen);
+                         span<uint8_t> outbuf, uint32_t& retlen,
+                         ACCESS_MASK access_mask);
     nt_status query_volume(FS_INFORMATION_CLASS fs_information_class,
                            span<uint8_t> buf, uint32_t& retlen);
     void last_handle_closed();
