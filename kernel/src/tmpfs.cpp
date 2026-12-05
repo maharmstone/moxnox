@@ -50,7 +50,8 @@ public:
     NTSTATUS query_directory(span<uint8_t> buf, FILE_INFORMATION_CLASS file_information_class,
                              uint64_t& index) override;
     NTSTATUS set_information(span<const uint8_t> buffer, dentry& dentry,
-                             FILE_INFORMATION_CLASS file_information_class) override;
+                             FILE_INFORMATION_CLASS file_information_class,
+                             ACCESS_MASK access_mask) override;
     NTSTATUS query_information(span<uint8_t> buffer,
                                FILE_INFORMATION_CLASS file_information_class,
                                uint64_t& retlen, ACCESS_MASK access_mask) override;
@@ -63,7 +64,8 @@ public:
     nt_status read_into_cache(uint64_t page_num, uint64_t num_pages,
                               uint64_t& read_pages) override;
     nt_status flush_cache(uint64_t page_num, uint64_t num_pages) override;
-    nt_status set_basic_information(span<const uint8_t> buffer);
+    nt_status set_basic_information(span<const uint8_t> buffer,
+                                    ACCESS_MASK access_mask);
     nt_status query_basic_information(span<uint8_t> buffer, uint64_t& retlen,
                                       ACCESS_MASK access_mask);
     nt_status query_standard_information(span<uint8_t> buffer, uint64_t& retlen);
@@ -71,7 +73,7 @@ public:
     nt_status query_lx_information(span<uint8_t> buffer, uint64_t& retlen,
                                    ACCESS_MASK access_mask);
     nt_status set_disposition_information(span<const uint8_t> buffer,
-                                          dentry& dentry);
+                                          dentry& dentry, ACCESS_MASK access_mask);
     nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
                          span<uint8_t> outbuf, uint32_t& retlen,
                          dentry* dentry) override;
@@ -91,8 +93,8 @@ private:
     nt_status set_reparse_point(span<const uint8_t> inbuf);
     nt_status set_reparse_point_symlink(span<const uint8_t> inbuf);
     nt_status set_reparse_point_fifo();
-    nt_status do_fchown(span<const uint8_t> buffer);
-    nt_status do_fchmod(span<const uint8_t> buffer);
+    nt_status do_fchown(span<const uint8_t> buffer, ACCESS_MASK access_mask);
+    nt_status do_fchmod(span<const uint8_t> buffer, ACCESS_MASK access_mask);
 };
 
 struct tmpfs_dentry {
@@ -471,7 +473,11 @@ nt_status tmpfs_inode::flush_cache(uint64_t, uint64_t) {
     return nt_status::SUCCESS;
 }
 
-nt_status tmpfs_inode::do_fchown(span<const uint8_t> buffer) {
+nt_status tmpfs_inode::do_fchown(span<const uint8_t> buffer,
+                                 ACCESS_MASK access_mask) {
+    if (!(access_mask & WRITE_OWNER))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() < sizeof(MN_FCHOWN))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -501,8 +507,12 @@ nt_status tmpfs_inode::do_fchown(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
-nt_status tmpfs_inode::do_fchmod(span<const uint8_t> buffer) {
+nt_status tmpfs_inode::do_fchmod(span<const uint8_t> buffer,
+                                 ACCESS_MASK access_mask) {
     static const uint32_t MASK = 0xfff;
+
+    if (!(access_mask & WRITE_DAC))
+        return nt_status::ACCESS_DENIED;
 
     if (buffer.size() < sizeof(uint32_t))
         return nt_status::BUFFER_TOO_SMALL;
@@ -526,7 +536,8 @@ nt_status tmpfs_inode::do_fchmod(span<const uint8_t> buffer) {
 }
 
 NTSTATUS tmpfs_inode::set_information(span<const uint8_t> buffer, dentry& dentry,
-                                      FILE_INFORMATION_CLASS file_information_class) {
+                                      FILE_INFORMATION_CLASS file_information_class,
+                                      ACCESS_MASK access_mask) {
     if (static_cast<tmpfs_filesystem&>(fs).readonly)
         return nt_status::MEDIA_WRITE_PROTECTED;
 
@@ -534,16 +545,16 @@ NTSTATUS tmpfs_inode::set_information(span<const uint8_t> buffer, dentry& dentry
         using enum FILE_INFORMATION_CLASS;
 
         case BasicInformation:
-            return set_basic_information(buffer);
+            return set_basic_information(buffer, access_mask);
 
         case DispositionInformation:
-            return set_disposition_information(buffer, dentry);
+            return set_disposition_information(buffer, dentry, access_mask);
 
         case MoxnoxFchown:
-            return do_fchown(buffer);
+            return do_fchown(buffer, access_mask);
 
         case MoxnoxFchmod:
-            return do_fchmod(buffer);
+            return do_fchmod(buffer, access_mask);
 
         default:
             print("tmpfs_inode::set_information: unhandled file information class {}\n",
@@ -552,7 +563,11 @@ NTSTATUS tmpfs_inode::set_information(span<const uint8_t> buffer, dentry& dentry
     }
 }
 
-nt_status tmpfs_inode::set_basic_information(span<const uint8_t> buffer) {
+nt_status tmpfs_inode::set_basic_information(span<const uint8_t> buffer,
+                                             ACCESS_MASK access_mask) {
+    if (!(access_mask & FILE_WRITE_ATTRIBUTES))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() < sizeof(FILE_BASIC_INFORMATION))
         return nt_status::INVALID_PARAMETER;
 
@@ -679,7 +694,11 @@ NTSTATUS tmpfs_inode::query_information(span<uint8_t> buffer,
 }
 
 nt_status tmpfs_inode::set_disposition_information(span<const uint8_t> buffer,
-                                                   dentry& dentry) {
+                                                   dentry& dentry,
+                                                   ACCESS_MASK access_mask) {
+    if (!(access_mask & DELETE))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() < sizeof(FILE_DISPOSITION_INFORMATION))
         return nt_status::INVALID_PARAMETER;
 

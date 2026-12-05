@@ -241,7 +241,8 @@ static nt_status extract_initrd_file(string_view path, uint64_t mode,
     fbi.LastWriteTime.QuadPart = (int64_t)unix_to_system_time(mtime);
 
     status = ino.set_information(span((const uint8_t*)&fbi, sizeof(fbi)), drw->get(),
-                                 FILE_INFORMATION_CLASS::BasicInformation);
+                                 FILE_INFORMATION_CLASS::BasicInformation,
+                                 FILE_WRITE_ATTRIBUTES);
 
     if (drw)
         drw->get().release();
@@ -2161,11 +2162,13 @@ extern "C"
 NTSTATUS NtSetInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb, void* buffer,
                               uint32_t buffer_size, FILE_INFORMATION_CLASS file_information_class) {
     object_ref objrw;
+    ACCESS_MASK access_mask;
 
     TRACE4("NtSetInformationFile", file_handle, buffer, buffer_size,
            file_information_class);
 
-    auto status = deref_handle_check(file_handle, object_type::file, 0, objrw);
+    auto status = deref_handle_check_returning_access(file_handle, object_type::file,
+                                                      objrw, access_mask);
     if (!success(status))
         return status;
 
@@ -2173,11 +2176,15 @@ NTSTATUS NtSetInformationFile(HANDLE file_handle, IO_STATUS_BLOCK* iosb, void* b
 
     iosb->Information = 0;
 
-    return f.set_information(buffer, buffer_size, file_information_class);
+    return f.set_information(buffer, buffer_size, file_information_class,
+                             access_mask);
 }
 
-NTSTATUS file::rename(span<const uint8_t> buf) {
+NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
     nt_status status;
+
+    if (!(access_mask & DELETE))
+        return nt_status::ACCESS_DENIED;
 
     if (ino.type != object_type::inode)
         return nt_status::INVALID_PARAMETER;
@@ -2262,6 +2269,8 @@ NTSTATUS file::rename(span<const uint8_t> buf) {
         return nt_status::NOT_SAME_DEVICE;
     }
 
+    // FIXME - check would have FILE_ADD_FILE right
+
     string_view namepart;
     object_ref victim;
 
@@ -2275,6 +2284,8 @@ NTSTATUS file::rename(span<const uint8_t> buf) {
 
     if (victim) {
         assert(victim.get().type == object_type::inode);
+
+        // FIXME - check would have DELETE right
 
         if (success(status)) {
             optional<reference_wrapper<::dentry>> vdrw;
@@ -2458,6 +2469,8 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
         return nt_status::NOT_SAME_DEVICE;
     }
 
+    // FIXME - check would have FILE_ADD_FILE right
+
     string_view namepart;
     object_ref victim;
 
@@ -2471,6 +2484,8 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
 
     if (victim) {
         assert(victim.get().type == object_type::inode);
+
+        // FIXME - check would have DELETE right
 
         if (success(status)) {
             optional<reference_wrapper<::dentry>> vdrw;
@@ -2524,7 +2539,10 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
     return status;
 }
 
-nt_status file::set_eof(span<const uint8_t> buffer) {
+nt_status file::set_eof(span<const uint8_t> buffer, ACCESS_MASK access_mask) {
+    if (!(access_mask & FILE_WRITE_DATA))
+        return nt_status::ACCESS_DENIED;
+
     if (buffer.size() != sizeof(FILE_END_OF_FILE_INFORMATION))
         return nt_status::INVALID_PARAMETER;
 
@@ -2559,7 +2577,8 @@ nt_status file::set_non_block(span<const uint8_t> buffer) {
 }
 
 static nt_status set_information_non_inode(file& /*f*/, span<uint8_t> /*buf*/,
-                                           FILE_INFORMATION_CLASS file_information_class) {
+                                           FILE_INFORMATION_CLASS file_information_class,
+                                           ACCESS_MASK /*access_mask*/) {
     switch (file_information_class) {
         using enum FILE_INFORMATION_CLASS;
 
@@ -2980,11 +2999,20 @@ nt_status inode::get_posix_lock(uint64_t start, uint64_t length, bool write,
     return nt_status::NOT_FOUND;
 }
 
-nt_status file::set_posix_lock(span<const uint8_t> buffer) {
+nt_status file::set_posix_lock(span<const uint8_t> buffer,
+                               ACCESS_MASK access_mask) {
     if (buffer.size() < sizeof(FILE_MN_SET_POSIX_LOCK))
         return nt_status::INVALID_PARAMETER;
 
     auto& params = *(FILE_MN_SET_POSIX_LOCK*)buffer.data();
+
+    if (params.write) {
+        if (!(access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA)))
+            return nt_status::ACCESS_DENIED;
+    } else {
+        if (!(access_mask & FILE_READ_DATA))
+            return nt_status::ACCESS_DENIED;
+    }
 
     if (ino.type != object_type::inode)
         return nt_status::INVALID_PARAMETER;
@@ -3048,17 +3076,21 @@ nt_status file::get_posix_lock(span<const uint8_t> buffer) {
 }
 
 NTSTATUS file::set_information(void* buffer, uint32_t buffer_size,
-                               FILE_INFORMATION_CLASS file_information_class) {
+                               FILE_INFORMATION_CLASS file_information_class,
+                               ACCESS_MASK access_mask) {
     switch (file_information_class) {
         using enum FILE_INFORMATION_CLASS;
 
         case RenameInformation:
-            return rename(span((uint8_t*)buffer, buffer_size));
+            return rename(span((uint8_t*)buffer, buffer_size), access_mask);
 
         case LinkInformation:
             return hardlink(span((uint8_t*)buffer, buffer_size));
 
         case PositionInformation: {
+            if (!(access_mask & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA)))
+                return nt_status::ACCESS_DENIED;
+
             if (ino.type != object_type::inode)
                 return nt_status::INVALID_DEVICE_REQUEST;
 
@@ -3082,13 +3114,14 @@ NTSTATUS file::set_information(void* buffer, uint32_t buffer_size,
             if (ino.type != object_type::inode)
                 return nt_status::INVALID_PARAMETER;
 
-            return set_eof(span((uint8_t*)buffer, buffer_size));
+            return set_eof(span((uint8_t*)buffer, buffer_size), access_mask);
 
         case MoxnoxPosixNonBlock:
             return set_non_block(span((uint8_t*)buffer, buffer_size));
 
         case MoxnoxSetPosixLock:
-            return set_posix_lock(span((uint8_t*)buffer, buffer_size));
+            return set_posix_lock(span((uint8_t*)buffer, buffer_size),
+                                  access_mask);
 
         case MoxnoxReleasePosixLock:
             return release_posix_lock(span((uint8_t*)buffer, buffer_size));
@@ -3099,11 +3132,12 @@ NTSTATUS file::set_information(void* buffer, uint32_t buffer_size,
         default:
             if (ino.type != object_type::inode) {
                 return set_information_non_inode(*this, span((uint8_t*)buffer, buffer_size),
-                                                 file_information_class);
+                                                 file_information_class,
+                                                 access_mask);
             } else {
                 return static_cast<inode&>(ino).set_information(span((uint8_t*)buffer, buffer_size),
-                                                                *dentry,
-                                                                file_information_class);
+                                                                *dentry, file_information_class,
+                                                                access_mask);
             }
     }
 }

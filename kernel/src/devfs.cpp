@@ -55,7 +55,8 @@ public:
     nt_status query_directory_inode(string_view name, span<uint8_t> buf,
                                     FILE_INFORMATION_CLASS file_information_class) override;
     nt_status set_information(span<const uint8_t> buffer, dentry& dentry,
-                              FILE_INFORMATION_CLASS file_information_class) override;
+                              FILE_INFORMATION_CLASS file_information_class,
+                              ACCESS_MASK access_mask) override;
     nt_status query_information(span<uint8_t> buffer,
                                 FILE_INFORMATION_CLASS file_information_class,
                                 uint64_t& retlen, ACCESS_MASK access_mask) override;
@@ -291,7 +292,8 @@ nt_status devfs_inode::query_directory_inode(string_view name, span<uint8_t> buf
 
 nt_status devfs_inode::set_information(span<const uint8_t> /*buffer*/,
                                        dentry& /*dentry*/,
-                                       FILE_INFORMATION_CLASS /*file_information_class*/) {
+                                       FILE_INFORMATION_CLASS /*file_information_class*/,
+                                       ACCESS_MASK /*access_mask*/) {
     print("FIXME - devfs_inode::set_information\n");
 
     // FIXME

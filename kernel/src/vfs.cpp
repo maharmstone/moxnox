@@ -128,7 +128,8 @@ public:
     virtual nt_status query_directory(span<uint8_t> buf, FILE_INFORMATION_CLASS file_information_class,
                                       uint64_t& index) = 0;
     virtual nt_status set_information(span<const uint8_t> buffer, dentry& dentry,
-                                      FILE_INFORMATION_CLASS file_information_class) = 0;
+                                      FILE_INFORMATION_CLASS file_information_class,
+                                      ACCESS_MASK access_mask) = 0;
     virtual nt_status query_information(span<uint8_t> buffer,
                                         FILE_INFORMATION_CLASS file_information_class,
                                         uint64_t& retlen, ACCESS_MASK access_mask) = 0;
@@ -271,10 +272,11 @@ public:
                              void* file_information, uint32_t length,
                              FILE_INFORMATION_CLASS file_information_class, bool return_single_entry,
                              const UNICODE_STRING* file_name, bool restart_scan);
-    NTSTATUS rename(span<const uint8_t> buf);
+    NTSTATUS rename(span<const uint8_t> buf, ACCESS_MASK access_mask);
     NTSTATUS hardlink(span<const uint8_t> buf);
     NTSTATUS set_information(void* buffer, uint32_t buffer_size,
-                             FILE_INFORMATION_CLASS file_information_class);
+                             FILE_INFORMATION_CLASS file_information_class,
+                             ACCESS_MASK access_mask);
     NTSTATUS query_information(void* buffer, uint32_t buffer_size,
                                FILE_INFORMATION_CLASS file_information_class,
                                uint64_t& retlen, ACCESS_MASK access_mask);
@@ -287,9 +289,9 @@ public:
     ACCESS_MASK get_maximum_access_mask();
 
 private:
-    nt_status set_eof(span<const uint8_t> buf);
+    nt_status set_eof(span<const uint8_t> buf, ACCESS_MASK access_mask);
     nt_status set_non_block(span<const uint8_t> buffer);
-    nt_status set_posix_lock(span<const uint8_t> buffer);
+    nt_status set_posix_lock(span<const uint8_t> buffer, ACCESS_MASK access_mask);
     nt_status release_posix_lock(span<const uint8_t> buffer);
     nt_status get_posix_lock(span<const uint8_t> buffer);
 };
