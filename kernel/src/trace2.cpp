@@ -282,6 +282,8 @@ static nt_status disable_tracepoint(string_view name) {
 nt_status tracectl::ioctl(uint32_t code, span<const uint8_t> inbuf,
                           span<uint8_t> /*outbuf*/, uintptr_t& /*written*/,
                           ACCESS_MASK /*access_mask*/) {
+    // FIXME - require privilege for this?
+
     switch (code) {
         case IOCTL_MOXNOX_TRACECTL_ENABLE:
             return enable_tracepoint(string_view((char*)inbuf.data(), inbuf.size()));
