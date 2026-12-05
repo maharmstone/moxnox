@@ -156,14 +156,7 @@ object_ref get_thread_token() {
     return object_ref{tk};
 }
 
-static bool check_privilege(const LUID& priv) {
-    auto objref = get_thread_token();
-
-    if (!objref)
-        return false;
-
-    auto& tk = static_cast<token&>(objref.get());
-
+bool check_privilege(const token& tk, const LUID& priv) {
     for (size_t i = 0; i < tk.num_privs; i++) {
         if (tk.privs[i].LowPart == priv.LowPart && tk.privs[i].HighPart == priv.HighPart)
             return true;
@@ -184,7 +177,7 @@ static size_t sid_length(const MAX_SID& sid) {
     return sid_length(*(SID*)&sid);
 }
 
-static bool sid_equal(SID& sid1, SID& sid2) {
+bool sid_equal(SID& sid1, SID& sid2) {
     auto len1 = sid_length(sid1);
     auto len2 = sid_length(sid2);
 
@@ -214,7 +207,12 @@ nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
     TRACE10("NtCreateToken", desired_access, type, auth_id, exp_time, user,
             groups, privileges, owner, primary_group, source);
 
-    if (!check_privilege(create_token_privilege))
+    auto cur_token = get_thread_token();
+
+    if (!cur_token)
+        return nt_status::PRIVILEGE_NOT_HELD;
+
+    if (!check_privilege(static_cast<token&>(cur_token.get()), create_token_privilege))
         return nt_status::PRIVILEGE_NOT_HELD;
 
     status = resolve_access_mask<token>(desired_access);

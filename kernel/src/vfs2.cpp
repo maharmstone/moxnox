@@ -44,6 +44,8 @@ import process;
 import event;
 import scheduler;
 import interrupts;
+import token;
+import secctl;
 
 using namespace std;
 
@@ -4541,4 +4543,82 @@ rw_sync_object& inode::get_rw_sync_object() {
         return *fifo;
 
     return *this;
+}
+
+ACCESS_MASK inode_maximum_access_mask(uint32_t mode, uid_t uid, gid_t gid) {
+    bool is_owner = false, is_group = false;
+    bool read, write, execute;
+    ACCESS_MASK ret = READ_CONTROL | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+
+    auto token = get_thread_token();
+
+    if (!token) // allow kernel threads to do what they want
+        return file::valid_access_mask;
+
+    auto& tk = static_cast<::token&>(token.get());
+
+    bool has_backup_privilege = check_privilege(tk, backup_privilege);
+    bool has_restore_privilege = check_privilege(tk, restore_privilege);
+
+    if (uid != UID_NOBODY) {
+        auto sid = uid_to_sid(uid);
+
+        is_owner = sid_equal(tk.user, sid);
+
+        if (!is_owner) {
+            for (size_t i = 0; i < tk.num_groups; i++) {
+                if (sid_equal(tk.groups[i], sid)) {
+                    is_owner = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (gid != GID_NOBODY) {
+        auto sid = gid_to_sid(gid);
+
+        for (size_t i = 0; i < tk.num_groups; i++) {
+            if (sid_equal(tk.groups[i], sid)) {
+                is_group = true;
+                break;
+            }
+        }
+    }
+
+    if (is_owner) {
+        read = mode & S_IRUSR;
+        write = mode & S_IWUSR;
+        execute = mode & S_IXUSR;
+
+        ret |= WRITE_DAC | FILE_WRITE_ATTRIBUTES;
+    } else if (is_group) {
+        read = mode & S_IRGRP;
+        write = mode & S_IWGRP;
+        execute = mode & S_IXGRP;
+    } else {
+        read = mode & S_IROTH;
+        write = mode & S_IWOTH;
+        execute = mode & S_IXOTH;
+    }
+
+    if (read)
+        ret |= file::generic_read;
+
+    if (write || has_restore_privilege)
+        ret |= file::generic_write;
+
+    if (execute)
+        ret |= file::generic_execute;
+
+    if (has_backup_privilege)
+        ret |= file::generic_read;
+
+    if (has_restore_privilege)
+        ret |= WRITE_DAC | WRITE_OWNER;
+
+    if ((has_backup_privilege || has_restore_privilege) && mode & (S_IXUSR | S_IXGRP | S_IXOTH))
+        ret |= FILE_EXECUTE;
+
+    return ret;
 }

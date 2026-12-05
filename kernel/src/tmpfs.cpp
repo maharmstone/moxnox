@@ -1432,7 +1432,19 @@ nt_status tmpfs_inode::query_lx_information(span<uint8_t> buffer, uint64_t& retl
 }
 
 ACCESS_MASK tmpfs_inode::get_maximum_access_mask() {
-    auto ret = file::valid_access_mask;
+    uint32_t mode;
+    uid_t uid;
+    gid_t gid;
+
+    {
+        lock_guard lock(inode_lock);
+
+        mode = this->mode;
+        uid = this->uid;
+        gid = this->gid;
+    }
+
+    auto ret = inode_maximum_access_mask(mode, uid, gid);
 
     if (fs.readonly)
         ret &= ~(FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE);

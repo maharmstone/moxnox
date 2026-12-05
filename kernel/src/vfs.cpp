@@ -336,3 +336,4 @@ export nt_status vec_NtReadFile(HANDLE file_handle, HANDLE, PIO_APC_ROUTINE, voi
 export void print_file_access_mask(ACCESS_MASK access_mask);
 export void print_create_disposition(uint32_t create_disposition);
 export void reassign_posix_locks(object& old_proc, object& new_proc);
+export ACCESS_MASK inode_maximum_access_mask(uint32_t mode, uid_t uid, gid_t gid);

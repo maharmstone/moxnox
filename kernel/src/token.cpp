@@ -53,3 +53,17 @@ static_assert(object_can_have_handle<token>);
 
 export object_ref create_init_token();
 export object_ref get_thread_token();
+export bool sid_equal(SID& sid1, SID& sid2);
+export bool check_privilege(const token& tk, const LUID& priv);
+
+export bool sid_equal(MAX_SID& sid1, SID& sid2) {
+    return sid_equal(*(SID*)&sid1, sid2);
+}
+
+export bool sid_equal(SID& sid1, MAX_SID& sid2) {
+    return sid_equal(sid1, *(SID*)&sid2);
+}
+
+export bool sid_equal(MAX_SID& sid1, MAX_SID& sid2) {
+    return sid_equal(*(SID*)&sid1, *(SID*)&sid2);
+}
