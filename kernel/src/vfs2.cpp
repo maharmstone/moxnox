@@ -2397,6 +2397,7 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
 
 NTSTATUS file::hardlink(span<const uint8_t> buf) {
     nt_status status;
+    unique_ptr<char[]> name;
 
     if (ino.type != object_type::inode)
         return nt_status::INVALID_PARAMETER;
@@ -2446,13 +2447,13 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
     if (namelen == 0)
         return nt_status::INVALID_PARAMETER;
 
-    auto name = (char*)malloc(namelen);
+    name.reset(new char[namelen]);
     if (!name)
         return nt_status::INSUFFICIENT_RESOURCES;
 
-    utf16_to_utf8(span(name, namelen), u16name);
+    utf16_to_utf8(span(name.get(), namelen), u16name);
 
-    auto fn = string_view(name, namelen);
+    auto fn = string_view(name.get(), namelen);
 
     auto& root_dir_dentry = rootdir ? *static_cast<file&>(rootdir.get()).dentry : *root_dentry;
 
@@ -2461,13 +2462,10 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
     status = open_inode(fn, root_dir_dentry, destdir, drw, FILE_OPEN,
                         FILE_DIRECTORY_FILE, create_result, true);
 
-    if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
-        free(name);
+    if (status == nt_status::OBJECT_NAME_NOT_FOUND)
         return nt_status::OBJECT_PATH_NOT_FOUND;
-    } else if (!success(status)) {
-        free(name);
+    else if (!success(status))
         return status;
-    }
 
     assert(destdir);
     assert(destdir.get().type == object_type::inode);
@@ -2477,7 +2475,6 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
 
     if (&dest_dir_inode.fs != &inode.fs) {
         drw->get().release();
-        free(name);
         return nt_status::NOT_SAME_DEVICE;
     }
 
@@ -2546,7 +2543,6 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
     }
 
     drw->get().release();
-    free(name);
 
     return status;
 }
