@@ -4806,6 +4806,8 @@ nt_status process::get_next_thread(object_ref& old_thread, ACCESS_MASK desired_a
 
         auto& t = static_cast<::thread&>(obj.get());
 
+        // FIXME - dead thread may have been removed from the list
+
         if (t.signalled) { // thread is dead, go to next one
             swap(old_thread, obj);
             obj.reset();
