@@ -1413,7 +1413,7 @@ nt_status pty_server::get_client(span<uint8_t> outbuf, uintptr_t& written) {
     handle_t client_handle;
 
     status = t.proc->add_handle(obj2.get(),
-                                FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
+                                FILE_READ_DATA | FILE_READ_ATTRIBUTES | READ_CONTROL | FILE_WRITE_DATA | SYNCHRONIZE,
                                 true, client_handle);
     if (!success(status))
         return status;
