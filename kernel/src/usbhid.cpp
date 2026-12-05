@@ -120,7 +120,7 @@ private:
     void input_usage(uint16_t usage_page, uint32_t usage, int32_t num,
                      bool is_relative);
     nt_status ioctl_get_absinfo(span<const uint8_t> inbuf, span<uint8_t> outbuf,
-                                uintptr_t& written);
+                                uintptr_t& written, ACCESS_MASK access_mask);
 
     usb_device& d;
     xhci_queue& queue;
@@ -2698,10 +2698,10 @@ nt_status usb_hid_device::write(span<const span<const uint8_t>> v,
 
 nt_status usb_hid_device::ioctl(uint32_t code, span<const uint8_t> inbuf,
                                 span<uint8_t> outbuf, uintptr_t& written,
-                                ACCESS_MASK) {
+                                ACCESS_MASK access_mask) {
     switch (code) {
         case IOCTL_MOXNOX_EVDEV_GET_ABSINFO:
-            return ioctl_get_absinfo(inbuf, outbuf, written);
+            return ioctl_get_absinfo(inbuf, outbuf, written, access_mask);
 
         default:
             return nt_status::NOT_SUPPORTED;
@@ -2710,7 +2710,11 @@ nt_status usb_hid_device::ioctl(uint32_t code, span<const uint8_t> inbuf,
 
 nt_status usb_hid_device::ioctl_get_absinfo(span<const uint8_t> inbuf,
                                             span<uint8_t> outbuf,
-                                            uintptr_t& written) {
+                                            uintptr_t& written,
+                                            ACCESS_MASK access_mask) {
+    if (!(access_mask & FILE_READ_DATA))
+        return nt_status::ACCESS_DENIED;
+
     if (inbuf.size() < sizeof(evdev_abs_code))
         return nt_status::INVALID_PARAMETER;
 
