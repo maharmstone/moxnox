@@ -514,3 +514,13 @@ nt_status token::query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> bu
             return nt_status::INVALID_INFO_CLASS;
     }
 }
+
+ACCESS_MASK token::get_maximum_access_mask() {
+    auto cur_token = get_thread_token();
+    auto& tk = static_cast<token&>(cur_token.get());
+
+    if (!sid_equal(tk.user, user) && !check_privilege(tk, create_token_privilege))
+        return READ_CONTROL | TOKEN_QUERY_SOURCE | TOKEN_QUERY;
+
+    return valid_access_mask;
+}

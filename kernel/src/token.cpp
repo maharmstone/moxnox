@@ -27,10 +27,6 @@ public:
     static constexpr ACCESS_MASK generic_all = TOKEN_ALL_ACCESS;
     static constexpr ACCESS_MASK valid_access_mask = TOKEN_ALL_ACCESS;
 
-    static constexpr ACCESS_MASK get_maximum_access_mask() {
-        return valid_access_mask;
-    }
-
     void release() {
         if (--refcount == 0)
             delete this;
@@ -38,6 +34,7 @@ public:
 
     nt_status query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> buffer,
                          uint32_t& retlen, ACCESS_MASK access_mask);
+    ACCESS_MASK get_maximum_access_mask();
 
     TOKEN_TYPE token_type;
     size_t num_privs = 0;
