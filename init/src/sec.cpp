@@ -488,7 +488,9 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
     {
         HANDLE h;
 
-        status = NtCreateToken(&h, TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_QUERY_SOURCE,
+        status = NtCreateToken(&h,
+                               TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_QUERY_SOURCE |
+                               TOKEN_DUPLICATE | TOKEN_IMPERSONATE,
                                nullptr, TOKEN_TYPE::Primary, &auth_id, &exp_time,
                                &user, &tg, &privs, nullptr, &primary_group,
                                nullptr, &source);
