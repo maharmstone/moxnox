@@ -5,6 +5,7 @@ module;
 #include <optional>
 #include <string_view>
 #include <span>
+#include <mutex>
 #include "trace.h"
 
 module token;
@@ -148,7 +149,14 @@ object_ref get_thread_token() {
     if (!t.proc)
         return object_ref{};
 
-    // FIXME - use impersonation token if set
+    {
+        lock_guard lock(t.token_lock);
+
+        if (t.impersonation_token) {
+            t.impersonation_token.get().acquire();
+            return object_ref{t.impersonation_token.get()};
+        }
+    }
 
     auto& tk = t.proc->token;
     tk.acquire();
