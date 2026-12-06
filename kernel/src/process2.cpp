@@ -5028,9 +5028,19 @@ void trace_NtOpenProcess(uintptr_t* args) {
 }
 
 ACCESS_MASK process::get_maximum_access_mask() {
-    auto ret = valid_access_mask;
+    ACCESS_MASK ret;
 
     // FIXME - do this properly with ACLs
+
+    // FIXME - debug privilege
+
+    auto obj = get_thread_token();
+    auto& tk = static_cast<::token&>(obj.get());
+
+    if (!sid_equal(tk.user, token.user))
+        return PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
+
+    ret = valid_access_mask;
 
     // don't allow init to be terminated
     if (tree.key == 1)
