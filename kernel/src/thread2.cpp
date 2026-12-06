@@ -1837,3 +1837,23 @@ void thread::alert() {
         woken_by_alert = true;
     }
 }
+
+ACCESS_MASK thread::get_maximum_access_mask() {
+    ACCESS_MASK ret;
+
+    // FIXME - do this properly with ACLs
+
+    auto obj = get_thread_token();
+    auto& tk = static_cast<::token&>(obj.get());
+
+    if (!sid_equal(tk.user, proc->token.user) && !check_privilege(tk, debug_privilege))
+        return THREAD_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
+
+    ret = valid_access_mask;
+
+    // don't allow init to be terminated
+    if (proc->tree.key == 1)
+        ret &= ~THREAD_TERMINATE;
+
+    return ret;
+}
