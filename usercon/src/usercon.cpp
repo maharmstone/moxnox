@@ -2113,16 +2113,54 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
         return status;
 
     if (curdir.has_value()) {
+        unique_handle temp_token;
+
         us.Length = us.MaximumLength = (uint16_t)(curdir->size() * sizeof(char16_t));
         us.Buffer = (char16_t*)curdir->data();
+
+        if (token) {
+            HANDLE h;
+
+            status = NtDuplicateToken(token, TOKEN_IMPERSONATE, nullptr, true,
+                                      TOKEN_TYPE::Impersonation, &h);
+            if (!success(status))
+                return status;
+
+            temp_token.reset(h);
+
+            status = NtSetInformationThread(NtCurrentThread(),
+                                            THREAD_INFORMATION_CLASS::ImpersonationToken,
+                                            &h, sizeof(h));
+            if (!success(status))
+                return status;
+        }
 
         status = NtCreateFile(&h, FILE_TRAVERSE, &oa, &iosb, nullptr,
                               FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
                               FILE_DIRECTORY_FILE, nullptr, 0);
-        if (!success(status))
+        if (!success(status)) {
+            if (token) {
+                HANDLE h = 0;
+
+                NtSetInformationThread(NtCurrentThread(),
+                                       THREAD_INFORMATION_CLASS::ImpersonationToken,
+                                       &h, sizeof(h));
+            }
+
             return status;
+        }
 
         curdiruh.reset(h);
+
+        if (token) {
+            HANDLE h = 0;
+
+            status = NtSetInformationThread(NtCurrentThread(),
+                                            THREAD_INFORMATION_CLASS::ImpersonationToken,
+                                            &h, sizeof(h));
+            if (!success(status))
+                return status;
+        }
 
         status = NtDuplicateObject(NtCurrentProcess(), curdiruh.get(),
                                    proc.get(), &curdirh, 0, 0,
