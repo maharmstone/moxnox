@@ -295,7 +295,19 @@ nt_status deref_handle_check_returning_access(handle_t h, object_type type,
             access_mask = THREAD_ALL_ACCESS;
             break;
 
-        case NtCurrentProcessToken():
+        case NtCurrentProcessToken(): {
+            if (type != object_type::token)
+                return nt_status::OBJECT_TYPE_MISMATCH;
+
+            auto& tk = t.proc->token;
+
+            tk.acquire();
+            obj = object_ref{tk};
+
+            access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
+            break;
+        }
+
         case NtCurrentThreadEffectiveToken():
             if (type != object_type::token)
                 return nt_status::OBJECT_TYPE_MISMATCH;
@@ -308,7 +320,18 @@ nt_status deref_handle_check_returning_access(handle_t h, object_type type,
             if (type != object_type::token)
                 return nt_status::OBJECT_TYPE_MISMATCH;
 
-            return nt_status::NO_TOKEN;
+            {
+                lock_guard lock(t.token_lock);
+
+                if (!t.impersonation_token)
+                    return nt_status::NO_TOKEN;
+
+                t.impersonation_token.get().acquire();
+                obj = object_ref{t.impersonation_token.get()};
+            }
+
+            access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
+            break;
 
         default:
             obj = t.proc->deref_handle(h, access_mask);
