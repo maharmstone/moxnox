@@ -7465,6 +7465,15 @@ static nt_status create_forked_thread(process& proc, ::thread& orig_thread,
 
     t.blocked_signals = orig_thread.blocked_signals;
 
+    {
+        lock_guard lock(orig_thread.token_lock);
+
+        if (orig_thread.impersonation_token) {
+            orig_thread.impersonation_token.get().acquire();
+            t.impersonation_token = orig_thread.impersonation_token.get();
+        }
+    }
+
     t.proc = &proc;
     proc.acquire();
 
