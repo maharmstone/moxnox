@@ -57,7 +57,7 @@ syscall_stub "NtDeleteObjectAuditAlarm"
 syscall_stub "NtDeleteValueKey"
 syscall_func "NtDeviceIoControlFile", 10
 syscall_func "NtDuplicateObject", 7
-syscall_stub "NtDuplicateToken"
+syscall_func "NtDuplicateToken", 6
 syscall_stub "NtEnumerateKey"
 syscall_stub "NtEnumerateValueKey"
 syscall_stub "NtExtendSection"

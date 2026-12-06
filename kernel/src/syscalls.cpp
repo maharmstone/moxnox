@@ -2460,6 +2460,38 @@ nt_status user_NtQueryInformationToken(HANDLE token_handle,
 }
 
 extern "C"
+nt_status user_NtDuplicateToken(HANDLE existing_token, ACCESS_MASK desired_access,
+                                const OBJECT_ATTRIBUTES* object_attributes,
+                                bool effective_only, TOKEN_TYPE token_type,
+                                HANDLE* new_token) {
+    OBJECT_ATTRIBUTES oa;
+    UNICODE_STRING us;
+    HANDLE h;
+    nt_status status;
+
+    if (object_attributes) {
+        status = copy_object_attributes(oa, us, object_attributes);
+        if (!success(status))
+            return status;
+    }
+
+    status = NtDuplicateToken(existing_token, desired_access,
+                              object_attributes ? &oa : nullptr,
+                              effective_only, token_type, &h);
+
+    if (object_attributes)
+        free_object_attributes(oa);
+
+    if (!success(status))
+        return status;
+
+    if (!copy_to_process(new_token, &h, sizeof(HANDLE)))
+        status = nt_status::ACCESS_VIOLATION;
+
+    return status;
+}
+
+extern "C"
 uint64_t maybe_yield_after_syscall(uint64_t syscall_ret) {
     // interrupts are disabled and sync_lock held
 

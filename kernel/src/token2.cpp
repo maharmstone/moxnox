@@ -524,3 +524,13 @@ ACCESS_MASK token::get_maximum_access_mask() {
 
     return valid_access_mask;
 }
+
+extern "C"
+nt_status NtDuplicateToken(HANDLE /*existing_token*/, ACCESS_MASK /*desired_access*/,
+                           const OBJECT_ATTRIBUTES* /*object_attributes*/,
+                           bool /*effective_only*/, TOKEN_TYPE /*token_type*/,
+                           HANDLE* /*new_token*/) {
+    // FIXME
+
+    return nt_status::NOT_IMPLEMENTED;
+}

@@ -2046,6 +2046,10 @@ NTSTATUS NtQueryInformationToken(HANDLE token_handle,
                                  void* token_information,
                                  uint32_t token_information_length,
                                  uint32_t* return_length);
+NTSTATUS NtDuplicateToken(HANDLE existing_token, ACCESS_MASK desired_access,
+                          const OBJECT_ATTRIBUTES* object_attributes,
+                          bool effective_only, TOKEN_TYPE token_type,
+                          HANDLE* new_token);
 };
 
 };
