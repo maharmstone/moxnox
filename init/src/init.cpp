@@ -60,7 +60,8 @@ static const string_view default_config = R"({
             "uid": 0,
             "privileges": [
                 "backup",
-                "restore"
+                "restore",
+                "debug"
             ]
         },
         {
@@ -884,6 +885,8 @@ static optional<LUID> lookup_privilege(string_view sv) {
         return LUID{ 17, 0 };
     else if (sv == "restore")
         return LUID{ 18, 0 };
+    else if (sv == "debug")
+        return LUID{ 20, 0 };
 
     return nullopt;
 }
