@@ -540,19 +540,24 @@ nt_status NtDuplicateToken(HANDLE existing_token, ACCESS_MASK desired_access,
                            HANDLE* new_token) {
     nt_status status;
     object_ref obj;
+    ACCESS_MASK access_mask;
 
     // FIXME - impersonation level in object_attributes
 
     // effective_only is mistakenly called impersonation_level on Wine
 
-    status = deref_handle_check(existing_token, object_type::token,
-                                TOKEN_DUPLICATE, obj);
+    status = deref_handle_check_returning_access(existing_token, object_type::token,
+                                                 obj, access_mask);
     if (!success(status))
         return status;
 
+    if (!(access_mask & TOKEN_DUPLICATE))
+        return nt_status::ACCESS_DENIED;
+
     auto& tk = static_cast<token&>(obj.get());
 
-    return tk.duplicate(desired_access, effective_only, token_type, new_token);
+    return tk.duplicate(desired_access, effective_only, token_type, new_token,
+                        access_mask);
 }
 
 static object_ref copy_token(token& orig) {
@@ -596,7 +601,8 @@ static object_ref copy_token(token& orig) {
 }
 
 nt_status token::duplicate(ACCESS_MASK desired_access, bool /*effective_only*/,
-                           TOKEN_TYPE token_type, HANDLE* new_token) {
+                           TOKEN_TYPE token_type, HANDLE* new_token,
+                           ACCESS_MASK access_mask) {
     auto& t = *get_current_thread();
     bool maximum_allowed = false;
     nt_status status;
@@ -623,7 +629,10 @@ nt_status token::duplicate(ACCESS_MASK desired_access, bool /*effective_only*/,
 
     tk.token_type = token_type;
 
-    auto allowed = tk.get_maximum_access_mask();
+    auto allowed = tk.get_maximum_access_mask() | access_mask;
+
+    if (desired_access == 0)
+        desired_access = access_mask;
 
     if (maximum_allowed)
         desired_access |= allowed;

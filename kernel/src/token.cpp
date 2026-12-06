@@ -36,7 +36,8 @@ public:
                          uint32_t& retlen, ACCESS_MASK access_mask);
     ACCESS_MASK get_maximum_access_mask();
     nt_status duplicate(ACCESS_MASK desired_access, bool effective_only,
-                        TOKEN_TYPE token_type, HANDLE* new_token);
+                        TOKEN_TYPE token_type, HANDLE* new_token,
+                        ACCESS_MASK access_mask);
 
     TOKEN_TYPE token_type;
     size_t num_privs = 0;
