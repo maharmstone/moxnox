@@ -513,6 +513,7 @@ export int do_exec(const char* path, char* const* argv, char* const* envp,
     unique_ptr<char[]> extra_arg_buf;
     string_view extra_arg1, extra_arg2, extra_arg3;
     unique_ptr<char16_t[]> u16path;
+    unique_handle impersonation_token;
 
     static const string_view mn_exec = "mn_exec";
 
@@ -901,12 +902,32 @@ export int do_exec(const char* path, char* const* argv, char* const* envp,
 #endif
     context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_SEGMENTS;
 
-    status = NtCreateThread(&h, THREAD_RESUME | THREAD_SET_INFORMATION, nullptr,
-                            proc.get(), &client_id, &context, &initial_teb, true);
+    status = NtCreateThread(&h, THREAD_RESUME | THREAD_SET_INFORMATION | THREAD_SET_THREAD_TOKEN,
+                            nullptr, proc.get(), &client_id, &context,
+                            &initial_teb, true);
     if (!success(status))
         return nt_status_to_errno(status);
 
     thread.reset(h);
+
+    status = NtOpenThreadToken(NtCurrentThread(), TOKEN_IMPERSONATE, false, &h);
+    if (success(status))
+        impersonation_token.reset(h);
+    else if (status != nt_status::NO_TOKEN) {
+        NtTerminateProcess(proc.get(), status);
+        return nt_status_to_errno(status);
+    }
+
+    if (impersonation_token) {
+        HANDLE h = impersonation_token.get();
+
+        status = NtSetInformationThread(thread.get(), THREAD_INFORMATION_CLASS::ImpersonationToken,
+                                        &h, sizeof(h));
+        if (!success(status)) {
+            NtTerminateProcess(proc.get(), status);
+            return nt_status_to_errno(status);
+        }
+    }
 
     return 0;
 }
