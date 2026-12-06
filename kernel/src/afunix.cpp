@@ -631,7 +631,7 @@ static nt_status open_socket(process& proc, string_view path, object_ref& sock) 
 
     auto& ino = static_cast<inode&>(obj.get());
 
-    if (!(ino.get_maximum_access_mask() & FILE_WRITE_DATA))
+    if (!(ino.get_maximum_access_mask(nullptr) & FILE_WRITE_DATA))
         return nt_status::ACCESS_DENIED;
 
     if (ino.inode_type != inode_type::socket)

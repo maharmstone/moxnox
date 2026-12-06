@@ -143,7 +143,7 @@ public:
                                  span<uint8_t> outbuf, uint32_t& retlen,
                                  dentry* dentry, ACCESS_MASK access_mask) = 0;
     virtual void last_handle_closed();
-    virtual ACCESS_MASK get_maximum_access_mask() = 0;
+    virtual ACCESS_MASK get_maximum_access_mask(dentry* dentry) = 0;
     rw_sync_object& get_rw_sync_object();
 
     virtual nt_status read_into_cache(uint64_t page_num, uint64_t num_pages,

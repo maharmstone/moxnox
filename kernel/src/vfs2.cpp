@@ -597,7 +597,7 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                     (dispo == FILE_CREATE || dispo == FILE_OPEN_IF || dispo == FILE_OVERWRITE_IF || dispo == FILE_SUPERSEDE)) {
                     optional<reference_wrapper<inode>> inorw;
 
-                    auto allowed = dir.inode->get_maximum_access_mask();
+                    auto allowed = dir.inode->get_maximum_access_mask(nullptr);
 
                     if (create_options & FILE_DIRECTORY_FILE) {
                         if (!(allowed & FILE_ADD_SUBDIRECTORY)) {
@@ -677,7 +677,7 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                 return nt_status::FILE_IS_A_DIRECTORY;
             }
 
-            auto allowed = ino.get_maximum_access_mask();
+            auto allowed = ino.get_maximum_access_mask(&drw->get());
 
             if ((dispo == FILE_SUPERSEDE && !(allowed & DELETE)) || (dispo != FILE_SUPERSEDE && !(allowed & FILE_WRITE_DATA))) {
                 auto readonly = ino.fs.readonly;
@@ -1080,7 +1080,7 @@ ACCESS_MASK file::get_maximum_access_mask() {
 
     auto& i = static_cast<inode&>(ino);
 
-    return i.get_maximum_access_mask();
+    return i.get_maximum_access_mask(dentry);
 }
 
 extern "C"
@@ -2300,7 +2300,7 @@ NTSTATUS file::rename(span<const uint8_t> buf, ACCESS_MASK access_mask) {
 
     // check would have FILE_ADD_FILE right
 
-    if (!(dest_dir_inode.get_maximum_access_mask() & FILE_ADD_FILE)) {
+    if (!(dest_dir_inode.get_maximum_access_mask(&drw->get()) & FILE_ADD_FILE)) {
         drw->get().release();
         return nt_status::ACCESS_DENIED;
     }
@@ -2498,7 +2498,7 @@ NTSTATUS file::hardlink(span<const uint8_t> buf) {
 
     // check would have FILE_ADD_FILE right
 
-    if (!(dest_dir_inode.get_maximum_access_mask() & FILE_ADD_FILE)) {
+    if (!(dest_dir_inode.get_maximum_access_mask(&drw->get()) & FILE_ADD_FILE)) {
         drw->get().release();
         return nt_status::ACCESS_DENIED;
     }
@@ -4605,8 +4605,12 @@ ACCESS_MASK inode_maximum_access_mask(uint32_t mode, uid_t uid, gid_t gid) {
     if (read)
         ret |= file::generic_read;
 
-    if (write || has_restore_privilege)
+    if (write || has_restore_privilege) {
         ret |= file::generic_write;
+
+        if (S_ISDIR(mode))
+            ret |= FILE_DELETE_CHILD;
+    }
 
     if (execute)
         ret |= file::generic_execute;
@@ -4615,7 +4619,7 @@ ACCESS_MASK inode_maximum_access_mask(uint32_t mode, uid_t uid, gid_t gid) {
         ret |= file::generic_read;
 
     if (has_restore_privilege)
-        ret |= WRITE_DAC | WRITE_OWNER;
+        ret |= WRITE_DAC | WRITE_OWNER | DELETE;
 
     if ((has_backup_privilege || has_restore_privilege) && mode & (S_IXUSR | S_IXGRP | S_IXOTH))
         ret |= FILE_EXECUTE;

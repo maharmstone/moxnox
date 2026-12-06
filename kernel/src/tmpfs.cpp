@@ -77,7 +77,7 @@ public:
     nt_status fs_control(uint32_t code, span<const uint8_t> inbuf,
                          span<uint8_t> outbuf, uint32_t& retlen,
                          dentry* dentry, ACCESS_MASK access_mask) override;
-    ACCESS_MASK get_maximum_access_mask() override;
+    ACCESS_MASK get_maximum_access_mask(dentry* dentry) override;
 
     tmpfs_filesystem& fs; // FIXME - use reference in ::inode
     uint64_t otime, atime;
@@ -853,11 +853,13 @@ nt_status tmpfs_inode::rename(::dentry& dentry, ::dentry& dest_dir,
 
         auto& victim_ino = static_cast<tmpfs_inode&>(victim.get());
 
-        if (!(victim_ino.get_maximum_access_mask() & DELETE))
-            return nt_status::ACCESS_DENIED;
-
         if (&victim_ino == fs.root_inode)
             return nt_status::ACCESS_DENIED;
+
+        if (!(victim_ino.get_maximum_access_mask(nullptr) & DELETE)) {
+            if (!(dst_parent_ino.get_maximum_access_mask(nullptr) & FILE_DELETE_CHILD))
+                return nt_status::ACCESS_DENIED;
+        }
 
         {
             lock_guard lg2(victim_ino.inode_lock);
@@ -1202,8 +1204,10 @@ nt_status tmpfs_inode::hardlink(::dentry& dentry, ::dentry& dest_dir,
 
         auto& victim_ino = static_cast<tmpfs_inode&>(victim.get());
 
-        if (!(victim_ino.get_maximum_access_mask() & DELETE))
-            return nt_status::ACCESS_DENIED;
+        if (!(victim_ino.get_maximum_access_mask(nullptr) & DELETE)) {
+            if (!(dst_parent_ino.get_maximum_access_mask(nullptr) & FILE_DELETE_CHILD))
+                return nt_status::ACCESS_DENIED;
+        }
 
         {
             lock_guard lg2(victim_ino.inode_lock);
@@ -1431,7 +1435,7 @@ nt_status tmpfs_inode::query_lx_information(span<uint8_t> buffer, uint64_t& retl
     return nt_status::SUCCESS;
 }
 
-ACCESS_MASK tmpfs_inode::get_maximum_access_mask() {
+ACCESS_MASK tmpfs_inode::get_maximum_access_mask(dentry* dentry) {
     uint32_t mode;
     uid_t uid;
     gid_t gid;
@@ -1445,6 +1449,11 @@ ACCESS_MASK tmpfs_inode::get_maximum_access_mask() {
     }
 
     auto ret = inode_maximum_access_mask(mode, uid, gid);
+
+    if (!(ret & DELETE) && !fs.readonly && dentry && dentry->parent) {
+        if (dentry->parent->inode->get_maximum_access_mask(nullptr) & FILE_DELETE_CHILD)
+            ret |= DELETE;
+    }
 
     if (fs.readonly)
         ret &= ~(FILE_WRITE_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | FILE_APPEND_DATA | DELETE);

@@ -79,7 +79,7 @@ public:
         return nt_status::NOT_SUPPORTED;
     }
 
-    ACCESS_MASK get_maximum_access_mask() override;
+    ACCESS_MASK get_maximum_access_mask(dentry*) override;
 
     devfs_filesystem& fs; // FIXME - use reference in ::inode
     list_entry le;
@@ -522,6 +522,6 @@ nt_status devfs_inode::query_lx_information(span<uint8_t> buffer, uint64_t& retl
     return nt_status::SUCCESS;
 }
 
-ACCESS_MASK devfs_inode::get_maximum_access_mask() {
+ACCESS_MASK devfs_inode::get_maximum_access_mask(dentry*) {
     return file::generic_read | FILE_TRAVERSE;
 }
