@@ -57,7 +57,11 @@ static const string_view default_config = R"({
             "group": "root",
             "name": "root",
             "shell": "/bin/bash.exe",
-            "uid": 0
+            "uid": 0,
+            "privileges": [
+                "backup",
+                "restore"
+            ]
         },
         {
             "dir": "/",
@@ -873,6 +877,17 @@ static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members
     return true;
 }
 
+static optional<LUID> lookup_privilege(string_view sv) {
+    if (sv == "create_token")
+        return LUID{ 2, 0 };
+    else if (sv == "backup")
+        return LUID{ 17, 0 };
+    else if (sv == "restore")
+        return LUID{ 18, 0 };
+
+    return nullopt;
+}
+
 static bool load_users(const json& j) {
     auto uj = j.find("users");
 
@@ -888,6 +903,7 @@ static bool load_users(const json& j) {
         string dir, name, shell;
         uid_t uid;
         gid_t gid;
+        vector<LUID> privs;
 
         if (u.type() != json::value_t::object) {
             print_stderr("config data $.users[] was not an object\n");
@@ -975,6 +991,37 @@ static bool load_users(const json& j) {
             return false;
         }
 
+        if (u.contains("privileges")) {
+            auto& v = u.at("privileges");
+
+            if (v.type() != json::value_t::array) {
+                print_stderr("config data $.users[].privileges was not an array\n");
+                return false;
+            }
+
+            for (const auto& p : v) {
+                if (p.type() != json::value_t::string) {
+                    print_stderr("config data $.users[].privileges[] was not a string\n");
+                    return false;
+                }
+
+                auto priv = lookup_privilege((string)p);
+                if (!priv) {
+                    print_stderr("config data $.users[].privileges[] had unknown value \"{}\"\n", string_view((string)p));
+                    return false;
+                }
+
+                for (size_t i = 0; i < privs.size(); i++) {
+                    if (privs[i].LowPart == priv->LowPart && privs[i].HighPart == priv->HighPart) {
+                        print_stderr("config data $.users[].privileges[] had duplicate value\n");
+                        return false;
+                    }
+                }
+
+                privs.emplace_back(*priv);
+            }
+        }
+
         auto s = user{
             .name = name,
             .dir = dir,
@@ -982,6 +1029,7 @@ static bool load_users(const json& j) {
             .gid = gid,
             .groups = {},
             .password = "",
+            .privs = privs,
         };
 
         if (users.contains(uid)) {

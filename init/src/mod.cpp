@@ -6,6 +6,7 @@ module;
 
 export module init;
 
+import nt;
 import unique_handle;
 
 using namespace std;
@@ -17,6 +18,7 @@ export struct user {
     gid_t gid;
     vector<gid_t> groups;
     string password;
+    vector<LUID> privs;
 };
 
 export struct group {

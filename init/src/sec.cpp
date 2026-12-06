@@ -389,7 +389,6 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
     LUID auth_id = { 0, 0 };
     LARGE_INTEGER exp_time;
     unique_handle token;
-    TOKEN_PRIVILEGES privs;
     TOKEN_SOURCE source;
     TOKEN_USER user;
     unique_ptr<char[]> pwdbuf;
@@ -398,6 +397,7 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
     TOKEN_PRIMARY_GROUP primary_group;
     MAX_SID user_sid, group_sid;
     unique_ptr<uint8_t[]> replybuf;
+    unique_ptr<uint8_t[]> privsbuf;
 
     // FIXME - require other side to have privilege in order to do this?
 
@@ -467,7 +467,18 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
         tg.Groups[i].Attributes = 0;
     }
 
-    privs.PrivilegeCount = 0;
+    privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (u.privs.size() * sizeof(LUID_AND_ATTRIBUTES))]);
+    if (!privsbuf)
+        return false;
+
+    auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
+
+    privs.PrivilegeCount = (uint32_t)u.privs.size();
+
+    for (size_t i = 0; i < u.privs.size(); i++) {
+        privs.Privileges[i].Luid = u.privs[i];
+        privs.Privileges[i].Attributes = 0;
+    }
 
     primary_group.PrimaryGroup = (SID*)&group_sid;
 
