@@ -22,6 +22,7 @@ import handle;
 import vfs;
 import rwsem;
 import process;
+import token;
 
 using namespace std;
 
@@ -77,6 +78,7 @@ struct socket_buffer<unix_socket_type::stream> {
     size_t buf_unread = 0;
     size_t buf_write_pos = 0;
     list_entry sent_fds = { &sent_fds, &sent_fds };
+    object_ref token;
 };
 
 template<unix_socket_type TYPE>
@@ -96,6 +98,7 @@ struct sock_msg<unix_socket_type::dgram> {
     size_t size;
     list_entry sent_fds = { &sent_fds, &sent_fds };
     unique_ptr<char[]> name;
+    object_ref token;
     uint8_t buf[];
 };
 
@@ -125,6 +128,7 @@ template<>
 struct socket_buffer<unix_socket_type::seqpacket> {
     list_entry msgs = { &msgs, &msgs };
     size_t msgs_unread = 0;
+    object_ref token;
 };
 
 template<unix_socket_type TYPE>
@@ -251,6 +255,11 @@ nt_status create_new_unix_socket(object_ref& ref, int type) {
             }
 
             ref = object_ref{*s};
+
+            auto token = get_thread_token();
+
+            swap(s->buf.token, token);
+
             break;
         }
 
@@ -273,6 +282,11 @@ nt_status create_new_unix_socket(object_ref& ref, int type) {
             }
 
             ref = object_ref{*s};
+
+            auto token = get_thread_token();
+
+            swap(s->buf.token, token);
+
             break;
         }
 
@@ -823,20 +837,26 @@ nt_status unix_socket<TYPE>::do_sendto(span<const span<const uint8_t>> v, int fl
         memcpy_vec(msg->buf, v, top, vec_size);
 
         if constexpr (TYPE == unix_socket_type::dgram) {
-            lock_guard lock(state_lock);
+            auto token = get_thread_token();
 
-            if (bind_name) {
-                auto len = strlen(bind_name.get());
+            swap(msg->token, token);
 
-                msg->name.reset(new char[len + 1]);
-                if (!msg->name) {
-                    print("new failed\n");
-                    delete msg;
-                    return nt_status::INSUFFICIENT_RESOURCES;
+            {
+                lock_guard lock(state_lock);
+
+                if (bind_name) {
+                    auto len = strlen(bind_name.get());
+
+                    msg->name.reset(new char[len + 1]);
+                    if (!msg->name) {
+                        print("new failed\n");
+                        delete msg;
+                        return nt_status::INSUFFICIENT_RESOURCES;
+                    }
+
+                    memcpy(msg->name.get(), bind_name.get(), len);
+                    msg->name[len] = 0;
                 }
-
-                memcpy(msg->name.get(), bind_name.get(), len);
-                msg->name[len] = 0;
             }
         }
     }
@@ -1401,6 +1421,13 @@ nt_status unix_socket<TYPE>::do_connect(const sockaddr* addr, size_t addrlen) {
             }
 
             {
+                auto& tk = static_cast<token&>(serv.buf.token.get());
+
+                tk.acquire();
+                newsock->buf.token = object_ref{tk};
+            }
+
+            {
                 lock_guard lock1(state_lock);
 
                 {
@@ -1844,7 +1871,7 @@ nt_status unix_socket<TYPE>::shutdown(int how) {
 }
 
 nt_status create_unix_socket_pair(int type, object_ref& ref1, object_ref& ref2) {
-    auto func = [&ref1, &ref2]<unix_socket_type TYPE>() -> nt_status{
+    auto func = [&ref1, &ref2]<unix_socket_type TYPE>() -> nt_status {
         auto s1 = new unix_socket<TYPE>;
         if (!s1) {
             print("new failed\n");
@@ -1871,6 +1898,15 @@ nt_status create_unix_socket_pair(int type, object_ref& ref1, object_ref& ref2) 
 
         s1->acquire();
         s2->acquire();
+
+        if constexpr (TYPE == unix_socket_type::stream || TYPE == unix_socket_type::seqpacket) {
+            auto token = get_thread_token();
+
+            token.get().acquire();
+
+            s1->buf.token = object_ref{token.get()};
+            swap(s2->buf.token, token);
+        }
 
         return nt_status::SUCCESS;
     };
