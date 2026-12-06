@@ -120,6 +120,8 @@ public:
     nt_status wait_for_signal(span<const uint8_t> buffer);
     nt_status query_signals_pending(span<uint8_t> buffer, uint32_t& return_length,
                                     ACCESS_MASK access_mask);
+    nt_status set_impersonation_token(span<const uint8_t> buffer,
+                                      ACCESS_MASK access_mask);
     void break_apc_waits();
     void alert();
 
@@ -161,6 +163,10 @@ public:
     bool woken_by_alert = false;
     bool woken_by_apc = false;
     bool detached = false;
+
+    spinlock token_lock;
+    object_ref impersonation_token;
+
 #ifdef __x86_64__
     xsave_area xsave; // must be last
 #endif

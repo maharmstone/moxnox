@@ -1430,11 +1430,47 @@ static nt_status do_poll(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
+nt_status thread::set_impersonation_token(span<const uint8_t> buffer,
+                                          ACCESS_MASK access_mask) {
+    nt_status status;
+    object_ref obj;
+
+    if (!(access_mask & THREAD_SET_THREAD_TOKEN))
+        return nt_status::ACCESS_DENIED;
+
+    if (buffer.size() != sizeof(HANDLE))
+        return nt_status::INVALID_PARAMETER;
+
+    auto h = *(HANDLE*)buffer.data();
+
+    if (h != 0) {
+        status = deref_handle_check(h, object_type::token, TOKEN_IMPERSONATE,
+                                    obj);
+        if (!success(status))
+            return status;
+
+        auto& tk = static_cast<token&>(obj.get());
+
+        if (tk.token_type != TOKEN_TYPE::Impersonation)
+            return nt_status::BAD_TOKEN_TYPE;
+    }
+
+    {
+        lock_guard lock(token_lock);
+        swap(impersonation_token, obj);
+    }
+
+    return nt_status::SUCCESS;
+}
+
 nt_status thread::set_information(THREAD_INFORMATION_CLASS info_class,
                                   span<const uint8_t> buffer,
                                   ACCESS_MASK access_mask) {
     switch (info_class) {
         using enum THREAD_INFORMATION_CLASS;
+
+        case ImpersonationToken:
+            return set_impersonation_token(buffer, access_mask);
 
         case MoxnoxSetPendingSignal:
             return set_pending_signal(buffer, access_mask);
