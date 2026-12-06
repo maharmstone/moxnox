@@ -526,11 +526,112 @@ ACCESS_MASK token::get_maximum_access_mask() {
 }
 
 extern "C"
-nt_status NtDuplicateToken(HANDLE /*existing_token*/, ACCESS_MASK /*desired_access*/,
+nt_status NtDuplicateToken(HANDLE existing_token, ACCESS_MASK desired_access,
                            const OBJECT_ATTRIBUTES* /*object_attributes*/,
-                           bool /*effective_only*/, TOKEN_TYPE /*token_type*/,
-                           HANDLE* /*new_token*/) {
-    // FIXME
+                           bool effective_only, TOKEN_TYPE token_type,
+                           HANDLE* new_token) {
+    nt_status status;
+    object_ref obj;
 
-    return nt_status::NOT_IMPLEMENTED;
+    // FIXME - impersonation level in object_attributes
+
+    // effective_only is mistakenly called impersonation_level on Wine
+
+    status = deref_handle_check(existing_token, object_type::token,
+                                TOKEN_DUPLICATE, obj);
+    if (!success(status))
+        return status;
+
+    auto& tk = static_cast<token&>(obj.get());
+
+    return tk.duplicate(desired_access, effective_only, token_type, new_token);
+}
+
+static object_ref copy_token(token& orig) {
+    auto tk = new token;
+    if (!tk) {
+        print("new failed\n");
+        return {};
+    }
+
+    object_ref obj{*tk};
+
+    tk->token_type = orig.token_type;
+    tk->num_privs = orig.num_privs;
+    tk->user = orig.user;
+    tk->num_groups = orig.num_groups;
+    tk->primary_group = orig.primary_group;
+    tk->owner = orig.owner;
+
+    if (tk->num_privs != 0) {
+        tk->privs.reset(new LUID[tk->num_privs]);
+        if (!tk->privs) {
+            print("new failed\n");
+            return {};
+        }
+
+        memcpy(tk->privs.get(), orig.privs.get(), tk->num_privs * sizeof(LUID));
+    }
+
+    if (tk->num_groups != 0) {
+        tk->groups.reset(new MAX_SID[tk->num_groups]);
+        if (!tk->groups) {
+            print("new failed\n");
+            return {};
+        }
+
+        memcpy(tk->groups.get(), orig.groups.get(),
+               tk->num_groups * sizeof(MAX_SID));
+    }
+
+    return obj;
+}
+
+nt_status token::duplicate(ACCESS_MASK desired_access, bool /*effective_only*/,
+                           TOKEN_TYPE token_type, HANDLE* new_token) {
+    auto& t = *get_current_thread();
+    bool maximum_allowed = false;
+    nt_status status;
+
+    // FIXME - effective_only
+
+    if (desired_access & MAXIMUM_ALLOWED) {
+        maximum_allowed = true;
+        desired_access &= ~MAXIMUM_ALLOWED;
+    }
+
+    status = resolve_access_mask<token>(desired_access);
+    if (!success(status))
+        return status;
+
+    if (token_type != TOKEN_TYPE::Primary && token_type != TOKEN_TYPE::Impersonation)
+        return nt_status::BAD_TOKEN_TYPE;
+
+    auto obj = copy_token(*this);
+    if (!obj)
+        return nt_status::INSUFFICIENT_RESOURCES;
+
+    auto& tk = static_cast<token&>(obj.get());
+
+    tk.token_type = token_type;
+
+    auto allowed = tk.get_maximum_access_mask();
+
+    if (maximum_allowed)
+        desired_access |= allowed;
+
+    if (desired_access & ~allowed)
+        return nt_status::ACCESS_DENIED;
+
+    // FIXME - only grant TOKEN_ASSIGN_PRIMARY if have assign primary token privilege
+
+    handle_t h;
+
+    status = t.proc->add_handle(tk, desired_access, true, h);
+    if (!success(status))
+        return status;
+
+    *new_token = h;
+
+    return nt_status::SUCCESS;
 }
