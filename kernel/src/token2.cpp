@@ -652,3 +652,30 @@ nt_status token::duplicate(ACCESS_MASK desired_access, bool /*effective_only*/,
 
     return nt_status::SUCCESS;
 }
+
+extern "C"
+void trace_NtOpenThreadToken(uintptr_t* args) {
+    auto thread_handle = (HANDLE)args[0];
+    auto desired_access = (ACCESS_MASK)args[1];
+    auto open_as_self = (bool)args[2];
+
+    start_deferred_print();
+
+    print("NtOpenThreadToken: thread_handle = ");
+    print_handle(thread_handle);
+    print(", desired_access = ");
+    print_access_mask(desired_access);
+    print(", open_as_self = {}\n", open_as_self ? "true" : "false");
+
+    end_deferred_print();
+}
+
+extern "C"
+nt_status NtOpenThreadToken(HANDLE thread_handle, ACCESS_MASK desired_access,
+                            bool open_as_self, HANDLE* /*token_handle*/) {
+    TRACE3("NtOpenThreadToken", thread_handle, desired_access, open_as_self);
+
+    // FIXME
+
+    return nt_status::NOT_IMPLEMENTED;
+}

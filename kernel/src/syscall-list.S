@@ -96,7 +96,7 @@ syscall_func "NtOpenSection", 3
 syscall_stub "NtOpenSemaphore"
 syscall_stub "NtOpenSymbolicLinkObject"
 syscall_stub "NtOpenThread"
-syscall_stub "NtOpenThreadToken"
+syscall_func "NtOpenThreadToken", 4
 syscall_stub "NtOpenTimer"
 syscall_stub "NtPlugPlayControl"
 syscall_stub "NtPrivilegeCheck"

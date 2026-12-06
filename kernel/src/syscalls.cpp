@@ -2492,6 +2492,22 @@ nt_status user_NtDuplicateToken(HANDLE existing_token, ACCESS_MASK desired_acces
 }
 
 extern "C"
+nt_status user_NtOpenThreadToken(HANDLE thread_handle, ACCESS_MASK desired_access,
+                                 bool open_as_self, HANDLE* token_handle) {
+    nt_status status;
+    HANDLE h;
+
+    status = NtOpenThreadToken(thread_handle, desired_access, open_as_self, &h);
+    if (!success(status))
+        return status;
+
+    if (!copy_to_process(token_handle, &h, sizeof(HANDLE)))
+        status = nt_status::ACCESS_VIOLATION;
+
+    return status;
+}
+
+extern "C"
 uint64_t maybe_yield_after_syscall(uint64_t syscall_ret) {
     // interrupts are disabled and sync_lock held
 

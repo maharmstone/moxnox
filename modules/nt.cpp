@@ -2050,6 +2050,8 @@ NTSTATUS NtDuplicateToken(HANDLE existing_token, ACCESS_MASK desired_access,
                           const OBJECT_ATTRIBUTES* object_attributes,
                           bool effective_only, TOKEN_TYPE token_type,
                           HANDLE* new_token);
+NTSTATUS NtOpenThreadToken(HANDLE thread_handle, ACCESS_MASK desired_access,
+                           bool open_as_self, HANDLE* token_handle);
 };
 
 };
