@@ -672,10 +672,61 @@ void trace_NtOpenThreadToken(uintptr_t* args) {
 
 extern "C"
 nt_status NtOpenThreadToken(HANDLE thread_handle, ACCESS_MASK desired_access,
-                            bool open_as_self, HANDLE* /*token_handle*/) {
+                            bool open_as_self, HANDLE* token_handle) {
+    auto& t = *get_current_thread();
+    nt_status status;
+    bool maximum_allowed = false;
+    object_ref threadobj, tokenobj;
+
+    // FIXME - open_as_self
+
     TRACE3("NtOpenThreadToken", thread_handle, desired_access, open_as_self);
 
-    // FIXME
+    status = deref_handle_check(thread_handle, object_type::thread,
+                                THREAD_QUERY_INFORMATION, threadobj);
+    if (!success(status))
+        return status;
 
-    return nt_status::NOT_IMPLEMENTED;
+    auto& thread = static_cast<::thread&>(threadobj.get());
+
+    if (desired_access & MAXIMUM_ALLOWED) {
+        maximum_allowed = true;
+        desired_access &= ~MAXIMUM_ALLOWED;
+    }
+
+    status = resolve_access_mask<token>(desired_access);
+    if (!success(status))
+        return status;
+
+    {
+        lock_guard lock(thread.token_lock);
+
+        if (!thread.impersonation_token)
+            return nt_status::NO_TOKEN;
+
+        auto& tk = static_cast<token&>(thread.impersonation_token.get());
+
+        tk.acquire();
+        tokenobj = tk;
+    }
+
+    auto& tk = static_cast<token&>(tokenobj.get());
+
+    auto allowed = tk.get_maximum_access_mask();
+
+    if (maximum_allowed)
+        desired_access |= allowed;
+
+    if (desired_access & ~allowed)
+        return nt_status::ACCESS_DENIED;
+
+    handle_t h;
+
+    status = t.proc->add_handle(tk, desired_access, true, h);
+    if (!success(status))
+        return status;
+
+    *token_handle = h;
+
+    return nt_status::SUCCESS;
 }
