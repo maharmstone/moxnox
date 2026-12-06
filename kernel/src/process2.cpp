@@ -5032,12 +5032,10 @@ ACCESS_MASK process::get_maximum_access_mask() {
 
     // FIXME - do this properly with ACLs
 
-    // FIXME - debug privilege
-
     auto obj = get_thread_token();
     auto& tk = static_cast<::token&>(obj.get());
 
-    if (!sid_equal(tk.user, token.user))
+    if (!sid_equal(tk.user, token.user) && !check_privilege(tk, debug_privilege))
         return PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
 
     ret = valid_access_mask;

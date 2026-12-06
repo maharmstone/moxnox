@@ -16,6 +16,7 @@ using namespace std;
 export constexpr LUID create_token_privilege = { 2, 0 };
 export constexpr LUID backup_privilege = { 17, 0 };
 export constexpr LUID restore_privilege = { 18, 0 };
+export constexpr LUID debug_privilege = { 20, 0 };
 
 export class token : public object {
 public:
