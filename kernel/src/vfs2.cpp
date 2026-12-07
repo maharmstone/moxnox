@@ -3341,16 +3341,21 @@ static nt_status query_information_non_inode_lx(file& f, span<uint8_t> buffer,
     {
         lock_guard lock(name_lock);
 
-        if (!f.ino.name)
+        if (!f.ino.name) {
             fsli.FileId.QuadPart = 0;
-        else
+            fsli.CreationTime.QuadPart = 0;
+            fsli.LastAccessTime.QuadPart = 0;
+            fsli.LastWriteTime.QuadPart = 0;
+            fsli.ChangeTime.QuadPart = 0;
+        } else {
             fsli.FileId.QuadPart = f.ino.name->index;
+            fsli.CreationTime.QuadPart = f.ino.name->creation_time;
+            fsli.LastAccessTime.QuadPart = f.ino.name->creation_time;
+            fsli.LastWriteTime.QuadPart = f.ino.name->creation_time;
+            fsli.ChangeTime.QuadPart = f.ino.name->creation_time;
+        }
     }
 
-    fsli.CreationTime.QuadPart = 0; // FIXME - should populate with time that object was created?
-    fsli.LastAccessTime.QuadPart = 0;
-    fsli.LastWriteTime.QuadPart = 0;
-    fsli.ChangeTime.QuadPart = 0;
     fsli.AllocationSize.QuadPart = 0;
     fsli.EndOfFile.QuadPart = 0;
     fsli.NumberOfLinks = 1;
