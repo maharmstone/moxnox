@@ -88,10 +88,6 @@ public:
     static constexpr ACCESS_MASK generic_all = SECTION_ALL_ACCESS;
     static constexpr ACCESS_MASK valid_access_mask = SECTION_ALL_ACCESS | SECTION_MAP_EXECUTE_EXPLICIT;
 
-    static constexpr ACCESS_MASK get_maximum_access_mask() {
-        return valid_access_mask;
-    }
-
     void release() {
         if (--refcount == 0)
             delete this;
@@ -106,6 +102,7 @@ public:
     nt_status ioctl(uint32_t code, span<const uint8_t> inbuf,
                     span<uint8_t> outbuf, uintptr_t& written,
                     ACCESS_MASK access_mask);
+    ACCESS_MASK get_maximum_access_mask();
 
     optional<reference_wrapper<file>> file;
     enum section_type type;

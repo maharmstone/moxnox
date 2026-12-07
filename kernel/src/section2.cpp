@@ -10,6 +10,7 @@ module;
 #include <string_view>
 #include <stddef.h>
 #include <stdint.h>
+#include <sys/stat.h>
 #include "trace.h"
 
 module section;
@@ -25,6 +26,8 @@ import crt;
 import process;
 import handle;
 import trace;
+import token;
+import secctl;
 
 using namespace std;
 
@@ -1334,8 +1337,6 @@ NTSTATUS NtOpenSection(HANDLE* section_handle, ACCESS_MASK desired_access,
     if (!p)
         return nt_status::INVALID_PARAMETER;
 
-    // FIXME - check permissions (also handle MAXIMUM_ALLOWED)
-
     if (!object_attributes || !section_handle)
         return nt_status::INVALID_PARAMETER;
 
@@ -1412,4 +1413,93 @@ nt_status section::ioctl(uint32_t code, span<const uint8_t> inbuf,
         else
             return nt_status::NOT_SUPPORTED;
     }, get_cache());
+}
+
+static ACCESS_MASK mode_to_access_mask(uint32_t mode, uid_t uid, gid_t gid) {
+    bool is_owner = false, is_group = false;
+    bool read, write, execute;
+    ACCESS_MASK ret = READ_CONTROL | FILE_READ_ATTRIBUTES | SYNCHRONIZE;
+    auto token = get_thread_token();
+    auto& tk = static_cast<::token&>(token.get());
+
+    bool has_backup_privilege = check_privilege(tk, backup_privilege);
+    bool has_restore_privilege = check_privilege(tk, restore_privilege);
+
+    if (uid != UID_NOBODY) {
+        auto sid = uid_to_sid(uid);
+
+        is_owner = sid_equal(tk.user, sid);
+
+        if (!is_owner) {
+            for (size_t i = 0; i < tk.num_groups; i++) {
+                if (sid_equal(tk.groups[i], sid)) {
+                    is_owner = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (gid != GID_NOBODY) {
+        auto sid = gid_to_sid(gid);
+
+        for (size_t i = 0; i < tk.num_groups; i++) {
+            if (sid_equal(tk.groups[i], sid)) {
+                is_group = true;
+                break;
+            }
+        }
+    }
+
+    if (is_owner) {
+        read = mode & S_IRUSR;
+        write = mode & S_IWUSR;
+        execute = mode & S_IXUSR;
+
+        ret |= WRITE_DAC;
+    } else if (is_group) {
+        read = mode & S_IRGRP;
+        write = mode & S_IWGRP;
+        execute = mode & S_IXGRP;
+    } else {
+        read = mode & S_IROTH;
+        write = mode & S_IWOTH;
+        execute = mode & S_IXOTH;
+    }
+
+    if (read || has_backup_privilege)
+        ret |= section::generic_read;
+
+    if (write || has_restore_privilege)
+        ret |= section::generic_write;
+
+    if (execute)
+        ret |= section::generic_execute;
+
+    if (has_restore_privilege)
+        ret |= WRITE_DAC | WRITE_OWNER;
+
+    return ret;
+}
+
+ACCESS_MASK section::get_maximum_access_mask() {
+    name_entry* ne;
+
+    {
+        lock_guard lock(name_lock);
+
+        ne = name;
+
+        if (ne)
+            ne->acquire();
+    }
+
+    if (ne) {
+        auto ret = mode_to_access_mask(ne->mode, ne->uid, ne->gid);
+
+        ne->release();
+
+        return ret;
+    } else
+        return valid_access_mask;
 }
