@@ -419,6 +419,9 @@ void create_boot_framebuffer_section() {
         s->release();
         return;
     }
+
+    // FIXME - proper permissions
+    s->name->mode = 0666;
 }
 
 void create_other_framebuffer_section() {
@@ -450,6 +453,9 @@ void create_other_framebuffer_section() {
         s->release();
         return;
     }
+
+    // FIXME - proper permissions
+    s->name->mode = 0666;
 }
 
 template<bool BOOT>
