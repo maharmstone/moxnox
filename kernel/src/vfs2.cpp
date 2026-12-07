@@ -2623,9 +2623,44 @@ nt_status file::set_non_block(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
-static nt_status set_information_non_inode(file& /*f*/, span<uint8_t> /*buf*/,
+static nt_status do_non_inode_fchmod(file& f, span<uint8_t> buf,
+                                     ACCESS_MASK access_mask) {
+    name_entry* ne;
+
+    static const uint32_t MASK = 0xfff;
+
+    if (!(access_mask & WRITE_DAC))
+        return nt_status::ACCESS_DENIED;
+
+    if (buf.size() < sizeof(uint32_t))
+        return nt_status::BUFFER_TOO_SMALL;
+
+    {
+        lock_guard lock(name_lock);
+
+        if (!f.ino.name)
+            return nt_status::INVALID_PARAMETER;
+
+        ne = f.ino.name;
+        ne->acquire();
+    }
+
+    auto v = *(uint32_t*)buf.data();
+
+    v &= MASK;
+
+    // FIXME - needs lock? or atomic?
+    ne->mode &= ~MASK;
+    ne->mode |= v;
+
+    ne->release();
+
+    return nt_status::SUCCESS;
+}
+
+static nt_status set_information_non_inode(file& f, span<uint8_t> buf,
                                            FILE_INFORMATION_CLASS file_information_class,
-                                           ACCESS_MASK /*access_mask*/) {
+                                           ACCESS_MASK access_mask) {
     switch (file_information_class) {
         using enum FILE_INFORMATION_CLASS;
 
@@ -2634,8 +2669,7 @@ static nt_status set_information_non_inode(file& /*f*/, span<uint8_t> /*buf*/,
             return nt_status::SUCCESS;
 
         case MoxnoxFchmod:
-            // FIXME
-            return nt_status::SUCCESS;
+            return do_non_inode_fchmod(f, buf, access_mask);
 
         default:
             print("set_information_non_inode: unhandled file information class {}\n",
