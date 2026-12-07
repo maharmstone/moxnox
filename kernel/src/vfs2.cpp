@@ -3263,7 +3263,7 @@ static nt_status query_name(dentry& dentry, span<uint8_t> buf, uint64_t& retlen)
     }
 }
 
-static nt_status query_information_non_inode_basic(span<uint8_t> buffer,
+static nt_status query_information_non_inode_basic(file& f, span<uint8_t> buffer,
                                                    uint64_t& retlen,
                                                    ACCESS_MASK access_mask) {
     if (!(access_mask & FILE_READ_ATTRIBUTES))
@@ -3274,11 +3274,22 @@ static nt_status query_information_non_inode_basic(span<uint8_t> buffer,
 
     auto& fbi = *(FILE_BASIC_INFORMATION*)buffer.data();
 
-    // FIXME - should populate with time that object was created?
-    fbi.CreationTime.QuadPart = 0;
-    fbi.LastAccessTime.QuadPart = 0;
-    fbi.LastWriteTime.QuadPart = 0;
-    fbi.ChangeTime.QuadPart = 0;
+    {
+        lock_guard lock(name_lock);
+
+        if (!f.ino.name) {
+            fbi.CreationTime.QuadPart = 0;
+            fbi.LastAccessTime.QuadPart = 0;
+            fbi.LastWriteTime.QuadPart = 0;
+            fbi.ChangeTime.QuadPart = 0;
+        } else {
+            fbi.CreationTime.QuadPart = f.ino.name->creation_time;
+            fbi.LastAccessTime.QuadPart = f.ino.name->creation_time;
+            fbi.LastWriteTime.QuadPart = f.ino.name->creation_time;
+            fbi.ChangeTime.QuadPart = f.ino.name->creation_time;
+        }
+    }
+
     fbi.FileAttributes = FILE_ATTRIBUTE_DEVICE;
 
     retlen = sizeof(fbi);
@@ -3404,7 +3415,7 @@ static nt_status query_information_non_inode(file& f, span<uint8_t> buf,
         using enum FILE_INFORMATION_CLASS;
 
         case BasicInformation:
-            return query_information_non_inode_basic(buf, retlen, access_mask);
+            return query_information_non_inode_basic(f, buf, retlen, access_mask);
 
         case StandardInformation:
             return query_information_non_inode_standard(buf, retlen);
