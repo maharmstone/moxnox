@@ -58,6 +58,8 @@ export bool create_dev_tty() {
         return false;
     }
 
+    pptr->name->mode = 0666;
+
     return true;
 }
 
@@ -77,6 +79,13 @@ nt_status tty_chardev::userspace_open(object_ref& objref) {
     }
 
     object_ref r{*terminal};
+
+    {
+        lock_guard lock(name_lock);
+
+        name->acquire();
+        terminal->name = name;
+    }
 
     objref.swap(r);
 
