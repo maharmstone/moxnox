@@ -287,6 +287,7 @@ export class evdev_context {
 public:
     evdev_context(chardev& p) : p(p) {
         p.acquire();
+        p.handle_count++;
 
         id = ++next_keyboard_id;
 
@@ -302,6 +303,7 @@ public:
             remove_entry_list(this->le);
         }
 
+        handle_closed(p, nullptr);
         p.release();
     }
 

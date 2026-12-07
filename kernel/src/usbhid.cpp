@@ -2786,21 +2786,30 @@ nt_status usb_hid_device::ioctl_get_absinfo(span<const uint8_t> inbuf,
 }
 
 void usb_hid_device::removal() {
-    sync_lock sl;
-    lock_guard lock1(sl);
-    lock_guard lock2(client_lock);
+    remove_object_name(*this);
 
-    for (auto le = clients.next; le != &clients; le = le->next) {
-        auto& c = containing_record<evdev_device_client>(le);
+    if (kc) {
+        kc->unregister();
+        kc = nullptr;
+    }
 
-        if (!c.hangup) {
-            c.hangup = true;
-            wake_up_waiters(c.waiters, WAIT_TYPE_HANGUP);
-        }
+    {
+        sync_lock sl;
+        lock_guard lock1(sl);
+        lock_guard lock2(client_lock);
 
-        if (!c.signalled) {
-            c.signalled = true;
-            wake_up_waiters(c.waiters, WAIT_TYPE_READING);
+        for (auto le = clients.next; le != &clients; le = le->next) {
+            auto& c = containing_record<evdev_device_client>(le);
+
+            if (!c.hangup) {
+                c.hangup = true;
+                wake_up_waiters(c.waiters, WAIT_TYPE_HANGUP);
+            }
+
+            if (!c.signalled) {
+                c.signalled = true;
+                wake_up_waiters(c.waiters, WAIT_TYPE_READING);
+            }
         }
     }
 }
