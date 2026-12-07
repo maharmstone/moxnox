@@ -30,6 +30,7 @@ import kernel_time_page;
 import config;
 import disable_interrupts;
 import vec;
+import objects;
 
 #ifdef __aarch64__
 import aarch64;
@@ -792,6 +793,15 @@ nt_status evdev_device::userspace_open(object_ref& objref) {
     if (!c) {
         print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;
+    }
+
+    {
+        lock_guard lock(name_lock);
+
+        if (name) {
+            name->acquire();
+            c->name = name;
+        }
     }
 
     object_ref r{*c};

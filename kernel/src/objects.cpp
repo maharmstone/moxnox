@@ -4,6 +4,8 @@ module;
 #include <atomic>
 #include <span>
 #include <string_view>
+#include <mutex>
+#include <memory>
 
 export module objects;
 
@@ -118,15 +120,35 @@ nt_status resolve_access_mask(ACCESS_MASK& access_mask) {
 export extern "C++" class object;
 
 export struct name_entry {
+    ~name_entry();
+
+    void acquire() {
+        refcount++;
+    }
+
+    void release() {
+        if (--refcount == 0)
+            delete this;
+    }
+
+    static void* operator new(size_t size, size_t extra) {
+        return ::operator new(size + extra);
+    }
+
+    static void operator delete(void* p) {
+        ::operator delete(p);
+    }
+
     list_entry le;
-    object* obj;
+    atomic<unsigned int> refcount = 1;
+    object* obj = nullptr;
     unsigned int index;
     uint64_t creation_time;
     uid_t uid = 0;
     gid_t gid = 0;
     uint32_t mode = 0644;
     size_t name_len;
-    char name[1];
+    char name[];
 };
 
 export

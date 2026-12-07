@@ -25,13 +25,11 @@ nt_status name_object(object& obj, string_view name, bool persistent) {
     if (name.empty() || name.size() > MAX_NAME_LEN)
         return nt_status::OBJECT_NAME_INVALID;
 
-    auto ne = (name_entry*)malloc(offsetof(name_entry, name) + name.size());
+    auto ne = new (name.size()) name_entry;
     if (!ne) {
         print("Out of memory\n");
         return nt_status::INSUFFICIENT_RESOURCES;
     }
-
-    new (ne) name_entry;
 
     auto cur_time = (uint64_t)kernel_time_page.system_time + kernel_time_page.system_time_offset;
 
@@ -40,7 +38,7 @@ nt_status name_object(object& obj, string_view name, bool persistent) {
     if (obj.name) {
         lock.reset();
         print("Object already has name\n");
-        free(ne);
+        delete ne;
         return nt_status::INTERNAL_ERROR; // FIXME?
     }
 
@@ -52,7 +50,7 @@ nt_status name_object(object& obj, string_view name, bool persistent) {
 
             if (ne2sv == name) {
                 lock.reset();
-                free(ne);
+                delete ne;
                 return nt_status::OBJECT_NAME_COLLISION;
             }
         }
@@ -110,7 +108,7 @@ nt_status open_object(string_view name, object_ref& obj) {
 }
 
 void remove_object_name(object& obj) {
-    name_entry* ne;
+    name_entry* ne = nullptr;
 
     {
         lock_guard lock(name_lock);
@@ -118,14 +116,10 @@ void remove_object_name(object& obj) {
         if (!obj.name)
             return;
 
-        remove_entry_list(obj.name->le);
-
-        ne = obj.name;
-        obj.name = nullptr;
+        swap(obj.name, ne);
     }
 
-    free(ne);
-    object_release(obj);
+    ne->release();
 }
 
 void handle_closed(object& obj, object* proc) {
