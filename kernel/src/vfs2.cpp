@@ -1266,6 +1266,11 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                 return nt_status::ACCESS_DENIED;
         }
 
+        if (!(access_mask & SYNCHRONIZE) && create_options & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT)) {
+            delete f;
+            return nt_status::INVALID_PARAMETER;
+        }
+
         if (access_mask & FILE_READ_DATA)
             f->open_for_reading = true;
 
@@ -1448,6 +1453,9 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
 
         if (access_mask & ~allowed)
             return nt_status::ACCESS_DENIED;
+
+        if (!(access_mask & SYNCHRONIZE) && create_options & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT))
+            return nt_status::INVALID_PARAMETER;
 
         status = p->add_handle(*f, access_mask, shared_okay, h);
         if (!success(status))
