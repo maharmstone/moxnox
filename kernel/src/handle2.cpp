@@ -31,6 +31,8 @@ nt_status name_object(object& obj, string_view name, bool persistent) {
         return nt_status::INSUFFICIENT_RESOURCES;
     }
 
+    new (ne) name_entry;
+
     auto cur_time = (uint64_t)kernel_time_page.system_time + kernel_time_page.system_time_offset;
 
     optional<lock_guard<spinlock>> lock(name_lock);

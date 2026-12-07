@@ -3358,12 +3358,18 @@ static nt_status query_information_non_inode_lx(file& f, span<uint8_t> buffer,
             fsli.LastAccessTime.QuadPart = 0;
             fsli.LastWriteTime.QuadPart = 0;
             fsli.ChangeTime.QuadPart = 0;
+            fsli.LxUid = 0;
+            fsli.LxGid = 0;
+            fsli.LxMode = 0644;
         } else {
             fsli.FileId.QuadPart = f.ino.name->index;
             fsli.CreationTime.QuadPart = f.ino.name->creation_time;
             fsli.LastAccessTime.QuadPart = f.ino.name->creation_time;
             fsli.LastWriteTime.QuadPart = f.ino.name->creation_time;
             fsli.ChangeTime.QuadPart = f.ino.name->creation_time;
+            fsli.LxUid = f.ino.name->uid;
+            fsli.LxGid = f.ino.name->gid;
+            fsli.LxMode = f.ino.name->mode;
         }
     }
 
@@ -3373,27 +3379,25 @@ static nt_status query_information_non_inode_lx(file& f, span<uint8_t> buffer,
     fsli.EffectiveAccess = 0; // FIXME
     fsli.LxFlags = LX_FILE_METADATA_HAS_UID | LX_FILE_METADATA_HAS_GID |
                    LX_FILE_METADATA_HAS_MODE;
-    fsli.LxUid = 0;
-    fsli.LxGid = 0;
 
     switch (f.ino.type) {
         case object_type::chardev: {
             auto& c = static_cast<chardev&>(f.ino);
 
-            fsli.LxMode = (c.is_pipe() ? S_IFIFO : S_IFCHR) | 0644;
+            fsli.LxMode |= c.is_pipe() ? S_IFIFO : S_IFCHR;
             break;
         }
 
         case object_type::volume:
-            fsli.LxMode = S_IFBLK | 0644;
+            fsli.LxMode |= S_IFBLK;
             break;
 
         case object_type::socket:
-            fsli.LxMode = S_IFSOCK | 0777;
+            fsli.LxMode |= S_IFSOCK;
             break;
 
         default:
-            fsli.LxMode = S_IFREG | 0644;
+            fsli.LxMode |= S_IFREG;
             break;
     }
 
