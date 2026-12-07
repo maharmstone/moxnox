@@ -1075,8 +1075,18 @@ void print_create_disposition(uint32_t create_disposition) {
 }
 
 ACCESS_MASK file::get_maximum_access_mask() {
-    if (ino.type != object_type::inode)
+    if (ino.type != object_type::inode) {
+        {
+            lock_guard lock(name_lock);
+
+            if (ino.name) {
+                return inode_maximum_access_mask(ino.name->mode, ino.name->uid,
+                                                 ino.name->gid);
+            }
+        }
+
         return valid_access_mask;
+    }
 
     auto& i = static_cast<inode&>(ino);
 
