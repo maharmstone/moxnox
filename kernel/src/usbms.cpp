@@ -1126,6 +1126,8 @@ static void init_lun(usbms_device& dev, uint8_t lun) {
             print("name_object returned {}\n", status);
             return;
         }
+
+        v.name->mode = 0600;
     }
 
     print("found /dev/{}: {}, block size {}, capacity {}\n",

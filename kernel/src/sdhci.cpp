@@ -1888,6 +1888,8 @@ void sdhci_slot::card_insertion() {
             print("name_object returned {}\n", status);
             return;
         }
+
+        v.name->mode = 0600;
     }
 
     v.sector_size = BLOCK_SIZE;

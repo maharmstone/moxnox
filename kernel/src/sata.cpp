@@ -504,6 +504,8 @@ static void init_sata_device(void* ctx, void* ctx2) {
             goto end;
         }
 
+        dev.name->mode = 0600;
+
         dev.volume_name_len = strlen(name);
         dev.volume_name = (char*)malloc(dev.volume_name_len);
         if (!dev.volume_name) {

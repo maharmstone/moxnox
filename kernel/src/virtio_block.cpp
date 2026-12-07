@@ -462,6 +462,8 @@ void found_virtio_pci_block(pci_device& dev) {
         }
 
         memcpy(v.volume_name, name, v.volume_name_len);
+
+        v.name->mode = 0600;
     }
 
     auto& cfg = *(volatile virtio_blk_config*)(dev.bar[v.dev.device_cfg->bar].data() + v.dev.device_cfg->offset);
@@ -525,6 +527,8 @@ static bool found_virtio_mmio_block(virtio_mmio_device& dev) {
         }
 
         memcpy(v.volume_name, name, v.volume_name_len);
+
+        v.name->mode = 0600;
     }
 
     auto& cfg = *(volatile virtio_blk_config*)(dev.config);

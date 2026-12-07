@@ -261,6 +261,8 @@ bool volume::check_for_partitions() {
                         vfree(buf, bufsize);
                         return false;
                     }
+
+                    partdev->name->mode = 0600;
                 }
             }
 
