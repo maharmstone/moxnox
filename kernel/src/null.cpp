@@ -54,6 +54,8 @@ export bool create_dev_null() {
         return false;
     }
 
+    pptr->name->mode = 0666;
+
     return true;
 }
 
