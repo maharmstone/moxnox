@@ -2623,6 +2623,41 @@ nt_status file::set_non_block(span<const uint8_t> buffer) {
     return nt_status::SUCCESS;
 }
 
+static nt_status do_non_inode_fchown(file& f, span<const uint8_t> buf,
+                                     ACCESS_MASK access_mask) {
+    name_entry* ne;
+
+    if (!(access_mask & WRITE_OWNER))
+        return nt_status::ACCESS_DENIED;
+
+    if (buf.size() < sizeof(MN_FCHOWN))
+        return nt_status::BUFFER_TOO_SMALL;
+
+    {
+        lock_guard lock(name_lock);
+
+        if (!f.ino.name)
+            return nt_status::INVALID_PARAMETER;
+
+        ne = f.ino.name;
+        ne->acquire();
+    }
+
+    auto& params = *(MN_FCHOWN*)buf.data();
+
+    // FIXME - need lock?
+
+    if (params.uid != 0xffffffff)
+        ne->uid = params.uid;
+
+    if (params.gid != 0xffffffff)
+        ne->gid = params.gid;
+
+    ne->release();
+
+    return nt_status::SUCCESS;
+}
+
 static nt_status do_non_inode_fchmod(file& f, span<uint8_t> buf,
                                      ACCESS_MASK access_mask) {
     name_entry* ne;
@@ -2665,8 +2700,7 @@ static nt_status set_information_non_inode(file& f, span<uint8_t> buf,
         using enum FILE_INFORMATION_CLASS;
 
         case MoxnoxFchown:
-            // FIXME
-            return nt_status::SUCCESS;
+            return do_non_inode_fchown(f, buf, access_mask);
 
         case MoxnoxFchmod:
             return do_non_inode_fchmod(f, buf, access_mask);
