@@ -125,6 +125,7 @@ constexpr int _SO_SNDTIMEO = SO_SNDTIMEO;
 constexpr int _SO_RCVTIMEO = SO_RCVTIMEO;
 constexpr int _SO_ERROR = SO_ERROR;
 constexpr int _SO_TYPE = SO_TYPE;
+constexpr int _SO_MN_GET_TOKEN = SO_MN_GET_TOKEN;
 
 constexpr int _AI_PASSIVE = AI_PASSIVE;
 constexpr int _AI_CANONNAME = AI_CANONNAME;
@@ -372,6 +373,7 @@ constexpr int EAI_OVERFLOW = _EAI_OVERFLOW;
 #undef SO_RCVTIMEO
 #undef SO_ERROR
 #undef SO_TYPE
+#undef SO_MN_GET_TOKEN
 
 constexpr int SO_DEBUG = _SO_DEBUG;
 constexpr int SO_ACCEPTCONN = _SO_ACCEPTCONN;
@@ -390,6 +392,7 @@ constexpr int SO_SNDTIMEO = _SO_SNDTIMEO;
 constexpr int SO_RCVTIMEO = _SO_RCVTIMEO;
 constexpr int SO_ERROR = _SO_ERROR;
 constexpr int SO_TYPE = _SO_TYPE;
+constexpr int SO_MN_GET_TOKEN = _SO_MN_GET_TOKEN;
 
 #undef NI_NOFQDN
 #undef NI_NUMERICHOST
@@ -678,6 +681,7 @@ enum class sockopt_socket {
     RCVTIMEO = SO_RCVTIMEO,
     ERROR = SO_ERROR,
     TYPE = SO_TYPE,
+    MN_GET_TOKEN = SO_MN_GET_TOKEN,
 };
 
 enum class sockopt_tcp {
@@ -773,6 +777,8 @@ span<char> do_format_arg(span<char> sp, string_view, sockopt_socket o) {
             return do_format_arg(sp, "", "ERROR");
         case TYPE:
             return do_format_arg(sp, "", "TYPE");
+        case MN_GET_TOKEN:
+            return do_format_arg(sp, "", "MN_GET_TOKEN");
         default:
             return do_format_arg(sp, "", (unsigned int)o);
     }

@@ -3670,6 +3670,9 @@ nt_status socket::getsockopt(int level, int optname, span<uint8_t> buf,
             case sockopt_socket::ERROR:
                 return getsockopt_error(buf, retlen);
 
+            case sockopt_socket::MN_GET_TOKEN:
+                return getsockopt_mn_get_token(buf, retlen);
+
             default:
                 print("FIXME - getsockopt(SOL_SOCKET, {})\n", opt);
                 return nt_status::NOT_SUPPORTED;

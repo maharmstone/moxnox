@@ -192,6 +192,7 @@ public:
     }
 
     nt_status shutdown(int how) override;
+    nt_status getsockopt_mn_get_token(span<uint8_t> buf, socklen_t& retlen) override;
 
     unix_socket<TYPE>* other_end = nullptr;
     unix_socket<TYPE>* server = nullptr;
@@ -1866,6 +1867,50 @@ nt_status unix_socket<TYPE>::shutdown(int how) {
             }
         }
     }
+
+    return nt_status::SUCCESS;
+}
+
+template<unix_socket_type TYPE>
+nt_status unix_socket<TYPE>::getsockopt_mn_get_token(span<uint8_t> buf,
+                                                     socklen_t& retlen) {
+    auto& t = *get_current_thread();
+    nt_status status;
+    handle_t h;
+    object_ref token;
+
+    if (buf.size() < sizeof(HANDLE))
+        return nt_status::BUFFER_TOO_SMALL;
+
+    if constexpr (TYPE == unix_socket_type::dgram) {
+        lock_guard lg(lock);
+
+        if (is_list_empty(this->buf.msgs))
+            return nt_status::NOT_FOUND;
+
+        auto& m = containing_record<sock_msg<TYPE>>(this->buf.msgs.next);
+
+        if (!m.token)
+            return nt_status::NOT_FOUND;
+
+        m.token.get().acquire();
+        token = m.token.get();
+    } else {
+        lock_guard lg(state_lock);
+
+        if (!other_end || !other_end->buf.token)
+            return nt_status::NOT_FOUND;
+
+        other_end->buf.token.get().acquire();
+        token = other_end->buf.token.get();
+    }
+
+    status = t.proc->add_handle(token.get(), TOKEN_QUERY, true, h);
+    if (!success(status))
+        return status;
+
+    *(HANDLE*)buf.data() = h;
+    retlen = sizeof(HANDLE);
 
     return nt_status::SUCCESS;
 }

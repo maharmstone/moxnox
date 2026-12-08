@@ -94,6 +94,7 @@ struct cmsghdr {
 #define SO_RCVTIMEO 0x1006
 #define SO_ERROR 0x1007
 #define SO_TYPE 0x1008
+#define SO_MN_GET_TOKEN 0x4d4e0001
 
 #define MSG_PEEK (1 << 0)
 #define MSG_CTRUNC (1 << 1)
