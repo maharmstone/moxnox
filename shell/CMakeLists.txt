@@ -729,3 +729,12 @@ if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 
 install(TARGETS fork-test DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
+
+###
+
+add_executable(su src/su.cpp)
+
+target_compile_options(su PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(su moxnox unique_handle print pagesize secctl unique_fd errno unicode)
+
+install(TARGETS su DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
