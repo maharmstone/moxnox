@@ -27,6 +27,8 @@ import errno;
 
 using namespace std;
 
+static const LUID logon_privilege{1, 0x4d784e78};
+
 static constexpr uint32_t bytes_to_pages(size_t bytes) {
     return (uint32_t)((bytes + PAGE_SIZE - 1) / PAGE_SIZE);
 }
@@ -524,6 +526,45 @@ static void enable_echoing(bool enable) {
     }
 }
 
+static bool check_privileges(bool& has_logon_privilege) {
+    nt_status status;
+    uint32_t retlen;
+    unique_ptr<uint8_t[]> privsbuf;
+
+    status = NtQueryInformationToken(NtCurrentThreadEffectiveToken(),
+                                     TOKEN_INFORMATION_CLASS::Privileges,
+                                     nullptr, 0, &retlen);
+    if (status != nt_status::BUFFER_TOO_SMALL) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    privsbuf.reset(new uint8_t[retlen]);
+    if (!privsbuf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
+
+    status = NtQueryInformationToken(NtCurrentThreadEffectiveToken(),
+                                     TOKEN_INFORMATION_CLASS::Privileges,
+                                     &privs, retlen, &retlen);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    for (size_t i = 0; i < privs.PrivilegeCount; i++) {
+        if (privs.Privileges[i].Luid.LowPart == logon_privilege.LowPart &&
+            privs.Privileges[i].Luid.HighPart == logon_privilege.HighPart) {
+            has_logon_privilege = true;
+        }
+    }
+
+    return true;
+}
+
 int main(int argc, char** argv) {
     auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     nt_status status;
@@ -537,6 +578,15 @@ int main(int argc, char** argv) {
     char password[256];
     int ret;
     const char* username = "root";
+    bool has_logon_privilege = false;
+
+    if (!check_privileges(has_logon_privilege))
+        return 1;
+
+    if (!has_logon_privilege) {
+        print_stderr("Logon privilege not held (are you a member of the wheel group?).\n");
+        return 1;
+    }
 
     static const option options[] = {
         { nullptr, 0, nullptr, 0 }
