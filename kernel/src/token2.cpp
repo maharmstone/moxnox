@@ -518,6 +518,31 @@ nt_status token::query_info(TOKEN_INFORMATION_CLASS info_class, span<uint8_t> bu
             return nt_status::SUCCESS;
         }
 
+        case TOKEN_INFORMATION_CLASS::Privileges: {
+            auto reqlen = (uint32_t)(offsetof(TOKEN_PRIVILEGES, Privileges) + (num_privs * sizeof(LUID_AND_ATTRIBUTES)));
+
+            if (!(access_mask & TOKEN_QUERY))
+                return nt_status::ACCESS_DENIED;
+
+            if (buffer.size() < reqlen) {
+                retlen = reqlen;
+                return nt_status::BUFFER_TOO_SMALL;
+            }
+
+            auto& p = *(TOKEN_PRIVILEGES*)buffer.data();
+
+            p.PrivilegeCount = (uint32_t)num_privs;
+
+            for (size_t i = 0; i < num_privs; i++) {
+                p.Privileges[i].Luid = privs[i];
+                p.Privileges[i].Attributes = 0;
+            }
+
+            retlen = reqlen;
+
+            return nt_status::SUCCESS;
+        }
+
         default:
             return nt_status::INVALID_INFO_CLASS;
     }
