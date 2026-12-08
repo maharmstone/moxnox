@@ -29,6 +29,8 @@ using namespace std;
 
 static const LUID logon_privilege{1, 0x4d784e78};
 
+static const LUID tcb_privilege{7, 0};
+
 static constexpr uint32_t bytes_to_pages(size_t bytes) {
     return (uint32_t)((bytes + PAGE_SIZE - 1) / PAGE_SIZE);
 }
@@ -408,6 +410,107 @@ static unique_handle get_login_token(uid_t uid, string_view password) {
     }
 }
 
+static unique_handle get_login_token_without_password(uid_t uid) {
+    unique_fd sock;
+    sockaddr_un un;
+    uint8_t reply[PAGE_SIZE];
+    MOXNOX_SOCKET_RECVMSG p;
+    iovec vec;
+    size_t bytes, num_handles;
+    HANDLE token;
+    IO_STATUS_BLOCK iosb;
+    nt_status status;
+    unique_handle ret;
+    login_request_without_password req;
+
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0) {
+        print_stderr("socket failed (errno {})\n", errno_to_string_view(*_errno()));
+        return {};
+    } else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un))) {
+        print_stderr("connect failed (errno {})\n", errno_to_string_view(*_errno()));
+        return {};
+    }
+
+    req.type = secctl_type::login_request_without_password;
+    req.uid = uid;
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return {};
+    }
+
+    vec.iov_base = reply;
+    vec.iov_len = sizeof(reply);
+
+    num_handles = 1;
+
+    p.vec = &vec;
+    p.vec_count = 1;
+    p.flags = 0;
+    p.from = nullptr;
+    p.fromlen = nullptr;
+    p.recv_bytes = &bytes;
+    p.num_handles = &num_handles;
+    p.handles = &token;
+
+    auto sockh = _get_osfhandle(sock.get());
+    if (sockh == -1) {
+        print_stderr("failed to get HANDLE for socket\n");
+        return {};
+    }
+
+    while (true) {
+        status = NtDeviceIoControlFile((HANDLE)sockh, 0, nullptr, nullptr, &iosb,
+                                       IOCTL_MOXNOX_SOCKET_RECVMSG, &p,
+                                       sizeof(MOXNOX_SOCKET_RECVMSG), nullptr, 0);
+        if ((status == nt_status::USER_APC && bytes == 0) || status == nt_status::ALERTED)
+            continue;
+        else if (!success(status)) {
+            print_stderr("IOCTL_MOXNOX_SOCKET_RECVMSG returned {}\n", status);
+            return {};
+        }
+
+        break;
+    }
+
+    if (bytes < sizeof(secctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     sizeof(secctl_msg));
+        return {};
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (num_handles > 0)
+        ret = unique_handle{token};
+
+    switch (msg.type) {
+        using enum secctl_type;
+
+        case error:
+            print_stderr("Unspecified error.\n");
+            return {};
+
+        case login_reply_success:
+            if (num_handles == 0) {
+                print_stderr("login succeeded but failed to provide token HANDLE\n");
+                return {};
+            }
+
+            return ret;
+
+        default:
+            print_stderr("Unhandled message type.\n");
+            return {};
+    }
+}
+
 static void prepare_environment(unique_ptr<char16_t[]>& buf, u16string_view home,
                                 u16string_view name, u16string_view shell) {
     auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
@@ -526,7 +629,7 @@ static void enable_echoing(bool enable) {
     }
 }
 
-static bool check_privileges(bool& has_logon_privilege) {
+static bool check_privileges(bool& has_logon_privilege, bool& has_tcb_privilege) {
     nt_status status;
     uint32_t retlen;
     unique_ptr<uint8_t[]> privsbuf;
@@ -559,6 +662,9 @@ static bool check_privileges(bool& has_logon_privilege) {
         if (privs.Privileges[i].Luid.LowPart == logon_privilege.LowPart &&
             privs.Privileges[i].Luid.HighPart == logon_privilege.HighPart) {
             has_logon_privilege = true;
+        } else if (privs.Privileges[i].Luid.LowPart == tcb_privilege.LowPart &&
+                   privs.Privileges[i].Luid.HighPart == tcb_privilege.HighPart) {
+            has_tcb_privilege = true;
         }
     }
 
@@ -568,7 +674,7 @@ static bool check_privileges(bool& has_logon_privilege) {
 int main(int argc, char** argv) {
     auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     nt_status status;
-    unique_handle proc;
+    unique_handle proc, token;
     passwd pwd, *pwdres;
     unique_ptr<char16_t[]> buf, envbuf;
     u16string_view u16home, u16name, u16shell;
@@ -578,12 +684,12 @@ int main(int argc, char** argv) {
     char password[256];
     int ret;
     const char* username = "root";
-    bool has_logon_privilege = false;
+    bool has_logon_privilege = false, has_tcb_privilege = false;
 
-    if (!check_privileges(has_logon_privilege))
+    if (!check_privileges(has_logon_privilege, has_tcb_privilege))
         return 1;
 
-    if (!has_logon_privilege) {
+    if (!has_logon_privilege && !has_tcb_privilege) {
         print_stderr("Logon privilege not held (are you a member of the wheel group?).\n");
         return 1;
     }
@@ -608,8 +714,6 @@ int main(int argc, char** argv) {
     if (optind != argc)
         username = argv[optind];
 
-    // FIXME - don't ask for password if we have privilege that we don't need to
-
     ret = getpwnam_r(username, &pwd, pwdbuf, sizeof(pwdbuf), &pwdres);
     if (ret) {
         print_stderr("getpwnam_r returned {}\n", errno_to_string_view(ret));
@@ -619,50 +723,56 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    print("Password: ");
+    if (!has_tcb_privilege) {
+        print("Password: ");
 
-    enable_echoing(false);
+        enable_echoing(false);
 
-    auto sp = span(password, sizeof(password));
-    while (!sp.empty()) {
-        auto status = NtReadFile(peb.ProcessParameters->StandardInput, 0,
-                                 nullptr, nullptr, &iosb, sp.data(),
-                                 (uint32_t)sp.size(), nullptr, nullptr);
-        if (status == nt_status::ALERTED)
-            continue;
-        else if (!success(status)) {
-            print_stderr("NtReadFile returned {}\n", status);
-            return 1;
-        }
-
-        bytes += iosb.Information;
-
-        if (iosb.Information >= sp.size())
-            break;
-
-        bool nl = false;
-        for (size_t i = 0; i < iosb.Information; i++) {
-            if (sp[i] == '\n') {
-                nl = true;
-                bytes -= iosb.Information;
-                bytes += i;
-                break;
+        auto sp = span(password, sizeof(password));
+        while (!sp.empty()) {
+            auto status = NtReadFile(peb.ProcessParameters->StandardInput, 0,
+                                    nullptr, nullptr, &iosb, sp.data(),
+                                    (uint32_t)sp.size(), nullptr, nullptr);
+            if (status == nt_status::ALERTED)
+                continue;
+            else if (!success(status)) {
+                print_stderr("NtReadFile returned {}\n", status);
+                return 1;
             }
+
+            bytes += iosb.Information;
+
+            if (iosb.Information >= sp.size())
+                break;
+
+            bool nl = false;
+            for (size_t i = 0; i < iosb.Information; i++) {
+                if (sp[i] == '\n') {
+                    nl = true;
+                    bytes -= iosb.Information;
+                    bytes += i;
+                    break;
+                }
+            }
+
+            if (nl)
+                break;
+
+            sp = span(sp.data() + iosb.Information, sp.size() - iosb.Information);
         }
 
-        if (nl)
-            break;
+        print("\n");
 
-        sp = span(sp.data() + iosb.Information, sp.size() - iosb.Information);
+        enable_echoing(true);
+
+        token = get_login_token(pwdres->pw_uid, string_view(password, bytes));
+        if (!token)
+            return 1;
+    } else {
+        token = get_login_token_without_password(pwdres->pw_uid);
+        if (!token)
+            return 1;
     }
-
-    print("\n");
-
-    enable_echoing(true);
-
-    auto token = get_login_token(pwdres->pw_uid, string_view(password, bytes));
-    if (!token)
-        return 1;
 
     if (!get_user_info(*pwdres, buf, u16home, u16name, u16shell))
         return 1;
