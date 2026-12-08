@@ -61,7 +61,8 @@ static const string_view default_config = R"({
             "privileges": [
                 "backup",
                 "restore",
-                "debug"
+                "debug",
+                "logon"
             ]
         },
         {
