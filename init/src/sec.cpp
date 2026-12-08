@@ -12,6 +12,7 @@ module;
 #include <span>
 #include <string_view>
 #include <memory>
+#include <set>
 
 module init;
 
@@ -421,6 +422,16 @@ static bool check_privilege(HANDLE token, const LUID& priv) {
     return false;
 }
 
+static bool operator<(const LUID& luid1, const LUID& luid2) {
+    if (luid1.HighPart < luid2.HighPart)
+        return true;
+
+    if (luid1.HighPart > luid2.HighPart)
+        return false;
+
+    return luid1.LowPart < luid2.LowPart;
+}
+
 static bool handle_login(client& c, span<const uint8_t> buf) {
     nt_status status;
     LUID auth_id = { 0, 0 };
@@ -436,6 +447,7 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
     unique_ptr<uint8_t[]> replybuf;
     unique_ptr<uint8_t[]> privsbuf;
     unique_handle caller_token;
+    set<LUID> privset;
 
     {
         HANDLE h;
@@ -516,17 +528,32 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
         tg.Groups[i].Attributes = 0;
     }
 
-    privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (u.privs.size() * sizeof(LUID_AND_ATTRIBUTES))]);
+    for (const auto& p : u.privs) {
+        privset.insert(p);
+    }
+
+    for (auto gid : u.groups) {
+        auto& g = groups.find(gid)->second;
+
+        for (const auto& p : g.privs) {
+            privset.insert(p);
+        }
+    }
+
+    privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (privset.size() * sizeof(LUID_AND_ATTRIBUTES))]);
     if (!privsbuf)
         return false;
 
     auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
 
-    privs.PrivilegeCount = (uint32_t)u.privs.size();
+    privs.PrivilegeCount = (uint32_t)privset.size();
 
-    for (size_t i = 0; i < u.privs.size(); i++) {
-        privs.Privileges[i].Luid = u.privs[i];
-        privs.Privileges[i].Attributes = 0;
+    auto* laa = &privs.Privileges[0];
+
+    for (const auto& p : privset) {
+        laa->Luid = p;
+        laa->Attributes = 0;
+        laa++;
     }
 
     primary_group.PrimaryGroup = (SID*)&group_sid;

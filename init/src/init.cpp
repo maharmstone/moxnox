@@ -46,6 +46,14 @@ static const string_view default_config = R"({
             "members": []
         },
         {
+            "gid": 1001,
+            "name": "wheel",
+            "members": [],
+            "privileges": [
+                "logon"
+            ]
+        },
+        {
             "gid": 4294967294,
             "name": "nobody",
             "members": ["nobody"]
@@ -784,6 +792,21 @@ static unique_handle create_token() {
     return unique_handle{h};
 }
 
+static optional<LUID> lookup_privilege(string_view sv) {
+    if (sv == "create_token")
+        return create_token_privilege;
+    else if (sv == "backup")
+        return backup_privilege;
+    else if (sv == "restore")
+        return restore_privilege;
+    else if (sv == "debug")
+        return debug_privilege;
+    else if (sv == "logon")
+        return logon_privilege;
+
+    return nullopt;
+}
+
 static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members) {
     auto gj = j.find("groups");
 
@@ -799,6 +822,7 @@ static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members
         string name;
         gid_t gid;
         vector<string> members;
+        vector<LUID> privs;
 
         if (g.type() != json::value_t::object) {
             print_stderr("config data $.groups[] was not an object\n");
@@ -866,9 +890,41 @@ static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members
             }
         }
 
+        if (g.contains("privileges")) {
+            auto& v = g.at("privileges");
+
+            if (v.type() != json::value_t::array) {
+                print_stderr("config data $.groups[].privileges was not an array\n");
+                return false;
+            }
+
+            for (const auto& p : v) {
+                if (p.type() != json::value_t::string) {
+                    print_stderr("config data $.groups[].privileges[] was not a string\n");
+                    return false;
+                }
+
+                auto priv = lookup_privilege((string)p);
+                if (!priv) {
+                    print_stderr("config data $.groups[].privileges[] had unknown value \"{}\"\n", string_view((string)p));
+                    return false;
+                }
+
+                for (size_t i = 0; i < privs.size(); i++) {
+                    if (privs[i].LowPart == priv->LowPart && privs[i].HighPart == priv->HighPart) {
+                        print_stderr("config data $.groups[].privileges[] had duplicate value\n");
+                        return false;
+                    }
+                }
+
+                privs.emplace_back(*priv);
+            }
+        }
+
         auto s = group{
             .name = name,
             .members = {},
+            .privs = privs,
         };
 
         if (groups.contains(gid)) {
@@ -888,21 +944,6 @@ static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members
     }
 
     return true;
-}
-
-static optional<LUID> lookup_privilege(string_view sv) {
-    if (sv == "create_token")
-        return create_token_privilege;
-    else if (sv == "backup")
-        return backup_privilege;
-    else if (sv == "restore")
-        return restore_privilege;
-    else if (sv == "debug")
-        return debug_privilege;
-    else if (sv == "logon")
-        return logon_privilege;
-
-    return nullopt;
 }
 
 static bool load_users(const json& j) {

@@ -31,6 +31,7 @@ export struct user {
 export struct group {
     string name;
     vector<uid_t> members;
+    vector<LUID> privs;
 };
 
 export map<uid_t, user> users;
