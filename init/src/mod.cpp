@@ -12,6 +12,7 @@ import unique_handle;
 using namespace std;
 
 export const LUID create_token_privilege{2, 0};
+export const LUID tcb_privilege{7, 0};
 export const LUID backup_privilege{17, 0};
 export const LUID restore_privilege{18, 0};
 export const LUID debug_privilege{20, 0};

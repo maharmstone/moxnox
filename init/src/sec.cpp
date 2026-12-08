@@ -432,7 +432,7 @@ static bool operator<(const LUID& luid1, const LUID& luid2) {
     return luid1.LowPart < luid2.LowPart;
 }
 
-static bool handle_login(client& c, span<const uint8_t> buf) {
+static bool handle_login(client& c, span<const uint8_t> buf, bool with_password) {
     nt_status status;
     LUID auth_id = { 0, 0 };
     LARGE_INTEGER exp_time;
@@ -448,6 +448,7 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
     unique_ptr<uint8_t[]> privsbuf;
     unique_handle caller_token;
     set<LUID> privset;
+    uid_t req_uid;
 
     {
         HANDLE h;
@@ -459,47 +460,63 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
         caller_token.reset(h);
     }
 
-    if (!check_privilege(caller_token.get(), logon_privilege))
-        return false;
+    if (with_password) {
+        // FIXME - make sure passwords can't be snooped from memory
 
-    // FIXME - make sure passwords can't be snooped from memory
+        if (!check_privilege(caller_token.get(), logon_privilege))
+            return false;
 
-    if (buf.size() < sizeof(login_request))
-        return false;
+        if (buf.size() < sizeof(login_request))
+            return false;
 
-    auto& req = *(login_request*)buf.data();
-    auto password = string_view(req.password, buf.size() - offsetof(login_request, password));
+        auto& req = *(login_request*)buf.data();
+        auto password = string_view(req.password, buf.size() - offsetof(login_request, password));
 
-    pwdbuf.reset(new char[password.size() + 1]);
-    if (!pwdbuf)
-        return false;
+        pwdbuf.reset(new char[password.size() + 1]);
+        if (!pwdbuf)
+            return false;
 
-    memcpy(pwdbuf.get(), password.data(), password.size());
-    pwdbuf[password.size()] = 0;
+        memcpy(pwdbuf.get(), password.data(), password.size());
+        pwdbuf[password.size()] = 0;
 
-    auto it = users.find(req.uid);
+        req_uid = req.uid;
+    } else {
+        if (!check_privilege(caller_token.get(), tcb_privilege))
+            return false;
+
+        if (buf.size() < sizeof(login_request_without_password))
+            return false;
+
+        auto& req = *(login_request_without_password*)buf.data();
+
+        req_uid = req.uid;
+    }
+
+    auto it = users.find(req_uid);
     if (it == users.end())
         return false;
 
     const auto& [uid, u] = *it;
 
-    auto hash = crypt(pwdbuf.get(), u.password.c_str());
+    if (with_password) {
+        auto hash = crypt(pwdbuf.get(), u.password.c_str());
 
-    if (!hash || strcmp(hash, u.password.c_str())) {
-        replybuf.reset(new uint8_t[sizeof(login_reply_incorrect_password)]);
-        if (!replybuf)
-            return false;
+        if (!hash || strcmp(hash, u.password.c_str())) {
+            replybuf.reset(new uint8_t[sizeof(login_reply_incorrect_password)]);
+            if (!replybuf)
+                return false;
 
-        auto& reply = *(login_reply_incorrect_password*)replybuf.get();
+            auto& reply = *(login_reply_incorrect_password*)replybuf.get();
 
-        reply.type = secctl_type::login_reply_incorrect_password;
+            reply.type = secctl_type::login_reply_incorrect_password;
 
-        c.out.emplace_back(replybuf, sizeof(login_reply_incorrect_password));
+            c.out.emplace_back(replybuf, sizeof(login_reply_incorrect_password));
 
-        return true;
+            return true;
+        }
     }
 
-    user_sid = uid_to_sid(req.uid);
+    user_sid = uid_to_sid(req_uid);
     group_sid = gid_to_sid(u.gid);
 
     exp_time.QuadPart = 0;
@@ -745,7 +762,13 @@ unsigned int security_thread(void*) {
                                 break;
 
                             case login_request:
-                                okay = handle_login(c, span(buf, (size_t)ret));
+                                okay = handle_login(c, span(buf, (size_t)ret),
+                                                    true);
+                                break;
+
+                            case login_request_without_password:
+                                okay = handle_login(c, span(buf, (size_t)ret),
+                                                    false);
                                 break;
 
                             default:

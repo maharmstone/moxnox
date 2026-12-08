@@ -79,6 +79,7 @@ enum class secctl_type {
     login_request,
     login_reply_incorrect_password,
     login_reply_success,
+    login_request_without_password,
 };
 
 struct secctl_msg {
@@ -166,6 +167,10 @@ struct login_reply_incorrect_password : secctl_msg {
 };
 
 struct login_reply_success : secctl_msg {
+};
+
+struct login_request_without_password : secctl_msg {
+    uid_t uid;
 };
 
 }
