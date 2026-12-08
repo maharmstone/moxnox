@@ -33,13 +33,6 @@ import errno;
 static span<char16_t> environment;
 static unique_handle token;
 
-static const LUID create_token_privilege{2, 0};
-static const LUID backup_privilege{17, 0};
-static const LUID restore_privilege{18, 0};
-static const LUID debug_privilege{20, 0};
-
-static const LUID logon_privilege{1, 0x4d784e78};
-
 static const string_view default_config = R"({
     "groups": [
         {

@@ -11,6 +11,13 @@ import unique_handle;
 
 using namespace std;
 
+export const LUID create_token_privilege{2, 0};
+export const LUID backup_privilege{17, 0};
+export const LUID restore_privilege{18, 0};
+export const LUID debug_privilege{20, 0};
+
+export const LUID logon_privilege{1, 0x4d784e78};
+
 export struct user {
     string name;
     string dir;

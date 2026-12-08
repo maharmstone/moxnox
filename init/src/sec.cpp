@@ -384,6 +384,43 @@ static bool handle_getgrent(client& c, span<const uint8_t> buf) {
     return send_getgrent_reply(c, gid, g.name, members);
 }
 
+static bool check_privilege(HANDLE token, const LUID& priv) {
+    nt_status status;
+    uint32_t retlen;
+    unique_ptr<uint8_t[]> privsbuf;
+
+    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
+                                     nullptr, 0, &retlen);
+    if (status != nt_status::BUFFER_TOO_SMALL) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    privsbuf.reset(new uint8_t[retlen]);
+    if (!privsbuf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
+
+    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
+                                     &privs, retlen, &retlen);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    for (size_t i = 0; i < privs.PrivilegeCount; i++) {
+        if (privs.Privileges[i].Luid.LowPart == priv.LowPart &&
+            privs.Privileges[i].Luid.HighPart == priv.HighPart) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static bool handle_login(client& c, span<const uint8_t> buf) {
     nt_status status;
     LUID auth_id = { 0, 0 };
@@ -398,8 +435,20 @@ static bool handle_login(client& c, span<const uint8_t> buf) {
     MAX_SID user_sid, group_sid;
     unique_ptr<uint8_t[]> replybuf;
     unique_ptr<uint8_t[]> privsbuf;
+    unique_handle caller_token;
 
-    // FIXME - require other side to have privilege in order to do this?
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), logon_privilege))
+        return false;
 
     // FIXME - make sure passwords can't be snooped from memory
 
