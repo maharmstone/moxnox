@@ -1,20 +1,7 @@
 diff -ru a/auth.c b/auth.c
 --- a/auth.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/auth.c	2026-09-08 07:11:21.361703120 +0100
-@@ -126,8 +126,12 @@
- 			free(shell);
- 			return 0;
- 		}
-+#ifdef __moxnox__
-+		if (S_ISREG(st.st_mode) == 0) {
-+#else
- 		if (S_ISREG(st.st_mode) == 0 ||
- 		    (st.st_mode & (S_IXOTH|S_IXUSR|S_IXGRP)) == 0) {
-+#endif
- 			logit("User %.100s not allowed because shell %.100s "
- 			    "is not executable", pw->pw_name, shell);
- 			free(shell);
-@@ -638,10 +643,15 @@
+@@ -638,10 +639,15 @@
  
  	memset(&fake, 0, sizeof(fake));
  	fake.pw_name = "NOUSER";
@@ -30,25 +17,6 @@ diff -ru a/auth.c b/auth.c
  #ifdef HAVE_STRUCT_PASSWD_PW_GECOS
  	fake.pw_gecos = "NOUSER";
  #endif
-diff -ru a/authfile.c b/authfile.c
---- a/authfile.c	2026-05-13 06:12:38.000000000 +0100
-+++ b/authfile.c	2026-09-08 06:53:20.718163100 +0100
-@@ -93,6 +93,7 @@
- #ifdef HAVE_CYGWIN
- 	if (check_ntsec(filename))
- #endif
-+#ifndef __moxnox__
- 	if ((st.st_uid == getuid()) && (st.st_mode & 077) != 0) {
- 		error("@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@");
- 		error("@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @");
-@@ -103,6 +104,7 @@
- 		error("This private key will be ignored.");
- 		return SSH_ERR_KEY_BAD_PERMISSIONS;
- 	}
-+#endif
- 	return 0;
- }
- 
 diff -ru a/auth2.c b/auth2.c
 --- a/auth2.c
 +++ b/auth2.c
@@ -184,34 +152,6 @@ diff -ru a/misc.c b/misc.c
  	if (sock == -1) {
  		saved_errno = errno;
  		error_f("socket: %.100s", strerror(errno));
-@@ -2336,8 +2340,12 @@
- 		snprintf(err, errlen, "%s is not a regular file", buf);
- 		return -1;
- 	}
-+#ifdef __moxnox__
-+	if (!platform_sys_dir_uid(stp->st_uid) && stp->st_uid != uid) {
-+#else
- 	if ((!platform_sys_dir_uid(stp->st_uid) && stp->st_uid != uid) ||
- 	    (stp->st_mode & 022) != 0) {
-+#endif
- 		snprintf(err, errlen, "bad ownership or modes for file %s",
- 		    buf);
- 		return -1;
-@@ -2356,9 +2365,14 @@
- 		}
- 		strlcpy(buf, cp, sizeof(buf));
- 
-+#ifdef __moxnox__
-+		if (stat(buf, &st) == -1 ||
-+		    (!platform_sys_dir_uid(st.st_uid) && st.st_uid != uid)) {
-+#else
- 		if (stat(buf, &st) == -1 ||
- 		    (!platform_sys_dir_uid(st.st_uid) && st.st_uid != uid) ||
- 		    (st.st_mode & 022) != 0) {
-+#endif
- 			snprintf(err, errlen,
- 			    "bad ownership or modes for directory %s", buf);
- 			return -1;
 diff -ru a/monitor_fdpass.c b/monitor_fdpass.c
 --- a/monitor_fdpass.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/monitor_fdpass.c	2026-09-08 06:44:47.913990485 +0100
@@ -515,28 +455,6 @@ diff -ru a/sshd.c b/sshd.c
  	if ((getpwnam(SSH_PRIVSEP_USER)) == NULL && need_chroot) {
  		fatal("Privilege separation user %s does not exist",
  		    SSH_PRIVSEP_USER);
-@@ -1775,13 +1780,21 @@
- 	}
- 	rexec_argv[rexec_argc++] = "-R";
- 	rexec_argv[rexec_argc] = NULL;
-+#ifdef __moxnox__
-+	if (stat(rexec_argv[0], &sb) != 0)
-+#else
- 	if (stat(rexec_argv[0], &sb) != 0 || !(sb.st_mode & (S_IXOTH|S_IXUSR)))
-+#endif
- 		fatal("%s does not exist or is not executable", rexec_argv[0]);
- 	debug3("using %s for re-exec", rexec_argv[0]);
- 
- 	/* Ensure that the privsep binary exists now too. */
-+#ifdef __moxnox__
-+	if (stat(options.sshd_auth_path, &sb) != 0) {
-+#else
- 	if (stat(options.sshd_auth_path, &sb) != 0 ||
- 	    !(sb.st_mode & (S_IXOTH|S_IXUSR))) {
-+#endif
- 		fatal("%s does not exist or is not executable",
- 		    options.sshd_auth_path);
- 	}
 diff -ru a/sshd-session.c b/sshd-session.c
 --- a/sshd-session.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/sshd-session.c	2026-09-08 06:53:20.718411836 +0100
