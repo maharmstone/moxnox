@@ -544,6 +544,38 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
             break;
         }
 
+        case secctl_type::setgroups_request: {
+            uint32_t retlen;
+
+            struct {
+                TOKEN_USER user;
+                MAX_SID sid;
+            } userbuf;
+
+            if (!check_privilege(caller_token.get(), tcb_privilege))
+                return false;
+
+            if (buf.size() < offsetof(setgroups_request, groups))
+                return false;
+
+            auto& req = *(setgroups_request*)buf.data();
+
+            size_t max_groups = (buf.size() - offsetof(setgroups_request, groups)) / sizeof(gid_t);
+
+            if (req.count > max_groups)
+                return false;
+
+            status = NtQueryInformationToken(caller_token.get(),
+                                             TOKEN_INFORMATION_CLASS::User,
+                                             &userbuf, sizeof(userbuf), &retlen);
+            if (!success(status))
+                return false;
+
+            memcpy(&user_sid, userbuf.user.User.Sid, sid_length(*userbuf.user.User.Sid));
+
+            break;
+        }
+
         default:
             unreachable();
     }
@@ -719,6 +751,81 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
         // privileges
 
         auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+        for (size_t i = 0; i < tg.GroupCount; i++) {
+            auto gid = sid_to_gid(*tg.Groups[i].Sid);
+
+            if (gid == GID_NOBODY)
+                continue;
+
+            auto it = groups.find(gid);
+
+            if (it == groups.end())
+                continue;
+
+            auto& g = it->second;
+
+            for (const auto& p : g.privs) {
+                privset.insert(p);
+            }
+        }
+    } else if (type == secctl_type::setgroups_request) {
+        uint32_t retlen;
+        set<gid_t> gids;
+
+        struct {
+            TOKEN_PRIMARY_GROUP pg;
+            MAX_SID sid;
+        } pgbuf;
+
+        // get primary group
+
+        status = NtQueryInformationToken(caller_token.get(),
+                                         TOKEN_INFORMATION_CLASS::PrimaryGroup,
+                                         &pgbuf, sizeof(pgbuf), &retlen);
+        if (!success(status))
+            return false;
+
+        if (sid_to_gid(*pgbuf.pg.PrimaryGroup) == GID_NOBODY) // FIXME - allow non-representable PG SIDs
+            return false;
+
+        memcpy(&group_sid, pgbuf.pg.PrimaryGroup, sid_length(*pgbuf.pg.PrimaryGroup));
+
+        // prepare TOKEN_GROUPS
+
+        auto& req = *(setgroups_request*)buf.data();
+
+        for (size_t i = 0; i < req.count; i++) {
+            gids.insert(req.groups[i]);
+        }
+
+        gids.insert(sid_to_gid(*pgbuf.pg.PrimaryGroup));
+
+        tgbuf.reset(new uint8_t[offsetof(TOKEN_GROUPS, Groups) + (sizeof(SID_AND_ATTRIBUTES) * gids.size())]);
+        if (!tgbuf)
+            return false;
+
+        auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+        tg.GroupCount = (uint32_t)gids.size();
+
+        if (!gids.empty()) {
+            sidsbuf.reset(new MAX_SID[gids.size()]);
+            if (!sidsbuf)
+                return false;
+
+            size_t i = 0;
+            for (auto g : gids) {
+                sidsbuf[i] = gid_to_sid(g);
+
+                tg.Groups[i].Sid = (SID*)&sidsbuf[i];
+                tg.Groups[i].Attributes = 0;
+
+                i++;
+            }
+        }
+
+        // privileges
 
         for (size_t i = 0; i < tg.GroupCount; i++) {
             auto gid = sid_to_gid(*tg.Groups[i].Sid);
@@ -998,6 +1105,7 @@ unsigned int security_thread(void*) {
                             case login_request_without_password:
                             case setuid_request:
                             case setgid_request:
+                            case setgroups_request:
                                 okay = handle_login(c, span(buf, (size_t)ret),
                                                     msg.type);
                                 break;
