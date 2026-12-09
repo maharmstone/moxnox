@@ -75,7 +75,8 @@ static const string_view default_config = R"({
                 "debug",
                 "logon",
                 "tcb",
-                "shutdown"
+                "shutdown",
+                "system_time"
             ]
         },
         {
@@ -802,6 +803,8 @@ static optional<LUID> lookup_privilege(string_view sv) {
         return create_token_privilege;
     else if (sv == "tcb")
         return tcb_privilege;
+    else if (sv == "system_time")
+        return system_time_privilege;
     else if (sv == "backup")
         return backup_privilege;
     else if (sv == "restore")
