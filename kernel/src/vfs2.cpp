@@ -3819,6 +3819,12 @@ static nt_status vfsctl_mount(span<const uint8_t> inbuf) {
     nt_status status;
     object_ref sourcerw, dirrw;
 
+    auto token = get_thread_token();
+    auto& tk = static_cast<::token&>(token.get());
+
+    if (!check_privilege(tk, mount_privilege))
+        return nt_status::PRIVILEGE_NOT_HELD;
+
     if (inbuf.size() < sizeof(MOXNOX_VFSCTL_MOUNT))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -4363,6 +4369,12 @@ static nt_status vfsctl_unmount(span<const uint8_t> inbuf) {
     unsigned int create_result;
     bool force;
 
+    auto token = get_thread_token();
+    auto& tk = static_cast<::token&>(token.get());
+
+    if (!check_privilege(tk, mount_privilege))
+        return nt_status::PRIVILEGE_NOT_HELD;
+
     if (inbuf.size() < sizeof(MOXNOX_VFSCTL_UNMOUNT))
         return nt_status::BUFFER_TOO_SMALL;
 
@@ -4396,8 +4408,6 @@ static nt_status vfsctl_unmount(span<const uint8_t> inbuf) {
 nt_status vfsctl::ioctl(uint32_t code, span<const uint8_t> inbuf,
                         span<uint8_t> outbuf, uintptr_t& written,
                         ACCESS_MASK /*access_mask*/) {
-    // FIXME - privilege to mount and unmount?
-
     switch (code) {
         case IOCTL_MOXNOX_VFSCTL_MOUNT:
             return vfsctl_mount(inbuf);

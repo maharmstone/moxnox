@@ -25,6 +25,7 @@ constexpr LUID debug_privilege = { 20, 0 };
 
 constexpr LUID logon_privilege = {1, 0x4d784e78};
 constexpr LUID trace_privilege = {2, 0x4d784e78};
+constexpr LUID mount_privilege = {3, 0x4d784e78};
 
 struct MAX_SID {
     uint8_t Revision;
