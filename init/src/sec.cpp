@@ -450,7 +450,6 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
     unique_ptr<uint8_t[]> privsbuf;
     unique_handle caller_token;
     set<LUID> privset;
-    uid_t req_uid;
     optional<reference_wrapper<::user>> u;
 
     {
@@ -483,7 +482,7 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
             memcpy(pwdbuf.get(), password.data(), password.size());
             pwdbuf[password.size()] = 0;
 
-            req_uid = req.uid;
+            user_sid = uid_to_sid(req.uid);
 
             break;
         }
@@ -497,7 +496,7 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
 
             auto& req = *(login_request_without_password*)buf.data();
 
-            req_uid = req.uid;
+            user_sid = uid_to_sid(req.uid);
 
             break;
         }
@@ -511,7 +510,36 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
 
             auto& req = *(setuid_request*)buf.data();
 
-            req_uid = req.uid;
+            user_sid = uid_to_sid(req.uid);
+
+            break;
+        }
+
+        case secctl_type::setgid_request: {
+            uint32_t retlen;
+
+            struct {
+                TOKEN_USER user;
+                MAX_SID sid;
+            } userbuf;
+
+            if (!check_privilege(caller_token.get(), tcb_privilege))
+                return false;
+
+            if (buf.size() < sizeof(setgid_request))
+                return false;
+
+            auto& req = *(setgid_request*)buf.data();
+
+            status = NtQueryInformationToken(caller_token.get(),
+                                             TOKEN_INFORMATION_CLASS::User,
+                                             &userbuf, sizeof(userbuf), &retlen);
+            if (!success(status))
+                return false;
+
+            memcpy(&user_sid, userbuf.user.User.Sid, sid_length(*userbuf.user.User.Sid));
+
+            group_sid = gid_to_sid(req.gid);
 
             break;
         }
@@ -521,9 +549,13 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
     }
 
     {
-        auto it = users.find(req_uid);
-        if (it != users.end())
-            u = it->second;
+        auto req_uid = sid_to_uid(*(SID*)&user_sid);
+
+        if (req_uid != UID_NOBODY) {
+            auto it = users.find(req_uid);
+            if (it != users.end())
+                u = it->second;
+        }
     }
 
     if (type == secctl_type::login_request) {
@@ -546,8 +578,6 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
             return true;
         }
     }
-
-    user_sid = uid_to_sid(req_uid);
 
     exp_time.QuadPart = 0;
 
@@ -611,6 +641,102 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
             return false;
 
         memcpy(&group_sid, pgbuf.pg.PrimaryGroup, sid_length(*pgbuf.pg.PrimaryGroup));
+    } else if (type == secctl_type::setgid_request) {
+        uint32_t retlen;
+
+        // get groups from current token
+
+        status = NtQueryInformationToken(caller_token.get(),
+                                         TOKEN_INFORMATION_CLASS::Groups,
+                                         nullptr, 0, &retlen);
+        if (status != nt_status::BUFFER_TOO_SMALL)
+            return false;
+
+        tgbuf.reset(new uint8_t[retlen]);
+        if (!tgbuf)
+            return false;
+
+        status = NtQueryInformationToken(caller_token.get(),
+                                         TOKEN_INFORMATION_CLASS::Groups,
+                                         tgbuf.get(), retlen, &retlen);
+        if (!success(status))
+            return false;
+
+        // if primary group not already a group, add to the end
+
+        bool pg_already_there = false;
+
+        {
+            auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+            for (size_t i = 0; i < tg.GroupCount; i++) {
+                if (sid_equal(*tg.Groups[i].Sid, group_sid)) {
+                    pg_already_there = true;
+                    break;
+                }
+            }
+        }
+
+        if (!pg_already_there) {
+            unique_ptr<uint8_t[]> tgbuf2;
+
+            auto& oldtg = *(TOKEN_GROUPS*)tgbuf.get();
+            size_t len = offsetof(TOKEN_GROUPS, Groups) + (oldtg.GroupCount * sizeof(SID_AND_ATTRIBUTES));
+
+            for (size_t i = 0; i < oldtg.GroupCount; i++) {
+                len += sid_length(*oldtg.Groups[i].Sid);
+            }
+
+            len += sizeof(SID_AND_ATTRIBUTES);
+
+            tgbuf2.reset(new uint8_t[len]);
+            if (!tgbuf2)
+                return false;
+
+            auto& tg = *(TOKEN_GROUPS*)tgbuf2.get();
+
+            tg.GroupCount = oldtg.GroupCount + 1;
+
+            auto ptr = (uint8_t*)&tg + offsetof(TOKEN_GROUPS, Groups) + (tg.GroupCount * sizeof(SID_AND_ATTRIBUTES));
+
+            for (size_t i = 0; i < oldtg.GroupCount; i++) {
+                auto sidlen = sid_length(*oldtg.Groups[i].Sid);
+
+                memcpy(ptr, oldtg.Groups[i].Sid, sidlen);
+                tg.Groups[i].Sid = (SID*)ptr;
+
+                tg.Groups[i].Attributes = oldtg.Groups[i].Attributes;
+
+                ptr += sidlen;
+            }
+
+            tg.Groups[tg.GroupCount - 1].Sid = (SID*)&group_sid;
+            tg.Groups[tg.GroupCount - 1].Attributes = 0;
+
+            swap(tgbuf, tgbuf2);
+        }
+
+        // privileges
+
+        auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+        for (size_t i = 0; i < tg.GroupCount; i++) {
+            auto gid = sid_to_gid(*tg.Groups[i].Sid);
+
+            if (gid == GID_NOBODY)
+                continue;
+
+            auto it = groups.find(gid);
+
+            if (it == groups.end())
+                continue;
+
+            auto& g = it->second;
+
+            for (const auto& p : g.privs) {
+                privset.insert(p);
+            }
+        }
     } else {
         if (!u.has_value()) {
             group_sid = gid_to_sid(GID_NOBODY);
@@ -871,6 +997,7 @@ unsigned int security_thread(void*) {
                             case login_request:
                             case login_request_without_password:
                             case setuid_request:
+                            case setgid_request:
                                 okay = handle_login(c, span(buf, (size_t)ret),
                                                     msg.type);
                                 break;

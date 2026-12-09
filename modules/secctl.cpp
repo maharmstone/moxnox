@@ -120,6 +120,7 @@ enum class secctl_type {
     login_reply_success,
     login_request_without_password,
     setuid_request,
+    setgid_request,
 };
 
 struct secctl_msg {
@@ -215,6 +216,10 @@ struct login_request_without_password : secctl_msg {
 
 struct setuid_request : secctl_msg {
     uid_t uid;
+};
+
+struct setgid_request : secctl_msg {
+    gid_t gid;
 };
 
 }
