@@ -43,7 +43,10 @@ static const string_view default_config = R"({
         {
             "gid": 1000,
             "name": "users",
-            "members": []
+            "members": [],
+            "privileges": [
+                "shutdown"
+            ]
         },
         {
             "gid": 1001,
@@ -71,7 +74,8 @@ static const string_view default_config = R"({
                 "restore",
                 "debug",
                 "logon",
-                "tcb"
+                "tcb",
+                "shutdown"
             ]
         },
         {
@@ -800,6 +804,8 @@ static optional<LUID> lookup_privilege(string_view sv) {
         return backup_privilege;
     else if (sv == "restore")
         return restore_privilege;
+    else if (sv == "shutdown")
+        return shutdown_privilege;
     else if (sv == "debug")
         return debug_privilege;
     else if (sv == "logon")
