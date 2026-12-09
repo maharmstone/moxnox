@@ -77,7 +77,8 @@ static const string_view default_config = R"({
                 "tcb",
                 "shutdown",
                 "system_time",
-                "trace"
+                "trace",
+                "mount"
             ]
         },
         {
@@ -818,6 +819,8 @@ static optional<LUID> lookup_privilege(string_view sv) {
         return logon_privilege;
     else if (sv == "trace")
         return trace_privilege;
+    else if (sv == "mount")
+        return mount_privilege;
 
     return nullopt;
 }
