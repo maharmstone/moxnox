@@ -800,6 +800,8 @@ static unique_handle create_token() {
 static optional<LUID> lookup_privilege(string_view sv) {
     if (sv == "create_token")
         return create_token_privilege;
+    else if (sv == "tcb")
+        return tcb_privilege;
     else if (sv == "backup")
         return backup_privilege;
     else if (sv == "restore")
@@ -810,8 +812,6 @@ static optional<LUID> lookup_privilege(string_view sv) {
         return debug_privilege;
     else if (sv == "logon")
         return logon_privilege;
-    else if (sv == "tcb")
-        return tcb_privilege;
 
     return nullopt;
 }
