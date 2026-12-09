@@ -401,7 +401,7 @@
  *	available to set the list of process groups.  If unavailable, multiple
  *	groups are probably not supported.
  */
-/*#define HAS_SETGROUPS		/ **/
+#define HAS_SETGROUPS		/**/
 
 /* HAS_SETLINEBUF:
  *	This symbol, if defined, indicates that the setlinebuf routine is

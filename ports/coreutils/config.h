@@ -2752,7 +2752,7 @@
 #define HAVE_SETEUID 1
 
 /* Define to 1 if you have the 'setgroups' function. */
-/* #undef HAVE_SETGROUPS */
+#define HAVE_SETGROUPS 1
 
 /* Define to 1 if you have the 'sethostname' function. */
 /* #undef HAVE_SETHOSTNAME */

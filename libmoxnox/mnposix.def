@@ -334,3 +334,4 @@ getlocalename_l
 insque
 remque
 tcgetsid
+setgroups

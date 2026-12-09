@@ -16,5 +16,6 @@ do_stub "getlocalename_l"
 do_stub "insque"
 do_stub "remque"
 do_stub "tcgetsid"
+do_stub "setgroups"
 
 stubs_end

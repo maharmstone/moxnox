@@ -22,6 +22,7 @@ int getgrnam_r(const char* name, struct group* grp, char* buf, size_t size,
 void endgrent(void);
 struct group* getgrent(void);
 void setgrent(void);
+int setgroups(size_t size, const gid_t* list);
 
 #ifdef __cplusplus
 }
