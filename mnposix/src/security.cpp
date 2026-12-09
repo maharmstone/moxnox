@@ -657,24 +657,35 @@ int setegid(gid_t gid) {
 
 extern "C"
 int setresuid(uid_t ruid, uid_t euid, uid_t suid) {
-    // FIXME
+    auto cur_uid = getuid();
+    auto cur_euid = geteuid();
 
-    if (ruid != 0 && ruid != (uid_t)-1) {
+    if (ruid == (uid_t)-1)
+        ruid = cur_uid;
+
+    if (euid == (uid_t)-1)
+        euid = cur_euid;
+
+    if (suid == (uid_t)-1)
+        suid = cur_uid;
+
+    if (ruid != suid) {
         *_errno() = EINVAL;
         return -1;
     }
 
-    if (euid != 0 && euid != (uid_t)-1) {
+    if (ruid == euid)
+        return setuid(ruid);
+    else if (ruid == cur_uid) {
+        if (euid == cur_euid)
+            return 0;
+        else
+            return seteuid(euid);
+    } else {
+        // FIXME
         *_errno() = EINVAL;
         return -1;
     }
-
-    if (suid != 0 && suid != (uid_t)-1) {
-        *_errno() = EINVAL;
-        return -1;
-    }
-
-    return 0;
 }
 
 extern "C"
