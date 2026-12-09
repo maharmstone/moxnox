@@ -708,11 +708,12 @@ object_ref create_process(string_view fn, string_view curdir,
     return p;
 }
 
-process::process(process_group& pg, ::token& tk) : sync_object(object_type::process, false), token(tk) {
+process::process(process_group& pg, ::token& tk) : sync_object(object_type::process, false) {
     this->pg = &pg;
     pg.acquire();
 
     tk.acquire();
+    token = tk;
 
     {
         lock_guard lock(pg.procs_lock);
@@ -840,7 +841,6 @@ process::~process() {
     }
 
     pg->release();
-    token.release();
 }
 
 #ifdef __aarch64__
@@ -3273,7 +3273,8 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
     if (!success(status))
         return status;
 
-    auto* pg = static_cast<process&>(parent.get()).pg;
+    auto& parent_proc = static_cast<process&>(parent.get());
+    auto* pg = parent_proc.pg;
 
     object_ref token;
 
@@ -3288,11 +3289,10 @@ NTSTATUS NtCreateProcess(HANDLE* process_handle, ACCESS_MASK desired_access,
         if (tk.token_type != TOKEN_TYPE::Primary)
             return nt_status::BAD_TOKEN_TYPE;
     } else {
-        auto& tk = static_cast<process&>(parent.get()).token;
+        lock_guard lock(parent_proc.token_lock);
 
-        tk.acquire();
-
-        token = object_ref{tk};
+        parent_proc.token.get().acquire();
+        token = object_ref{parent_proc.token.get()};
     }
 
     auto pptr = new process(*pg, static_cast<::token&>(token.get()));
@@ -5036,8 +5036,13 @@ ACCESS_MASK process::get_maximum_access_mask() {
     auto obj = get_thread_token();
     auto& tk = static_cast<::token&>(obj.get());
 
-    if (!sid_equal(tk.user, token.user) && !check_privilege(tk, debug_privilege))
-        return PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
+    {
+        lock_guard lock(token_lock);
+        auto& proc_tk = static_cast<::token&>(token.get());
+
+        if (!sid_equal(tk.user, proc_tk.user) && !check_privilege(tk, debug_privilege))
+            return PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
+    }
 
     ret = valid_access_mask;
 
@@ -7677,7 +7682,7 @@ static nt_status prepare_forked_ptes(process& parent, process& child) {
 
 nt_status process::do_fork(span<const uint8_t> buf) {
     auto& t = *get_current_thread();
-    object_ref thread_ref;
+    object_ref thread_ref, proc_token;
     nt_status status;
 
     if (buf.size() != sizeof(uintptr_t))
@@ -7691,7 +7696,14 @@ nt_status process::do_fork(span<const uint8_t> buf) {
 
     // create process
 
-    auto pptr = new process(*this->pg, this->token);
+    {
+        lock_guard lock(token_lock);
+
+        token.get().acquire();
+        proc_token = token.get();
+    }
+
+    auto pptr = new process(*this->pg, static_cast<::token&>(proc_token.get()));
     if (!pptr) {
         print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;

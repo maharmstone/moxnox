@@ -300,10 +300,12 @@ nt_status deref_handle_check_returning_access(handle_t h, object_type type,
             if (type != object_type::token)
                 return nt_status::OBJECT_TYPE_MISMATCH;
 
-            auto& tk = t.proc->token;
+            {
+                lock_guard lock(t.proc->token_lock);
 
-            tk.acquire();
-            obj = object_ref{tk};
+                t.proc->token.get().acquire();
+                obj = object_ref{t.proc->token.get()};
+            }
 
             access_mask = TOKEN_QUERY | TOKEN_QUERY_SOURCE;
             break;
@@ -1847,8 +1849,13 @@ ACCESS_MASK thread::get_maximum_access_mask() {
     auto obj = get_thread_token();
     auto& tk = static_cast<::token&>(obj.get());
 
-    if (!sid_equal(tk.user, proc->token.user) && !check_privilege(tk, debug_privilege))
-        return THREAD_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
+    {
+        lock_guard lock(proc->token_lock);
+        auto& proc_tk = static_cast<::token&>(proc->token.get());
+
+        if (!sid_equal(tk.user, proc_tk.user) && !check_privilege(tk, debug_privilege))
+            return THREAD_QUERY_LIMITED_INFORMATION | SYNCHRONIZE;
+    }
 
     ret = valid_access_mask;
 

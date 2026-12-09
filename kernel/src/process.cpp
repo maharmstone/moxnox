@@ -224,7 +224,9 @@ public:
     list_entry wait_child_waiters = { &wait_child_waiters, &wait_child_waiters };
     bool is_init = false;
     list_entry sig_waiters = { &sig_waiters, &sig_waiters };
-    token& token;
+
+    spinlock token_lock;
+    object_ref token;
 
     spinlock pg_lock;
     process_group* pg;

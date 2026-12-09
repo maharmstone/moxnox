@@ -145,6 +145,7 @@ void trace_NtCreateToken(uintptr_t* args) {
 
 object_ref get_thread_token() {
     auto& t = *get_current_thread();
+    object_ref ret;
 
     if (!t.proc)
         return object_ref{};
@@ -158,10 +159,14 @@ object_ref get_thread_token() {
         }
     }
 
-    auto& tk = t.proc->token;
-    tk.acquire();
+    {
+        lock_guard lock(t.proc->token_lock);
 
-    return object_ref{tk};
+        t.proc->token.get().acquire();
+        ret = t.proc->token.get();
+    }
+
+    return ret;
 }
 
 bool check_privilege(const token& tk, const LUID& priv) {
