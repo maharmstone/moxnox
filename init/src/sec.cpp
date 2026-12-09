@@ -14,6 +14,7 @@ module;
 #include <memory>
 #include <set>
 #include <utility>
+#include <optional>
 
 module init;
 
@@ -450,6 +451,7 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
     unique_handle caller_token;
     set<LUID> privset;
     uid_t req_uid;
+    optional<reference_wrapper<::user>> u;
 
     {
         HANDLE h;
@@ -518,16 +520,19 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
             unreachable();
     }
 
-    auto it = users.find(req_uid);
-    if (it == users.end())
-        return false;
-
-    const auto& [uid, u] = *it;
+    {
+        auto it = users.find(req_uid);
+        if (it != users.end())
+            u = it->second;
+    }
 
     if (type == secctl_type::login_request) {
-        auto hash = crypt(pwdbuf.get(), u.password.c_str());
+        if (!u.has_value())
+            return false;
 
-        if (!hash || strcmp(hash, u.password.c_str())) {
+        auto hash = crypt(pwdbuf.get(), u->get().password.c_str());
+
+        if (!hash || strcmp(hash, u->get().password.c_str())) {
             replybuf.reset(new uint8_t[sizeof(login_reply_incorrect_password)]);
             if (!replybuf)
                 return false;
@@ -607,42 +612,58 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
 
         memcpy(&group_sid, pgbuf.pg.PrimaryGroup, sid_length(*pgbuf.pg.PrimaryGroup));
     } else {
-        group_sid = gid_to_sid(u.gid);
+        if (!u.has_value()) {
+            group_sid = gid_to_sid(GID_NOBODY);
 
-        tgbuf.reset(new uint8_t[offsetof(TOKEN_GROUPS, Groups) + (u.groups.size() * sizeof(SID_AND_ATTRIBUTES))]);
-        if (!tgbuf)
-            return false;
-
-        auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
-
-        tg.GroupCount = (uint32_t)u.groups.size();
-
-        if (tg.GroupCount != 0) {
-            sidsbuf.reset(new MAX_SID[tg.GroupCount]);
-            if (!sidsbuf)
+            tgbuf.reset(new uint8_t[offsetof(TOKEN_GROUPS, Groups) + sizeof(SID_AND_ATTRIBUTES)]);
+            if (!tgbuf)
                 return false;
-        }
 
-        for (size_t i = 0; i < u.groups.size(); i++) {
-            sidsbuf[i] = gid_to_sid(u.groups[i]);
+            auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
 
-            tg.Groups[i].Sid = (SID*)&sidsbuf[i];
-            tg.Groups[i].Attributes = 0;
-        }
+            tg.GroupCount = 1;
+            tg.Groups[0].Sid = (SID*)&group_sid;
+            tg.Groups[0].Attributes = 0;
+        } else {
+            group_sid = gid_to_sid(u->get().gid);
 
-        for (auto gid : u.groups) {
-            auto& g = groups.find(gid)->second;
+            tgbuf.reset(new uint8_t[offsetof(TOKEN_GROUPS, Groups) + (u->get().groups.size() * sizeof(SID_AND_ATTRIBUTES))]);
+            if (!tgbuf)
+                return false;
 
-            for (const auto& p : g.privs) {
-                privset.insert(p);
+            auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+            tg.GroupCount = (uint32_t)u->get().groups.size();
+
+            if (tg.GroupCount != 0) {
+                sidsbuf.reset(new MAX_SID[tg.GroupCount]);
+                if (!sidsbuf)
+                    return false;
+            }
+
+            for (size_t i = 0; i < u->get().groups.size(); i++) {
+                sidsbuf[i] = gid_to_sid(u->get().groups[i]);
+
+                tg.Groups[i].Sid = (SID*)&sidsbuf[i];
+                tg.Groups[i].Attributes = 0;
+            }
+
+            for (auto gid : u->get().groups) {
+                auto& g = groups.find(gid)->second;
+
+                for (const auto& p : g.privs) {
+                    privset.insert(p);
+                }
             }
         }
     }
 
     primary_group.PrimaryGroup = (SID*)&group_sid;
 
-    for (const auto& p : u.privs) {
-        privset.insert(p);
+    if (u.has_value()) {
+        for (const auto& p : u->get().privs) {
+            privset.insert(p);
+        }
     }
 
     privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (privset.size() * sizeof(LUID_AND_ATTRIBUTES))]);
