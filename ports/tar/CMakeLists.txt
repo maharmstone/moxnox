@@ -32,7 +32,6 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E copy
             ${CMAKE_CURRENT_SOURCE_DIR}/repo/paxutils/lib/rtapelib.c ${GEN}/lib/rtapelib.c
     COMMAND ${HOST_SED} -z -i
-            -e [[s|  if (initgroups (pw->pw_name, gid) != 0 \&\& errno != EPERM)\n    return "initgroups"\;\n|#if HAVE_INITGROUPS\n  if (initgroups (pw->pw_name, gid) != 0 \&\& errno != EPERM)\n    return "initgroups"\;\n#endif\n|]]
             -e [[s|  if (gethostbyname (remote_host) == NULL)\n    error (EXIT_ON_EXEC_ERROR, 0, _("Cannot connect to %s: resolve failed"),\n\t   remote_host)\;\n|  {\n    struct addrinfo *rmt_ai\;\n    if (getaddrinfo (remote_host, NULL, NULL, \&rmt_ai) != 0)\n      error (EXIT_ON_EXEC_ERROR, 0, _("Cannot connect to %s: resolve failed"),\n\t     remote_host)\;\n    freeaddrinfo (rmt_ai)\;\n  }\n|]]
             ${GEN}/lib/rtapelib.c
     DEPENDS repo/paxutils/lib/rtapelib.c
