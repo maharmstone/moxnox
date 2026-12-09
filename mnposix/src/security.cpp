@@ -690,24 +690,35 @@ int setresuid(uid_t ruid, uid_t euid, uid_t suid) {
 
 extern "C"
 int setresgid(gid_t rgid, gid_t egid, gid_t sgid) {
-    // FIXME
+    auto cur_gid = getgid();
+    auto cur_egid = getegid();
 
-    if (rgid != 0 && rgid != (gid_t)-1) {
+    if (rgid == (gid_t)-1)
+        rgid = cur_gid;
+
+    if (egid == (gid_t)-1)
+        egid = cur_egid;
+
+    if (sgid == (gid_t)-1)
+        sgid = cur_gid;
+
+    if (rgid != sgid) {
         *_errno() = EINVAL;
         return -1;
     }
 
-    if (egid != 0 && egid != (gid_t)-1) {
+    if (rgid == egid)
+        return setgid(rgid);
+    else if (rgid == cur_gid) {
+        if (egid == cur_egid)
+            return 0;
+        else
+            return setegid(egid);
+    } else {
+        // FIXME
         *_errno() = EINVAL;
         return -1;
     }
-
-    if (sgid != 0 && sgid != (gid_t)-1) {
-        *_errno() = EINVAL;
-        return -1;
-    }
-
-    return 0;
 }
 
 extern "C"
