@@ -13,6 +13,7 @@ module;
 #include <string_view>
 #include <memory>
 #include <set>
+#include <utility>
 
 module init;
 
@@ -432,7 +433,7 @@ static bool operator<(const LUID& luid1, const LUID& luid2) {
     return luid1.LowPart < luid2.LowPart;
 }
 
-static bool handle_login(client& c, span<const uint8_t> buf, bool with_password) {
+static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
     nt_status status;
     LUID auth_id = { 0, 0 };
     LARGE_INTEGER exp_time;
@@ -460,36 +461,61 @@ static bool handle_login(client& c, span<const uint8_t> buf, bool with_password)
         caller_token.reset(h);
     }
 
-    if (with_password) {
-        // FIXME - make sure passwords can't be snooped from memory
+    switch (type) {
+        case secctl_type::login_request: {
+            // FIXME - make sure passwords can't be snooped from memory
 
-        if (!check_privilege(caller_token.get(), logon_privilege))
-            return false;
+            if (!check_privilege(caller_token.get(), logon_privilege))
+                return false;
 
-        if (buf.size() < sizeof(login_request))
-            return false;
+            if (buf.size() < sizeof(login_request))
+                return false;
 
-        auto& req = *(login_request*)buf.data();
-        auto password = string_view(req.password, buf.size() - offsetof(login_request, password));
+            auto& req = *(login_request*)buf.data();
+            auto password = string_view(req.password, buf.size() - offsetof(login_request, password));
 
-        pwdbuf.reset(new char[password.size() + 1]);
-        if (!pwdbuf)
-            return false;
+            pwdbuf.reset(new char[password.size() + 1]);
+            if (!pwdbuf)
+                return false;
 
-        memcpy(pwdbuf.get(), password.data(), password.size());
-        pwdbuf[password.size()] = 0;
+            memcpy(pwdbuf.get(), password.data(), password.size());
+            pwdbuf[password.size()] = 0;
 
-        req_uid = req.uid;
-    } else {
-        if (!check_privilege(caller_token.get(), tcb_privilege))
-            return false;
+            req_uid = req.uid;
 
-        if (buf.size() < sizeof(login_request_without_password))
-            return false;
+            break;
+        }
 
-        auto& req = *(login_request_without_password*)buf.data();
+        case secctl_type::login_request_without_password: {
+            if (!check_privilege(caller_token.get(), tcb_privilege))
+                return false;
 
-        req_uid = req.uid;
+            if (buf.size() < sizeof(login_request_without_password))
+                return false;
+
+            auto& req = *(login_request_without_password*)buf.data();
+
+            req_uid = req.uid;
+
+            break;
+        }
+
+        case secctl_type::setuid_request: {
+            if (!check_privilege(caller_token.get(), tcb_privilege))
+                return false;
+
+            if (buf.size() < sizeof(setuid_request))
+                return false;
+
+            auto& req = *(setuid_request*)buf.data();
+
+            req_uid = req.uid;
+
+            break;
+        }
+
+        default:
+            unreachable();
     }
 
     auto it = users.find(req_uid);
@@ -498,7 +524,7 @@ static bool handle_login(client& c, span<const uint8_t> buf, bool with_password)
 
     const auto& [uid, u] = *it;
 
-    if (with_password) {
+    if (type == secctl_type::login_request) {
         auto hash = crypt(pwdbuf.get(), u.password.c_str());
 
         if (!hash || strcmp(hash, u.password.c_str())) {
@@ -517,44 +543,106 @@ static bool handle_login(client& c, span<const uint8_t> buf, bool with_password)
     }
 
     user_sid = uid_to_sid(req_uid);
-    group_sid = gid_to_sid(u.gid);
 
     exp_time.QuadPart = 0;
 
     user.User.Sid = (SID*)&user_sid;
     user.User.Attributes = 0;
 
-    tgbuf.reset(new uint8_t[offsetof(TOKEN_GROUPS, Groups) + (u.groups.size() * sizeof(SID_AND_ATTRIBUTES))]);
-    if (!tgbuf)
-        return false;
+    if (type == secctl_type::setuid_request) {
+        uint32_t retlen;
 
-    auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+        struct {
+            TOKEN_PRIMARY_GROUP pg;
+            MAX_SID sid;
+        } pgbuf;
 
-    tg.GroupCount = (uint32_t)u.groups.size();
+        // get groups from current token
 
-    if (!u.groups.empty()) {
-        sidsbuf.reset(new MAX_SID[u.groups.size()]);
-        if (!sidsbuf)
+        status = NtQueryInformationToken(caller_token.get(),
+                                         TOKEN_INFORMATION_CLASS::Groups,
+                                         nullptr, 0, &retlen);
+        if (status != nt_status::BUFFER_TOO_SMALL)
             return false;
+
+        tgbuf.reset(new uint8_t[retlen]);
+        if (!tgbuf)
+            return false;
+
+        status = NtQueryInformationToken(caller_token.get(),
+                                         TOKEN_INFORMATION_CLASS::Groups,
+                                         tgbuf.get(), retlen, &retlen);
+        if (!success(status))
+            return false;
+
+        // get group privileges
+
+        auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+        for (size_t i = 0; i < tg.GroupCount; i++) {
+            auto gid = sid_to_gid(*tg.Groups[i].Sid);
+
+            if (gid == GID_NOBODY)
+                continue;
+
+            auto it = groups.find(gid);
+
+            if (it == groups.end())
+                continue;
+
+            auto& g = it->second;
+
+            for (const auto& p : g.privs) {
+                privset.insert(p);
+            }
+        }
+
+        // get primary group
+
+        status = NtQueryInformationToken(caller_token.get(),
+                                         TOKEN_INFORMATION_CLASS::PrimaryGroup,
+                                         &pgbuf, sizeof(pgbuf), &retlen);
+        if (!success(status))
+            return false;
+
+        memcpy(&group_sid, pgbuf.pg.PrimaryGroup, sid_length(*pgbuf.pg.PrimaryGroup));
+    } else {
+        group_sid = gid_to_sid(u.gid);
+
+        tgbuf.reset(new uint8_t[offsetof(TOKEN_GROUPS, Groups) + (u.groups.size() * sizeof(SID_AND_ATTRIBUTES))]);
+        if (!tgbuf)
+            return false;
+
+        auto& tg = *(TOKEN_GROUPS*)tgbuf.get();
+
+        tg.GroupCount = (uint32_t)u.groups.size();
+
+        if (tg.GroupCount != 0) {
+            sidsbuf.reset(new MAX_SID[tg.GroupCount]);
+            if (!sidsbuf)
+                return false;
+        }
+
+        for (size_t i = 0; i < u.groups.size(); i++) {
+            sidsbuf[i] = gid_to_sid(u.groups[i]);
+
+            tg.Groups[i].Sid = (SID*)&sidsbuf[i];
+            tg.Groups[i].Attributes = 0;
+        }
+
+        for (auto gid : u.groups) {
+            auto& g = groups.find(gid)->second;
+
+            for (const auto& p : g.privs) {
+                privset.insert(p);
+            }
+        }
     }
 
-    for (size_t i = 0; i < u.groups.size(); i++) {
-        sidsbuf[i] = gid_to_sid(u.groups[i]);
-
-        tg.Groups[i].Sid = (SID*)&sidsbuf[i];
-        tg.Groups[i].Attributes = 0;
-    }
+    primary_group.PrimaryGroup = (SID*)&group_sid;
 
     for (const auto& p : u.privs) {
         privset.insert(p);
-    }
-
-    for (auto gid : u.groups) {
-        auto& g = groups.find(gid)->second;
-
-        for (const auto& p : g.privs) {
-            privset.insert(p);
-        }
     }
 
     privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (privset.size() * sizeof(LUID_AND_ATTRIBUTES))]);
@@ -573,8 +661,6 @@ static bool handle_login(client& c, span<const uint8_t> buf, bool with_password)
         laa++;
     }
 
-    primary_group.PrimaryGroup = (SID*)&group_sid;
-
     strcpy(source.SourceName, "Moxnox");
     source.SourceIdentifier = { 0, 0 };
 
@@ -585,8 +671,8 @@ static bool handle_login(client& c, span<const uint8_t> buf, bool with_password)
                                TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY | TOKEN_QUERY_SOURCE |
                                TOKEN_DUPLICATE | TOKEN_IMPERSONATE,
                                nullptr, TOKEN_TYPE::Primary, &auth_id, &exp_time,
-                               &user, &tg, &privs, nullptr, &primary_group,
-                               nullptr, &source);
+                               &user, (TOKEN_GROUPS*)tgbuf.get(), &privs, nullptr,
+                               &primary_group, nullptr, &source);
         if (!success(status))
             return false;
 
@@ -762,13 +848,10 @@ unsigned int security_thread(void*) {
                                 break;
 
                             case login_request:
-                                okay = handle_login(c, span(buf, (size_t)ret),
-                                                    true);
-                                break;
-
                             case login_request_without_password:
+                            case setuid_request:
                                 okay = handle_login(c, span(buf, (size_t)ret),
-                                                    false);
+                                                    msg.type);
                                 break;
 
                             default:

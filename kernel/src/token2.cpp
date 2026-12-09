@@ -177,14 +177,6 @@ static bool is_valid_sid(const SID& sid) {
     return sid.Revision == 1 && sid.SubAuthorityCount <= SID_MAX_SUB_AUTHORITIES;
 }
 
-static size_t sid_length(const SID& sid) {
-    return offsetof(SID, SubAuthority) + (sid.SubAuthorityCount * sizeof(uint32_t));
-}
-
-static size_t sid_length(const MAX_SID& sid) {
-    return sid_length(*(SID*)&sid);
-}
-
 bool sid_equal(SID& sid1, SID& sid2) {
     auto len1 = sid_length(sid1);
     auto len2 = sid_length(sid2);

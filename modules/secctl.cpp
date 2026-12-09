@@ -26,6 +26,14 @@ constexpr MAX_SID uid_to_sid(uid_t uid) {
     return MAX_SID{ 1, 2, SID_AUTH, { 1, uid } }; // S-1-22-1-x
 }
 
+size_t sid_length(const SID& sid) {
+    return offsetof(SID, SubAuthority) + (sid.SubAuthorityCount * sizeof(uint32_t));
+}
+
+size_t sid_length(const MAX_SID& sid) {
+    return sid_length(*(SID*)&sid);
+}
+
 constexpr uid_t sid_to_uid(const SID& sid) {
     // S-1-22-1-x
     if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&
@@ -80,6 +88,7 @@ enum class secctl_type {
     login_reply_incorrect_password,
     login_reply_success,
     login_request_without_password,
+    setuid_request,
 };
 
 struct secctl_msg {
@@ -170,6 +179,10 @@ struct login_reply_success : secctl_msg {
 };
 
 struct login_request_without_password : secctl_msg {
+    uid_t uid;
+};
+
+struct setuid_request : secctl_msg {
     uid_t uid;
 };
 
