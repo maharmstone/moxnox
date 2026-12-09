@@ -336,3 +336,4 @@ remque
 tcgetsid
 setgroups
 initgroups
+getgrouplist

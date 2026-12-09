@@ -689,7 +689,7 @@
 #define HAVE_GETENTROPY 1
 
 /* Define to 1 if you have the 'getgrouplist' function. */
-/* #undef HAVE_GETGROUPLIST */
+#define HAVE_GETGROUPLIST 1
 
 /* Define to 1 if you have the 'getgrset' function. */
 /* #undef HAVE_GETGRSET */

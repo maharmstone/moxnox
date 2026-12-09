@@ -2126,7 +2126,7 @@
 /* #undef HAVE_GETGRNAM_NOMEMBERS */
 
 /* Define to 1 if you have the 'getgrouplist' function. */
-/* #undef HAVE_GETGROUPLIST */
+#define HAVE_GETGROUPLIST 1
 
 /* Define to 1 if your system has a working `getgroups' function. */
 #define HAVE_GETGROUPS 1

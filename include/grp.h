@@ -24,6 +24,7 @@ struct group* getgrent(void);
 void setgrent(void);
 int setgroups(size_t size, const gid_t* list);
 int initgroups(const char* user, gid_t group);
+int getgrouplist(const char* user, gid_t group, gid_t* groups, int* ngroups);
 
 #ifdef __cplusplus
 }
