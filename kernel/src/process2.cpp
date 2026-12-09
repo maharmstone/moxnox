@@ -5752,11 +5752,47 @@ nt_status process::set_alarm_timer(span<const uint8_t> buffer,
     return nt_status::SUCCESS;
 }
 
+nt_status process::set_access_token(span<const uint8_t> buf,
+                                    ACCESS_MASK access_mask) {
+    object_ref tokenobj;
+
+    // it's ambiguous whether this is allowed after process creation on NT
+
+    if (!(access_mask & PROCESS_SET_INFORMATION))
+        return nt_status::ACCESS_DENIED;
+
+    if (buf.size() != sizeof(PROCESS_ACCESS_TOKEN))
+        return nt_status::INVALID_PARAMETER;
+
+    auto& pat = *(PROCESS_ACCESS_TOKEN*)buf.data();
+
+    auto status = deref_handle_check(pat.Token, object_type::token,
+                                     TOKEN_ASSIGN_PRIMARY, tokenobj);
+    if (!success(status))
+        return status;
+
+    auto& tk = static_cast<::token&>(tokenobj.get());
+
+    if (tk.token_type != TOKEN_TYPE::Primary)
+        return nt_status::BAD_TOKEN_TYPE;
+
+    {
+        lock_guard lock(token_lock);
+
+        swap(token, tokenobj);
+    }
+
+    return nt_status::SUCCESS;
+}
+
 nt_status process::set_information(PROCESS_INFORMATION_CLASS info_class,
                                    span<const uint8_t> buffer,
                                    ACCESS_MASK access_mask) {
     switch (info_class) {
         using enum PROCESS_INFORMATION_CLASS;
+
+        case AccessToken:
+            return set_access_token(buffer, access_mask);
 
         case MoxnoxSetPendingSignal:
             return set_pending_signal(buffer, access_mask);

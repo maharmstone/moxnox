@@ -257,6 +257,7 @@ private:
     nt_status memory_unmap(span<const uint8_t> buf, ACCESS_MASK access_mask);
     nt_status do_fork(span<const uint8_t> buf);
     nt_status set_alarm_timer(span<const uint8_t> buf, ACCESS_MASK access_mask);
+    nt_status set_access_token(span<const uint8_t> buf, ACCESS_MASK access_mask);
 };
 
 static_assert(is_sync_object<process>);

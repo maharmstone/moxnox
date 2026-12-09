@@ -1211,6 +1211,11 @@ struct PROCESS_BASIC_INFORMATION {
     uintptr_t InheritedFromUniqueProcessId;
 };
 
+struct PROCESS_ACCESS_TOKEN {
+    HANDLE Token;
+    HANDLE Thread; // unused
+};
+
 struct KERNEL_USER_TIMES {
     LARGE_INTEGER CreateTime;
     LARGE_INTEGER ExitTime;
