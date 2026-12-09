@@ -19,6 +19,7 @@ constexpr LUID create_token_privilege = { 2, 0 };
 constexpr LUID tcb_privilege = { 7, 0 };
 constexpr LUID backup_privilege = { 17, 0 };
 constexpr LUID restore_privilege = { 18, 0 };
+constexpr LUID shutdown_privilege = { 19, 0 };
 constexpr LUID debug_privilege = { 20, 0 };
 
 constexpr LUID logon_privilege = {1, 0x4d784e78};

@@ -22,6 +22,8 @@ import cpu_block;
 import process;
 import config;
 import trace;
+import secctl;
+import token;
 
 using namespace std;
 
@@ -57,6 +59,12 @@ void trace_NtShutdownSystem(uintptr_t* args) {
 extern "C"
 NTSTATUS NtShutdownSystem(enum SHUTDOWN_ACTION action) {
     TRACE1("NtShutdownSystem", action);
+
+    auto token = get_thread_token();
+    auto& tk = static_cast<::token&>(token.get());
+
+    if (!check_privilege(tk, shutdown_privilege))
+        return nt_status::PRIVILEGE_NOT_HELD;
 
     if (action == SHUTDOWN_ACTION::ShutdownNoReboot) {
         // FIXME
