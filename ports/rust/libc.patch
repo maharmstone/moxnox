@@ -179,7 +179,7 @@ new file mode 100644
 index 000000000..cbf516efa
 --- /dev/null
 +++ b/src/unix/moxnox/mod.rs
-@@ -0,0 +1,1772 @@
+@@ -0,0 +1,1773 @@
 +//! Definitions for Moxnox: PE/COFF and the Windows ABI, but a POSIX 2024
 +//! userland (mnposix/ucrtbase). Transcribed from the platform's include/
 +//! headers, which are the source of truth. Note LLP64: c_long is 32-bit.
@@ -1697,6 +1697,7 @@ index 000000000..cbf516efa
 +    pub fn getgrgid(gid: gid_t) -> *mut crate::group;
 +    pub fn getgrnam(name: *const c_char) -> *mut crate::group;
 +    pub fn setgrent();
++    pub fn setgroups(size: size_t, list: *const crate::gid_t) -> c_int;
 +
 +    // inttypes.h
 +    pub fn strtoimax(nptr: *const c_char, endptr: *mut *mut c_char, base: c_int) -> crate::intmax_t;

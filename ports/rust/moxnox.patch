@@ -1249,24 +1249,6 @@ diff --git a/library/std/src/sys/process/unix/unix.rs b/library/std/src/sys/proc
 index 82ff94fb1e0..92ec0e9fadc 100644
 --- a/library/std/src/sys/process/unix/unix.rs
 +++ b/library/std/src/sys/process/unix/unix.rs
-@@ -296,7 +296,7 @@ unsafe fn do_exec(
-         {
-             if let Some(_g) = self.get_groups() {
-                 //FIXME: Redox kernel does not support setgroups yet
--                #[cfg(not(target_os = "redox"))]
-+                #[cfg(not(any(target_os = "redox", target_os = "moxnox")))]
-                 cvt(libc::setgroups(_g.len().try_into().unwrap(), _g.as_ptr()))?;
-             }
-             if let Some(u) = self.get_gid() {
-@@ -310,7 +310,7 @@ unsafe fn do_exec(
-                 // uid has dropped, we may still have groups that enable us to
-                 // do super-user things.
-                 //FIXME: Redox kernel does not support setgroups yet
--                #[cfg(not(target_os = "redox"))]
-+                #[cfg(not(any(target_os = "redox", target_os = "moxnox")))]
-                 if self.get_groups().is_none() {
-                     let res = cvt(libc::setgroups(0, crate::ptr::null()));
-                     if let Err(e) = res {
 @@ -326,13 +326,18 @@ unsafe fn do_exec(
              }
          }
