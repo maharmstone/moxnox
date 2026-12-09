@@ -283,7 +283,7 @@ build_time_vars = {
     'HAVE_INET_ATON': 0,
     'HAVE_INET_NTOA': 1,
     'HAVE_INET_PTON': 1,
-    'HAVE_INITGROUPS': 0,
+    'HAVE_INITGROUPS': 1,
     'HAVE_INTTYPES_H': 1,
     'HAVE_IO_H': 0,
     'HAVE_IPA_PURE_CONST_BUG': 0,

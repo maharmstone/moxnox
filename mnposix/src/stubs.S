@@ -17,5 +17,6 @@ do_stub "insque"
 do_stub "remque"
 do_stub "tcgetsid"
 do_stub "setgroups"
+do_stub "initgroups"
 
 stubs_end

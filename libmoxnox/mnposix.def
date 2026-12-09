@@ -335,3 +335,4 @@ insque
 remque
 tcgetsid
 setgroups
+initgroups

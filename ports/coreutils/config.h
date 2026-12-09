@@ -2220,7 +2220,7 @@
 /* #undef HAVE_INET_PTON */
 
 /* Define to 1 if you have the 'initgroups' function. */
-/* #undef HAVE_INITGROUPS */
+#define HAVE_INITGROUPS 1
 
 /* Define to 1 if you have the `initstate' function. */
 /* #undef HAVE_INITSTATE */
