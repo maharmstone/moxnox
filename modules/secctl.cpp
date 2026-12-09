@@ -15,6 +15,14 @@ constexpr uid_t UID_NOBODY = -2;
 constexpr gid_t GID_NOBODY = -2;
 constexpr SID_IDENTIFIER_AUTHORITY SID_AUTH = { 0, 0, 0, 0, 0, 22 };
 
+constexpr LUID create_token_privilege = { 2, 0 };
+constexpr LUID tcb_privilege = { 7, 0 };
+constexpr LUID backup_privilege = { 17, 0 };
+constexpr LUID restore_privilege = { 18, 0 };
+constexpr LUID debug_privilege = { 20, 0 };
+
+constexpr LUID logon_privilege = {1, 0x4d784e78};
+
 struct MAX_SID {
     uint8_t Revision;
     uint8_t SubAuthorityCount;

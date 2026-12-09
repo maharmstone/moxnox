@@ -34,6 +34,7 @@ import trace;
 import visit;
 import vfs;
 import token;
+import secctl;
 
 #ifdef __aarch64__
 import aarch64;

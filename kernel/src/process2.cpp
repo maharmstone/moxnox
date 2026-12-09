@@ -53,6 +53,7 @@ import moxnox_ioctls;
 import pty;
 import vec;
 import trace;
+import secctl;
 
 #ifdef __x86_64__
 import apic;

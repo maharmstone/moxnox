@@ -27,10 +27,6 @@ import errno;
 
 using namespace std;
 
-static const LUID logon_privilege{1, 0x4d784e78};
-
-static const LUID tcb_privilege{7, 0};
-
 static constexpr uint32_t bytes_to_pages(size_t bytes) {
     return (uint32_t)((bytes + PAGE_SIZE - 1) / PAGE_SIZE);
 }
