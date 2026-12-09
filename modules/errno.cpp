@@ -192,6 +192,9 @@ export int nt_status_to_errno(nt_status status) {
         case nt_status::INVALID_FILE_FOR_SECTION:
             return ENODEV;
 
+        case nt_status::PRIVILEGE_NOT_HELD:
+            return EPERM;
+
         default:
             return EINVAL;
     }
