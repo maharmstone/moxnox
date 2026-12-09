@@ -17,6 +17,7 @@ constexpr SID_IDENTIFIER_AUTHORITY SID_AUTH = { 0, 0, 0, 0, 0, 22 };
 
 constexpr LUID create_token_privilege = { 2, 0 };
 constexpr LUID tcb_privilege = { 7, 0 };
+constexpr LUID system_time_privilege = { 12, 0 };
 constexpr LUID backup_privilege = { 17, 0 };
 constexpr LUID restore_privilege = { 18, 0 };
 constexpr LUID shutdown_privilege = { 19, 0 };

@@ -28,6 +28,8 @@ import kernel_time_page;
 import gnu_efi;
 import efi;
 import rwsem;
+import secctl;
+import token;
 
 #ifdef __x86_64__
 import inout;
@@ -772,7 +774,12 @@ nt_status NtSetSystemTime(const LARGE_INTEGER* system_time,
                           LARGE_INTEGER* previous_time) {
     TRACE1("NtSetSystemTime", system_time);
 
-    // FIXME - check for privilege
+    auto token = get_thread_token();
+    auto& tk = static_cast<::token&>(token.get());
+
+    if (!check_privilege(tk, system_time_privilege))
+        return nt_status::PRIVILEGE_NOT_HELD;
+
     // FIXME - re-evaluate absolute waits
 
     auto t = system_time->QuadPart;
