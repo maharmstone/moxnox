@@ -382,6 +382,8 @@ int setuid(uid_t uid) {
     PROCESS_ACCESS_TOKEN pat;
 
     // revert impersonation if process uid
+
+    // FIXME - this also undoes a setegid call
     if (uid == getuid()) {
         HANDLE h = 0;
 
@@ -503,10 +505,40 @@ static unique_handle get_setgid_token(gid_t gid) {
 
 extern "C"
 int setgid(gid_t gid) {
-    // FIXME
+    nt_status status;
+    PROCESS_ACCESS_TOKEN pat;
 
-    if (gid != 0) {
-        *_errno() = EINVAL;
+    // revert impersonation if process gid
+
+    // FIXME - this also undoes a seteuid call
+    if (gid == getgid()) {
+        HANDLE h = 0;
+
+        status = NtSetInformationThread(NtCurrentThread(), THREAD_INFORMATION_CLASS::ImpersonationToken,
+                                        &h, sizeof(h));
+        if (!success(status)) {
+            *_errno() = nt_status_to_errno(status);
+            return -1;
+        }
+
+        return 0;
+    }
+
+    // get setgid token from init
+    auto token = get_setgid_token(gid);
+    if (!token)
+        return -1;
+
+    // set on process
+
+    pat.Token = token.get();
+    pat.Thread = 0;
+
+    status = NtSetInformationProcess(NtCurrentProcess(),
+                                     PROCESS_INFORMATION_CLASS::AccessToken,
+                                     &pat, sizeof(pat));
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
         return -1;
     }
 
