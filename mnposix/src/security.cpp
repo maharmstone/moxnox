@@ -790,3 +790,117 @@ int getgroups(int gidsetsize, gid_t* grouplist) {
 
     return (int)count;
 }
+
+extern "C"
+int setgroups(size_t size, const gid_t* list) {
+    nt_status status;
+    sockaddr_un un;
+    unique_fd sock;
+    unique_ptr<uint8_t[]> buf;
+    uint8_t reply[PAGE_SIZE];
+    MOXNOX_SOCKET_RECVMSG p;
+    iovec vec;
+    size_t bytes, num_handles;
+    HANDLE h;
+    IO_STATUS_BLOCK iosb;
+    unique_handle token;
+    PROCESS_ACCESS_TOKEN pat;
+
+    if (!check_privilege(tcb_privilege)) {
+        *_errno() = EPERM;
+        return -1;
+    }
+
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0)
+        return -1;
+    else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un)))
+        return -1;
+
+    auto reqlen = offsetof(setgroups_request, groups) + (sizeof(gid_t) * size);
+
+    buf.reset(new uint8_t[reqlen]);
+    if (!buf) {
+        *_errno() = ENOMEM;
+        return -1;
+    }
+
+    auto& req = *(setgroups_request*)buf.get();
+
+    req.type = secctl_type::setgroups_request;
+    req.count = size;
+
+    for (size_t i = 0; i < size; i++) {
+        req.groups[i] = list[i];
+    }
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)reqlen, 0); ret < 0)
+        return -1;
+
+    vec.iov_base = reply;
+    vec.iov_len = sizeof(reply);
+
+    num_handles = 1;
+
+    p.vec = &vec;
+    p.vec_count = 1;
+    p.flags = 0;
+    p.from = nullptr;
+    p.fromlen = nullptr;
+    p.recv_bytes = &bytes;
+    p.num_handles = &num_handles;
+    p.handles = &h;
+
+    auto sockh = _get_osfhandle(sock.get());
+    if (sockh == -1)
+        return -1;
+
+    while (true) {
+        status = NtDeviceIoControlFile((HANDLE)sockh, 0, nullptr, nullptr, &iosb,
+                                       IOCTL_MOXNOX_SOCKET_RECVMSG, &p,
+                                       sizeof(MOXNOX_SOCKET_RECVMSG), nullptr, 0);
+        if ((status == nt_status::USER_APC && bytes == 0) || status == nt_status::ALERTED)
+            continue;
+        else if (!success(status)) {
+            *_errno() = nt_status_to_errno(status);
+            return -1;
+        }
+
+        break;
+    }
+
+    if (bytes < sizeof(secctl_msg)) {
+        *_errno() = EINVAL;
+        return -1;
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (num_handles > 0)
+        token = unique_handle{h};
+
+    if (msg.type != secctl_type::login_reply_success) {
+        *_errno() = EINVAL;
+        return -1;
+    }
+
+    // set on process
+
+    pat.Token = token.get();
+    pat.Thread = 0;
+
+    status = NtSetInformationProcess(NtCurrentProcess(),
+                                     PROCESS_INFORMATION_CLASS::AccessToken,
+                                     &pat, sizeof(pat));
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    return 0;
+}
