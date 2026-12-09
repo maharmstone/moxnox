@@ -416,6 +416,91 @@ int setuid(uid_t uid) {
     return 0;
 }
 
+static unique_handle get_setgid_token(gid_t gid) {
+    nt_status status;
+    sockaddr_un un;
+    unique_fd sock;
+    setgid_request req;
+    uint8_t reply[PAGE_SIZE];
+    MOXNOX_SOCKET_RECVMSG p;
+    iovec vec;
+    size_t bytes, num_handles;
+    HANDLE h;
+    IO_STATUS_BLOCK iosb;
+    unique_handle token;
+
+    if (!check_privilege(tcb_privilege)) {
+        *_errno() = EPERM;
+        return {};
+    }
+
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0) {
+        return {};
+    } else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un)))
+        return {};
+
+    req.type = secctl_type::setgid_request;
+    req.gid = gid;
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(setgid_request), 0); ret < 0)
+        return {};
+
+    vec.iov_base = reply;
+    vec.iov_len = sizeof(reply);
+
+    num_handles = 1;
+
+    p.vec = &vec;
+    p.vec_count = 1;
+    p.flags = 0;
+    p.from = nullptr;
+    p.fromlen = nullptr;
+    p.recv_bytes = &bytes;
+    p.num_handles = &num_handles;
+    p.handles = &h;
+
+    auto sockh = _get_osfhandle(sock.get());
+    if (sockh == -1)
+        return {};
+
+    while (true) {
+        status = NtDeviceIoControlFile((HANDLE)sockh, 0, nullptr, nullptr, &iosb,
+                                       IOCTL_MOXNOX_SOCKET_RECVMSG, &p,
+                                       sizeof(MOXNOX_SOCKET_RECVMSG), nullptr, 0);
+        if ((status == nt_status::USER_APC && bytes == 0) || status == nt_status::ALERTED)
+            continue;
+        else if (!success(status)) {
+            *_errno() = nt_status_to_errno(status);
+            return {};
+        }
+
+        break;
+    }
+
+    if (bytes < sizeof(secctl_msg)) {
+        *_errno() = EINVAL;
+        return {};
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (num_handles > 0)
+        token = unique_handle{h};
+
+    if (msg.type != secctl_type::login_reply_success) {
+        *_errno() = EINVAL;
+        return {};
+    }
+
+    return token;
+}
+
 extern "C"
 int setgid(gid_t gid) {
     // FIXME
@@ -440,6 +525,7 @@ int seteuid(uid_t uid) {
 
     // handle reverting to process token
 
+    // FIXME - this also undoes a setegid call
     if (uid == getuid()) {
         HANDLE h = 0;
 
@@ -484,10 +570,53 @@ int seteuid(uid_t uid) {
 
 extern "C"
 int setegid(gid_t gid) {
-    // FIXME
+    nt_status status;
+    HANDLE h;
 
-    if (gid != 0) {
-        *_errno() = EINVAL;
+    // FIXME - should be process-wide rather than per thread
+
+    if (gid == getegid())
+        return 0;
+
+    // handle reverting to process token
+
+    // FIXME - this also undoes a seteuid call
+    if (gid == getgid()) {
+        HANDLE h = 0;
+
+        status = NtSetInformationThread(NtCurrentThread(), THREAD_INFORMATION_CLASS::ImpersonationToken,
+                                        &h, sizeof(h));
+        if (!success(status)) {
+            *_errno() = nt_status_to_errno(status);
+            return -1;
+        }
+
+        return 0;
+    }
+
+    // get setuid token from init
+    auto token = get_setgid_token(gid);
+    if (!token)
+        return -1;
+
+    // transform into impersonation token
+
+    status = NtDuplicateToken(token.get(), TOKEN_IMPERSONATE, nullptr, true,
+                              TOKEN_TYPE::Impersonation, &h);
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    // set on thread
+
+    token.reset(h);
+
+    status = NtSetInformationThread(NtCurrentThread(),
+                                    THREAD_INFORMATION_CLASS::ImpersonationToken,
+                                    &h, sizeof(h));
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
         return -1;
     }
 
