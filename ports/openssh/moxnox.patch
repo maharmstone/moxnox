@@ -212,21 +212,6 @@ diff -ru a/misc.c b/misc.c
  			snprintf(err, errlen,
  			    "bad ownership or modes for directory %s", buf);
  			return -1;
-@@ -2939,12 +2953,14 @@
- 		}
- 		closefrom(STDERR_FILENO + 1);
- 
-+#ifndef __moxnox__
- 		if (geteuid() == 0 &&
- 		    initgroups(pw->pw_name, pw->pw_gid) == -1) {
- 			error("%s: initgroups(%s, %u): %s", tag,
- 			    pw->pw_name, (u_int)pw->pw_gid, strerror(errno));
- 			_exit(1);
- 		}
-+#endif
- 		if (setresgid(pw->pw_gid, pw->pw_gid, pw->pw_gid) == -1) {
- 			error("%s: setresgid %u: %s", tag, (u_int)pw->pw_gid,
- 			    strerror(errno));
 diff -ru a/monitor_fdpass.c b/monitor_fdpass.c
 --- a/monitor_fdpass.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/monitor_fdpass.c	2026-09-08 06:44:47.913990485 +0100
@@ -444,19 +429,6 @@ diff -ru a/session.c b/session.c
  	if (chdir("/") == -1)
  		fatal_f("chdir(/) after chroot: %s", strerror(errno));
  	verbose("Changed root directory to \"%s\"", path);
-@@ -1334,10 +1338,12 @@
- 			exit(1);
- 		}
- 		/* Initialize the group list. */
-+#ifndef __moxnox__
- 		if (initgroups(pw->pw_name, pw->pw_gid) < 0) {
- 			perror("initgroups");
- 			exit(1);
- 		}
-+#endif
- 		endgrent();
- #endif
- 
 diff -ru a/sftp.c b/sftp.c
 --- a/sftp.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/sftp.c	2026-09-08 06:44:47.920958730 +0100
@@ -505,18 +477,7 @@ diff -ru a/sshd-auth.c b/sshd-auth.c
  		if (chdir("/") == -1)
  			fatal("chdir(\"/\"): %s", strerror(errno));
  
-@@ -200,8 +205,10 @@
- 		debug3("privsep user:group %u:%u", (u_int)privsep_pw->pw_uid,
- 		    (u_int)privsep_pw->pw_gid);
- 		gidset[0] = privsep_pw->pw_gid;
-+#ifdef HAVE_SETGROUPS
- 		if (setgroups(1, gidset) == -1)
- 			fatal("setgroups: %.100s", strerror(errno));
-+#endif
- 		permanently_set_uid(privsep_pw);
- 	}
- 
-@@ -652,15 +659,21 @@
+@@ -652,15 +657,21 @@
  	debug("sshd-auth version %s, %s", SSH_VERSION, SSH_OPENSSL_VERSION);
  
  	/* Store privilege separation user for later use if required. */
@@ -541,18 +502,7 @@ diff -ru a/sshd-auth.c b/sshd-auth.c
 diff -ru a/sshd.c b/sshd.c
 --- a/sshd.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/sshd.c	2026-09-08 07:11:21.361621036 +0100
-@@ -1327,8 +1327,10 @@
- 	av = saved_argv;
- #endif
- 
-+#ifdef HAVE_SETGROUPS
- 	if (geteuid() == 0 && setgroups(0, NULL) == -1)
- 		debug("setgroups(): %.200s", strerror(errno));
-+#endif
- 
- 	/* Ensure that fds 0, 1 and 2 are open or directed to /dev/null */
- 	sanitise_stdfd();
-@@ -1716,8 +1718,12 @@
+@@ -1716,8 +1716,12 @@
  	}
  
  	/* Ensure privsep directory is correctly configured. */
@@ -565,18 +515,7 @@ diff -ru a/sshd.c b/sshd.c
  	if ((getpwnam(SSH_PRIVSEP_USER)) == NULL && need_chroot) {
  		fatal("Privilege separation user %s does not exist",
  		    SSH_PRIVSEP_USER);
-@@ -1760,8 +1767,10 @@
- 	 * to create a file, and we can't control the code in every
- 	 * module which might be used).
- 	 */
-+#ifdef HAVE_SETGROUPS
- 	if (setgroups(0, NULL) < 0)
- 		debug("setgroups() failed: %.200s", strerror(errno));
-+#endif
- 
- 	/* Prepare arguments for sshd-session */
- 	if (rexec_argc < 0)
-@@ -1775,13 +1784,21 @@
+@@ -1775,13 +1780,21 @@
  	}
  	rexec_argv[rexec_argc++] = "-R";
  	rexec_argv[rexec_argc] = NULL;
@@ -727,40 +666,3 @@ diff -ru a/sshpty.c b/sshpty.c
  }
  
  void
-diff -ru a/uidswap.c b/uidswap.c
---- a/uidswap.c	2026-05-13 06:12:38.000000000 +0100
-+++ b/uidswap.c	2026-09-08 06:44:47.917448048 +0100
-@@ -97,9 +97,11 @@
- 
- 	/* set and save the user's groups */
- 	if (user_groupslen == -1 || user_groups_uid != pw->pw_uid) {
-+#ifndef __moxnox__
- 		if (initgroups(pw->pw_name, pw->pw_gid) == -1)
- 			fatal("initgroups: %s: %.100s", pw->pw_name,
- 			    strerror(errno));
-+#endif /* __moxnox__ */
- 
- 		user_groupslen = getgroups(0, NULL);
- 		if (user_groupslen == -1)
-@@ -116,8 +118,10 @@
- 		user_groups_uid = pw->pw_uid;
- 	}
- 	/* Set the effective uid to the given (unprivileged) uid. */
-+#ifdef HAVE_SETGROUPS
- 	if (setgroups(user_groupslen, user_groups) == -1)
- 		fatal("setgroups: %.100s", strerror(errno));
-+#endif
- #ifndef SAVED_IDS_WORK_WITH_SETEUID
- 	/* Propagate the privileged gid to all of our gids. */
- 	if (setgid(getegid()) == -1)
-@@ -167,8 +171,10 @@
- 		fatal_f("setgid failed: %s", strerror(errno));
- #endif /* SAVED_IDS_WORK_WITH_SETEUID */
- 
-+#ifdef HAVE_SETGROUPS
- 	if (setgroups(saved_egroupslen, saved_egroups) == -1)
- 		fatal("setgroups: %.100s", strerror(errno));
-+#endif
- 	temporarily_use_uid_effective = 0;
- }
- 

@@ -3,8 +3,8 @@ set(GEN "${CMAKE_CURRENT_BINARY_DIR}/gen")
 set(REPO "${CMAKE_CURRENT_SOURCE_DIR}/repo")
 
 add_custom_command(
-    OUTPUT ${GEN}/auth-passwd.c ${GEN}/auth.c ${GEN}/auth2.c ${GEN}/authfile.c ${GEN}/channels.c ${GEN}/clientloop.c ${GEN}/misc-agent.c ${GEN}/misc.c ${GEN}/monitor_fdpass.c ${GEN}/monitor_wrap.c ${GEN}/mux.c ${GEN}/openbsd-compat/bsd-openpty.c ${GEN}/openbsd-compat/getrrsetbyname.c ${GEN}/openbsd-compat/readpassphrase.c ${GEN}/openbsd-compat/setproctitle.c ${GEN}/openbsd-compat/xcrypt.c ${GEN}/platform.c ${GEN}/progressmeter.c ${GEN}/session.c ${GEN}/sftp.c ${GEN}/sshd-auth.c ${GEN}/sshd-session.c ${GEN}/sshd.c ${GEN}/ssherr-libcrypto.c ${GEN}/sshpty.c ${GEN}/uidswap.c
-    COMMAND sh -c "mkdir -p '${GEN}/openbsd-compat' && cp '${REPO}/auth-passwd.c' '${REPO}/auth.c' '${REPO}/auth2.c' '${REPO}/authfile.c' '${REPO}/channels.c' '${REPO}/clientloop.c' '${REPO}/misc-agent.c' '${REPO}/misc.c' '${REPO}/monitor_fdpass.c' '${REPO}/monitor_wrap.c' '${REPO}/mux.c' '${REPO}/platform.c' '${REPO}/progressmeter.c' '${REPO}/session.c' '${REPO}/sftp.c' '${REPO}/sshd-auth.c' '${REPO}/sshd-session.c' '${REPO}/sshd.c' '${REPO}/ssherr-libcrypto.c' '${REPO}/sshpty.c' '${REPO}/uidswap.c' '${GEN}/' && cp '${REPO}/openbsd-compat/bsd-openpty.c' '${REPO}/openbsd-compat/getrrsetbyname.c' '${REPO}/openbsd-compat/readpassphrase.c' '${REPO}/openbsd-compat/setproctitle.c' '${REPO}/openbsd-compat/xcrypt.c' '${GEN}/openbsd-compat/' && patch -p1 -s -d '${GEN}' < '${CMAKE_CURRENT_SOURCE_DIR}/moxnox.patch'"
+    OUTPUT ${GEN}/auth-passwd.c ${GEN}/auth.c ${GEN}/auth2.c ${GEN}/authfile.c ${GEN}/channels.c ${GEN}/clientloop.c ${GEN}/misc-agent.c ${GEN}/misc.c ${GEN}/monitor_fdpass.c ${GEN}/monitor_wrap.c ${GEN}/mux.c ${GEN}/openbsd-compat/bsd-openpty.c ${GEN}/openbsd-compat/getrrsetbyname.c ${GEN}/openbsd-compat/readpassphrase.c ${GEN}/openbsd-compat/setproctitle.c ${GEN}/openbsd-compat/xcrypt.c ${GEN}/platform.c ${GEN}/progressmeter.c ${GEN}/session.c ${GEN}/sftp.c ${GEN}/sshd-auth.c ${GEN}/sshd-session.c ${GEN}/sshd.c ${GEN}/ssherr-libcrypto.c ${GEN}/sshpty.c
+    COMMAND sh -c "mkdir -p '${GEN}/openbsd-compat' && cp '${REPO}/auth-passwd.c' '${REPO}/auth.c' '${REPO}/auth2.c' '${REPO}/authfile.c' '${REPO}/channels.c' '${REPO}/clientloop.c' '${REPO}/misc-agent.c' '${REPO}/misc.c' '${REPO}/monitor_fdpass.c' '${REPO}/monitor_wrap.c' '${REPO}/mux.c' '${REPO}/platform.c' '${REPO}/progressmeter.c' '${REPO}/session.c' '${REPO}/sftp.c' '${REPO}/sshd-auth.c' '${REPO}/sshd-session.c' '${REPO}/sshd.c' '${REPO}/ssherr-libcrypto.c' '${REPO}/sshpty.c' '${GEN}/' && cp '${REPO}/openbsd-compat/bsd-openpty.c' '${REPO}/openbsd-compat/getrrsetbyname.c' '${REPO}/openbsd-compat/readpassphrase.c' '${REPO}/openbsd-compat/setproctitle.c' '${REPO}/openbsd-compat/xcrypt.c' '${GEN}/openbsd-compat/' && patch -p1 -s -d '${GEN}' < '${CMAKE_CURRENT_SOURCE_DIR}/moxnox.patch'"
     DEPENDS
         repo/auth-passwd.c
         repo/auth2.c
@@ -31,7 +31,6 @@ add_custom_command(
         repo/sshd.c
         repo/ssherr-libcrypto.c
         repo/sshpty.c
-        repo/uidswap.c
         ${CMAKE_CURRENT_SOURCE_DIR}/moxnox.patch
     VERBATIM
 )
@@ -101,7 +100,6 @@ add_library(openssh_core STATIC
     repo/openbsd-compat/explicit_bzero.c
     repo/openbsd-compat/fmt_scaled.c
     repo/openbsd-compat/freezero.c
-    repo/openbsd-compat/getgrouplist.c
     repo/openbsd-compat/getopt_long.c
     ${GEN}/openbsd-compat/getrrsetbyname.c
     repo/openbsd-compat/glob.c
@@ -257,7 +255,7 @@ add_executable(sshd-session
     repo/auth-sia.c
     repo/sftp-server.c
     repo/sftp-common.c
-    ${GEN}/uidswap.c
+    repo/uidswap.c
     repo/platform-listen.c
     repo/ssh-pkcs11-client.c
     repo/ssh-sk-client.c
@@ -307,7 +305,7 @@ add_executable(sshd-auth
     repo/sandbox-solaris.c
     repo/sftp-server.c
     repo/sftp-common.c
-    ${GEN}/uidswap.c
+    repo/uidswap.c
     repo/ssh-pkcs11-client.c
     repo/ssh-sk-client.c
 )
@@ -348,7 +346,7 @@ target_link_libraries(ssh-keygen openssh_core)
 add_executable(ssh-keysign
     repo/ssh-keysign.c
     repo/readconf.c
-    ${GEN}/uidswap.c
+    repo/uidswap.c
     repo/ssh-pkcs11-client.c
     repo/ssh-sk-client.c
 )
