@@ -42,6 +42,29 @@ size_t sid_length(const MAX_SID& sid) {
     return sid_length(*(SID*)&sid);
 }
 
+bool sid_equal(SID& sid1, SID& sid2) {
+    auto len1 = sid_length(sid1);
+    auto len2 = sid_length(sid2);
+
+    if (len1 != len2)
+        return false;
+
+    return !memcmp(&sid1, &sid2, len1);
+}
+
+
+bool sid_equal(MAX_SID& sid1, SID& sid2) {
+    return sid_equal(*(SID*)&sid1, sid2);
+}
+
+bool sid_equal(SID& sid1, MAX_SID& sid2) {
+    return sid_equal(sid1, *(SID*)&sid2);
+}
+
+bool sid_equal(MAX_SID& sid1, MAX_SID& sid2) {
+    return sid_equal(*(SID*)&sid1, *(SID*)&sid2);
+}
+
 constexpr uid_t sid_to_uid(const SID& sid) {
     // S-1-22-1-x
     if (sid.Revision == 1 && sid.SubAuthorityCount == 2 &&

@@ -182,16 +182,6 @@ static bool is_valid_sid(const SID& sid) {
     return sid.Revision == 1 && sid.SubAuthorityCount <= SID_MAX_SUB_AUTHORITIES;
 }
 
-bool sid_equal(SID& sid1, SID& sid2) {
-    auto len1 = sid_length(sid1);
-    auto len2 = sid_length(sid2);
-
-    if (len1 != len2)
-        return false;
-
-    return !memcmp(&sid1, &sid2, len1);
-}
-
 extern "C"
 nt_status NtCreateToken(HANDLE* token_handle, ACCESS_MASK desired_access,
                         const OBJECT_ATTRIBUTES* /*object_attributes*/,
