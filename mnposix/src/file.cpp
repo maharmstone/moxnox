@@ -402,15 +402,16 @@ int pipe2(int* pfds, int flag) {
         us.Buffer = pipename;
     }
 
-    status = NtCreateNamedPipeFile(&server_handle, FILE_WRITE_DATA, &oa, &iosb,
-                                   0, FILE_CREATE, 0, 0, 0, 0, 1, 0, 0,
-                                   nullptr);
+    status = NtCreateNamedPipeFile(&server_handle, FILE_WRITE_DATA | SYNCHRONIZE,
+                                   &oa, &iosb, 0, FILE_CREATE, 0, 0, 0, 0, 1,
+                                   0, 0, nullptr);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         return -1;
     }
 
-    status = NtOpenFile(&client_handle, FILE_READ_DATA, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&client_handle, FILE_READ_DATA | SYNCHRONIZE, &oa,
+                        &iosb, 0, 0);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         NtClose(server_handle);
