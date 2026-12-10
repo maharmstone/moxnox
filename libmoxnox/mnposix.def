@@ -319,6 +319,7 @@ srand48
 alphasort
 clock_settime
 setgroups
+getgrouplist
 
 ; stubs
 mlock
@@ -336,4 +337,3 @@ insque
 remque
 tcgetsid
 initgroups
-getgrouplist

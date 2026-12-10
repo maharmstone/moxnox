@@ -904,3 +904,110 @@ int setgroups(size_t size, const gid_t* list) {
 
     return 0;
 }
+
+extern "C"
+int getgrouplist(const char* user, gid_t group, gid_t* groups, int* ngroups) {
+    sockaddr_un un;
+    unique_fd sock;
+    getgrent_request req;
+    uint8_t reply[PAGE_SIZE];
+    string_view svuser = user;
+    size_t num_groups = 0;
+    bool have_pg = false;
+
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0)
+        return -1;
+    else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un)))
+        return -1;
+
+    req.type = secctl_type::getgrent_request;
+    req.gid = 0;
+
+    while (true) {
+        if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0)
+            return -1;
+
+        auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+        if (bytes < 0)
+            return -1;
+
+        if ((size_t)bytes < sizeof(secctl_msg)) {
+            *_errno() = EIO;
+            return -1;
+        }
+
+        auto& msg = *(secctl_msg*)reply;
+
+        if (msg.type != secctl_type::getgrent_reply) {
+            *_errno() = EIO;
+            return -1;
+        }
+
+        auto& msg2 = *(getgrent_reply*)reply;
+
+        if ((size_t)bytes < offsetof(getgrent_reply, buf)) {
+            *_errno() = EIO;
+            return -1;
+        }
+
+        if ((size_t)bytes < offsetof(getgrent_reply, buf) + msg2.name_len) {
+            *_errno() = EIO;
+            return -1;
+        }
+
+        auto reply_name = string_view(msg2.buf, msg2.name_len);
+        auto reply_members = string_view(msg2.buf + msg2.name_len, bytes - offsetof(getgrent_reply, buf) - msg2.name_len);
+
+        if (reply_name.empty()) // no such group
+            break;
+
+        auto m = reply_members;
+
+        for (size_t i = 0; i < msg2.num_members; i++) {
+            string_view name;
+
+            auto zero = m.find('\0');
+
+            if (zero == string_view::npos)
+                name = m;
+            else {
+                name = string_view(m.data(), zero);
+                m = string_view(m.data() + zero + 1, m.size() - zero - 1);
+            }
+
+            if (name == svuser) {
+                if ((int)num_groups < *ngroups)
+                    groups[num_groups] = msg2.gid;
+
+                num_groups++;
+
+                if (msg2.gid == group)
+                    have_pg = true;
+            }
+        }
+
+        req.gid = msg2.gid + 1;
+    }
+
+    if (!have_pg) {
+        if ((int)num_groups < *ngroups)
+            groups[num_groups] = group;
+
+        num_groups++;
+    }
+
+    if ((int)num_groups > *ngroups) {
+        *ngroups = (int)num_groups;
+        return -1;
+    }
+
+    *ngroups = (int)num_groups;
+
+    return (int)num_groups;
+}
