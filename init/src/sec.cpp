@@ -466,7 +466,7 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
         case secctl_type::login_request: {
             // FIXME - make sure passwords can't be snooped from memory
 
-            if (!check_privilege(caller_token.get(), logon_privilege))
+            if (!check_privilege(caller_token.get(), logon_privilege) && !check_privilege(caller_token.get(), tcb_privilege))
                 return false;
 
             if (buf.size() < sizeof(login_request))
