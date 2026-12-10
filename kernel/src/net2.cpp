@@ -3061,13 +3061,29 @@ static nt_status netctl_socketpair(span<const uint8_t> inbuf,
     if (!success(status))
         return status;
 
-    status = proc.add_handle(ref1.get(),
+    auto f1 = new file(ref1.get(), 0);
+    if (!f1) {
+        print("new failed\n");
+        return nt_status::INSUFFICIENT_RESOURCES;
+    }
+
+    object_ref fref1{*f1};
+
+    auto f2 = new file(ref2.get(), 0);
+    if (!f2) {
+        print("new failed\n");
+        return nt_status::INSUFFICIENT_RESOURCES;
+    }
+
+    object_ref fref2{*f2};
+
+    status = proc.add_handle(fref1.get(),
                              FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                              true, h1);
     if (!success(status))
         return status;
 
-    status = proc.add_handle(ref2.get(),
+    status = proc.add_handle(fref2.get(),
                              FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
                              true, h2);
     if (!success(status)) {
