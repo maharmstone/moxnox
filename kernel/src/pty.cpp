@@ -1459,6 +1459,10 @@ nt_status pty_client::userspace_open(object_ref&) {
         send_pipe.signalled = send_pipe.buf_unread > 0;
     }
 
+    auto& s = static_cast<pty_server&>(server.get());
+
+    s.hangup = false;
+
     return nt_status::SUCCESS;
 }
 
