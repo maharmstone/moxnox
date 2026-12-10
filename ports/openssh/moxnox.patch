@@ -20,12 +20,11 @@ diff -ru a/auth.c b/auth.c
 diff -ru a/auth2.c b/auth2.c
 --- a/auth2.c
 +++ b/auth2.c
-@@ -80,8 +80,10 @@
- #ifdef GSSAPI
+@@ -81,7 +81,9 @@
  	&method_gssapi,
  #endif
-+#ifndef __moxnox__
  	&method_passwd,
++#ifndef __moxnox__
  	&method_kbdint,
 +#endif
  	&method_hostbased,
@@ -34,18 +33,29 @@ diff -ru a/auth2.c b/auth2.c
 diff -ru a/auth-passwd.c b/auth-passwd.c
 --- a/auth-passwd.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/auth-passwd.c	2026-09-08 06:44:47.912066748 +0100
-@@ -196,7 +196,11 @@
- 	char *encrypted_password, *salt = NULL;
- 
- 	/* Just use the supplied fake password if authctxt is invalid */
-+#ifdef HAVE_STRUCT_PASSWD_PW_PASSWD
- 	char *pw_password = authctxt->valid ? shadow_pw(pw) : pw->pw_passwd;
-+#else
-+	char *pw_password = authctxt->valid ? shadow_pw(pw) : "*";
-+#endif
- 
- 	if (pw_password == NULL)
- 		return 0;
+@@ -187,6 +187,22 @@
+ 		return (auth_close(as));
+ 	}
+ }
++#elif defined(__moxnox__)
++#include <stdbool.h>
++
++bool moxnox_check_password(uid_t user, const char *password);
++
++int
++sys_auth_passwd(struct ssh *ssh, const char *password)
++{
++	Authctxt *authctxt = ssh->authctxt;
++
++	/* Never ask init about a user it does not have */
++	if (!authctxt->valid)
++		return 0;
++
++	return moxnox_check_password(authctxt->pw->pw_uid, password) ? 1 : 0;
++}
+ #elif !defined(CUSTOM_SYS_AUTH_PASSWD)
+ int
+ sys_auth_passwd(struct ssh *ssh, const char *password)
 diff -ru a/channels.c b/channels.c
 --- a/channels.c	2026-05-13 06:12:38.000000000 +0100
 +++ b/channels.c	2026-09-08 06:44:47.919331834 +0100

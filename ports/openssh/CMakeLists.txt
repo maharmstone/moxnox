@@ -216,6 +216,13 @@ add_executable(sshd
 )
 target_link_libraries(sshd openssh_core)
 
+add_library(moxnox-ssh-auth STATIC
+    password-check.cpp
+)
+
+target_compile_options(moxnox-ssh-auth PRIVATE ${USERSPACE_CFLAGS} -fno-exceptions -fno-rtti)
+target_link_libraries(moxnox-ssh-auth PRIVATE moxnox secctl print unique_handle unique_fd pagesize errno)
+
 add_executable(sshd-session
     ${GEN}/sshd-session.c
     repo/auth-rhosts.c
@@ -260,6 +267,7 @@ add_executable(sshd-session
     repo/ssh-sk-client.c
 )
 target_link_libraries(sshd-session openssh_core)
+target_link_libraries(sshd-session moxnox-ssh-auth)
 
 add_executable(sshd-auth
     ${GEN}/sshd-auth.c
@@ -309,6 +317,7 @@ add_executable(sshd-auth
     repo/ssh-sk-client.c
 )
 target_link_libraries(sshd-auth openssh_core)
+target_link_libraries(sshd-auth moxnox-ssh-auth)
 
 add_executable(scp
     repo/scp.c
