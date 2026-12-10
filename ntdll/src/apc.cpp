@@ -21,7 +21,7 @@ extern "C"
 void mn_posix_signal(int sig) {
     // FIXME - would this happen? If yes, maybe just hardcode the defaults here
     if (!mn_signal_dispatch) {
-        print("mn_posix_signal: mn_signal_dispatch not set\n");
+        print_stderr("mn_posix_signal: mn_signal_dispatch not set\n");
         NtTerminateProcess(NtCurrentProcess(), nt_status::INTERNAL_ERROR);
         unreachable();
     }
