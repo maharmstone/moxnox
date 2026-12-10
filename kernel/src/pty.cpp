@@ -619,6 +619,8 @@ void pty_client::server_disconnected() {
             pg->release();
         }
     }
+
+    server.reset();
 }
 
 pty_server::pty_server(pty_client& client) : client(client) {
@@ -1441,7 +1443,6 @@ void pty_client::last_handle_closed() {
     auto& s = static_cast<pty_server&>(server.get());
 
     s.client_disconnected();
-    server.reset();
 }
 
 nt_status pty_client::userspace_open(object_ref&) {
