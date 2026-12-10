@@ -2955,7 +2955,7 @@ export nt_status create_process(u16string_view exe, u16string_view cmdline,
 }
 
 extern "C"
-FILE* __popen(const char* command, const char* type) {
+FILE* _popen(const char* command, const char* type) {
     auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     string_view cmd(command);
     bool write_mode;
