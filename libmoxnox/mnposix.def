@@ -320,6 +320,7 @@ alphasort
 clock_settime
 setgroups
 getgrouplist
+initgroups
 
 ; stubs
 mlock
@@ -336,4 +337,3 @@ getlocalename_l
 insque
 remque
 tcgetsid
-initgroups

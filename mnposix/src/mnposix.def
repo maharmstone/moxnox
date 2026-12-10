@@ -320,3 +320,4 @@ alphasort
 clock_settime
 setgroups
 getgrouplist
+initgroups

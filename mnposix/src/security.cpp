@@ -1011,3 +1011,38 @@ int getgrouplist(const char* user, gid_t group, gid_t* groups, int* ngroups) {
 
     return (int)num_groups;
 }
+
+extern "C"
+int initgroups(const char* user, gid_t group) {
+    int ngroups = 0;
+    unique_ptr<gid_t[]> groups;
+
+    if (!check_privilege(tcb_privilege)) {
+        *_errno() = EPERM;
+        return -1;
+    }
+
+    getgrouplist(user, group, nullptr, &ngroups);
+
+    while (true) {
+        auto orig_ngroups = ngroups;
+
+        groups.reset(new gid_t[ngroups]);
+        if (!groups) {
+            *_errno() = ENOMEM;
+            return -1;
+        }
+
+        auto ret = getgrouplist(user, group, groups.get(), &ngroups);
+
+        if (ngroups > orig_ngroups)
+            continue;
+
+        if (ret == -1)
+            return -1;
+
+        break;
+    }
+
+    return setgroups(ngroups, groups.get());
+}
