@@ -3045,15 +3045,16 @@ FILE* _popen(const char* command, const char* type) {
         us.Buffer = pipename;
     }
 
-    status = NtCreateNamedPipeFile(&server_handle, FILE_WRITE_DATA, &oa, &iosb,
-                                    0, FILE_CREATE, 0, 0, 0, 0, 1, 0, 0,
-                                    nullptr);
+    status = NtCreateNamedPipeFile(&server_handle, FILE_WRITE_DATA | SYNCHRONIZE,
+                                   &oa, &iosb, 0, FILE_CREATE, 0, 0, 0, 0, 1,
+                                   0, 0, nullptr);
     if (!success(status)) {
         *__errno() = nt_status_to_errno(status);
         return nullptr;
     }
 
-    status = NtOpenFile(&client_handle, FILE_READ_DATA, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&client_handle, FILE_READ_DATA | SYNCHRONIZE, &oa,
+                        &iosb, 0, 0);
     if (!success(status)) {
         *__errno() = nt_status_to_errno(status);
         NtClose(server_handle);
