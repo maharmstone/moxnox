@@ -6,6 +6,7 @@ module;
 #include <source_location>
 #include <chrono>
 #include <optional>
+#include <string>
 #include <stddef.h>
 #include <string.h>
 #include <stdint.h>
@@ -893,6 +894,11 @@ consteval bool format_spec_valid<char*>(string_view fmt) {
 
 template<>
 consteval bool format_spec_valid<const char*>(string_view fmt) {
+    return format_spec_valid<string_view>(fmt);
+}
+
+template<>
+consteval bool format_spec_valid<string>(string_view fmt) {
     return format_spec_valid<string_view>(fmt);
 }
 
