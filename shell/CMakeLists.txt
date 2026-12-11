@@ -747,3 +747,12 @@ target_compile_options(useradd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 target_link_libraries(useradd moxnox unique_handle print pagesize secctl unique_fd errno unicode)
 
 install(TARGETS useradd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
+
+###
+
+add_executable(userdel src/userdel.cpp)
+
+target_compile_options(userdel PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(userdel moxnox print pagesize secctl unique_fd errno)
+
+install(TARGETS userdel DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
