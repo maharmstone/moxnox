@@ -1282,6 +1282,112 @@ static bool handle_adduser(client& c, span<const uint8_t> buf) {
     return send_adduser_reply(c, uid);
 }
 
+static bool send_deluser_reply(client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(deluser_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(deluser_reply*)replybuf.get();
+
+    reply.type = secctl_type::deluser_reply;
+
+    c.out.emplace_back(replybuf, sizeof(deluser_reply));
+
+    return true;
+}
+
+static bool handle_deluser(client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < sizeof(deluser_request))
+        return false;
+
+    auto& req = *(deluser_request*)buf.data();
+
+    // don't allow root to be deleted
+    if (req.uid == 0)
+        return false;
+
+    auto it = users.find(req.uid);
+    if (it == users.end())
+        return false;
+
+    auto& u = it->second;
+
+    // remove from group members
+
+    for (auto gid : u.groups) {
+        auto& g = groups.find(gid)->second;
+
+        erase_if(g.members, [&](uid_t uid) { return uid == req.uid; });
+    }
+
+    // remove from user_lookup
+
+    user_lookup.erase(u.name);
+
+    // remove from members in group JSON
+
+    for (auto& gj : config_json["groups"]) {
+        auto gid = (gid_t)gj["gid"];
+
+        bool found = false;
+        for (auto gid2 : u.groups) {
+            if (gid2 == gid) {
+                found = true;
+                break;
+            }
+        }
+
+        if (found) {
+            auto& m = gj["members"];
+
+            for (auto it = m.begin(); it != m.end(); it++) {
+                if ((string)*it == u.name) {
+                    m.erase(it);
+                    break;
+                }
+            }
+        }
+    }
+
+    // remove from users in JSON
+
+    auto& uj = config_json["users"];
+    for (auto it = uj.begin(); it != uj.end(); it++) {
+        auto& j = *it;
+
+        if ((uid_t)j["uid"] == req.uid) {
+            uj.erase(it);
+            break;
+        }
+    }
+
+    users.erase(req.uid);
+
+    // FIXME - also update /etc/secrets
+
+    if (!flush_config())
+        return false;
+
+    return send_deluser_reply(c);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1448,6 +1554,10 @@ unsigned int security_thread(void*) {
 
                             case adduser_request:
                                 okay = handle_adduser(c, span(buf, (size_t)ret));
+                                break;
+
+                            case deluser_request:
+                                okay = handle_deluser(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

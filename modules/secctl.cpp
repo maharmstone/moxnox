@@ -128,6 +128,8 @@ enum class secctl_type {
     setgroups_request,
     adduser_request,
     adduser_reply,
+    deluser_request,
+    deluser_reply,
 };
 
 struct secctl_msg {
@@ -245,6 +247,13 @@ struct adduser_request : secctl_msg {
 
 struct adduser_reply : secctl_msg {
     uid_t uid;
+};
+
+struct deluser_request : secctl_msg {
+    uid_t uid;
+};
+
+struct deluser_reply : secctl_msg {
 };
 
 }
