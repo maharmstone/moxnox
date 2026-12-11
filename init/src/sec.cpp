@@ -1109,6 +1109,66 @@ static bool flush_config() {
     return true;
 }
 
+static bool is_valid_utf8(string_view s) {
+    for (size_t i = 0; i < s.size(); i++) {
+        if ((uint8_t)s[i] < 0x80)
+            continue;
+
+        if ((s[i] & 0xe0) == 0xc0) {
+            if (s.size() <= i + 1)
+                return false;
+
+            if ((s[i + 1] & 0xc0) != 0x80)
+                return false;
+
+            char32_t cp = ((s[i] & 0x1f) << 6) | (s[i + 1] & 0x3f);
+
+            if (cp < 0x80)
+                return false;
+
+            i++;
+        } else if ((s[i] & 0xf0) == 0xe0) {
+            if (s.size() <= i + 2)
+                return false;
+
+            if ((s[i + 1] & 0xc0) != 0x80)
+                return false;
+
+            if ((s[i + 2] & 0xc0) != 0x80)
+                return false;
+
+            char32_t cp = ((s[i] & 0xf) << 12) | ((s[i + 1] & 0x3f) << 6) | (s[i + 2] & 0x3f);
+
+            if ((cp >= 0xd800 && cp <= 0xdfff) || cp < 0x800)
+                return false;
+
+            i += 2;
+        } else if ((s[i] & 0xf8) == 0xf0) {
+            if (s.size() <= i + 3)
+                return false;
+
+            if ((s[i + 1] & 0xc0) != 0x80)
+                return false;
+
+            if ((s[i + 2] & 0xc0) != 0x80)
+                return false;
+
+            if ((s[i + 3] & 0xc0) != 0x80)
+                return false;
+
+            char32_t cp = ((s[i] & 0x7) << 18) | ((s[i + 1] & 0x3f) << 12) | ((s[i + 2] & 0x3f) << 6) | (s[i + 3] & 0x3f);
+
+            if (cp < 0x10000 || cp >= 0x110000)
+                return false;
+
+            i += 3;
+        } else
+            return false;
+    }
+
+    return true;
+}
+
 static bool handle_adduser(client& c, span<const uint8_t> buf) {
     unique_handle caller_token;
     user u;
@@ -1146,6 +1206,9 @@ static bool handle_adduser(client& c, span<const uint8_t> buf) {
     auto shell = string_view(req.buf + req.name_len + req.dir_len, req.shell_len);
 
     if (name.empty())
+        return false;
+
+    if (!is_valid_utf8(name) || !is_valid_utf8(dir) || !is_valid_utf8(shell))
         return false;
 
     if (uid != 0) {
