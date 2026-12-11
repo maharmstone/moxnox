@@ -1255,9 +1255,9 @@ static bool load_config() {
 
     string_view config_data((char*)addr, fsi.EndOfFile.QuadPart);
 
-    auto j = json::parse(config_data, nullptr, false);
+    config_json = json::parse(config_data, nullptr, false);
 
-    if (j.is_discarded()) {
+    if (config_json.is_discarded()) {
         // FIXME - replace with default
 
         print_stderr("json::parse failed for config file\n");
@@ -1275,15 +1275,15 @@ static bool load_config() {
 
     // FIXME - use schema to validate
 
-    if (j.type() != json::value_t::object) {
+    if (config_json.type() != json::value_t::object) {
         print_stderr("config data $ was not an object\n");
         return false;
     }
 
-    if (!load_groups(j, group_members))
+    if (!load_groups(config_json, group_members))
         return false;
 
-    if (!load_users(j))
+    if (!load_users(config_json))
         return false;
 
     if (!resolve_group_members(group_members))

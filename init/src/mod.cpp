@@ -3,6 +3,7 @@ module;
 #include <string>
 #include <vector>
 #include <map>
+#include <nlohmann/json.hpp>
 
 export module init;
 
@@ -10,6 +11,7 @@ import nt;
 import unique_handle;
 
 using namespace std;
+using nlohmann::json;
 
 export struct user {
     string name;
@@ -31,6 +33,7 @@ export map<uid_t, user> users;
 export map<gid_t, group> groups;
 export map<string, uid_t, less<>> user_lookup;
 export map<string, gid_t, less<>> group_lookup;
+export json config_json;
 
 // log.cpp
 export unsigned int log_thread(void*);

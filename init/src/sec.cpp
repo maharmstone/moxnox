@@ -966,6 +966,149 @@ static bool send_adduser_reply(client& c, uid_t uid) {
     return true;
 }
 
+static bool flush_config() {
+    nt_status status;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    UNICODE_STRING us;
+    unique_handle file, main_file;
+
+    static const u16string_view config_file = u"/etc/config";
+    static const u16string_view config_file_new = u"/etc/config.new";
+    static const u16string_view config_file_backup = u"/etc/config.backup";
+
+    auto data = config_json.dump(4, ' ', false, json::error_handler_t::replace);
+
+    us.Length = us.MaximumLength = (uint16_t)(config_file_new.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)config_file_new.data();
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(OBJECT_ATTRIBUTES);
+    oa.ObjectName = &us;
+
+    // create new file
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, FILE_WRITE_DATA | DELETE | SYNCHRONIZE, &oa,
+                              &iosb, nullptr, 0, 0, FILE_OVERWRITE_IF,
+                              FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status,
+                         config_file_new);
+            return false;
+        }
+
+        file.reset(h);
+    }
+
+    // write into new file
+
+    auto sv = string_view(data);
+
+    while (!sv.empty()) {
+        status = NtWriteFile(file.get(), 0, nullptr, nullptr, &iosb, sv.data(),
+                             (uint32_t)sv.size(), nullptr, nullptr);
+        if (!success(status)) {
+            print_stderr("NtWriteFile returned {} while writing to {}\n",
+                         status, config_file_new);
+            return false;
+        }
+
+        if (iosb.Information == sv.size())
+            break;
+
+        sv = string_view(sv.data() + iosb.Information,
+                         sv.size() - iosb.Information);
+    }
+
+    // FIXME - fsync
+
+    // open existing file
+
+    us.Length = us.MaximumLength = (uint16_t)(config_file.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)config_file.data();
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                              0, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status,
+                         config_file);
+            return false;
+        }
+
+        main_file.reset(h);
+    }
+
+    // rename /etc/config to /etc/config.backup
+
+    {
+        unique_ptr<uint8_t[]> buf;
+
+        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (config_file_backup.size() * sizeof(char16_t));
+
+        buf.reset(new uint8_t[len]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return false;
+        }
+
+        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
+
+        fri.ReplaceIfExists = true;
+        fri.RootDirectory = 0;
+        fri.FileNameLength = (uint32_t)(config_file_backup.size() * sizeof(char16_t));
+        memcpy(fri.FileName, config_file_backup.data(),
+               config_file_backup.size() * sizeof(char16_t));
+
+        status = NtSetInformationFile(main_file.get(), &iosb, &fri, (uint32_t)len,
+                                      FILE_INFORMATION_CLASS::RenameInformation);
+        if (!success(status)) {
+            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
+                         status, config_file, config_file_backup);
+            return false;
+        }
+    }
+
+    main_file.reset();
+
+    // rename /etc/config.new to /etc/config
+
+    {
+        unique_ptr<uint8_t[]> buf;
+
+        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (config_file.size() * sizeof(char16_t));
+
+        buf.reset(new uint8_t[len]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return false;
+        }
+
+        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
+
+        fri.ReplaceIfExists = true;
+        fri.RootDirectory = 0;
+        fri.FileNameLength = (uint32_t)(config_file.size() * sizeof(char16_t));
+        memcpy(fri.FileName, config_file.data(),
+               config_file.size() * sizeof(char16_t));
+
+        status = NtSetInformationFile(file.get(), &iosb, &fri, (uint32_t)len,
+                                      FILE_INFORMATION_CLASS::RenameInformation);
+        if (!success(status)) {
+            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
+                         status, config_file_new, config_file);
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static bool handle_adduser(client& c, span<const uint8_t> buf) {
     unique_handle caller_token;
     user u;
@@ -1051,7 +1194,27 @@ static bool handle_adduser(client& c, span<const uint8_t> buf) {
 
     g.members.push_back(uid);
 
-    // FIXME - flush config
+    // update config_json
+
+    json user_json = {
+        {"dir", dir},
+        {"group", g.name},
+        {"name", name},
+        {"shell", shell},
+        {"uid", uid}
+    };
+
+    config_json["users"].push_back(user_json);
+
+    for (auto& ug : config_json["groups"]) {
+        if (ug["gid"] == req.gid) {
+            ug["members"].push_back(name);
+            break;
+        }
+    }
+
+    if (!flush_config())
+        return false;
 
     return send_adduser_reply(c, uid);
 }
