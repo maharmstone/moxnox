@@ -126,6 +126,8 @@ enum class secctl_type {
     setuid_request,
     setgid_request,
     setgroups_request,
+    adduser_request,
+    adduser_reply,
 };
 
 struct secctl_msg {
@@ -230,6 +232,19 @@ struct setgid_request : secctl_msg {
 struct setgroups_request : secctl_msg {
     size_t count;
     gid_t groups[];
+};
+
+struct adduser_request : secctl_msg {
+    uid_t uid;
+    gid_t gid;
+    size_t name_len;
+    size_t dir_len;
+    size_t shell_len;
+    char buf[];
+};
+
+struct adduser_reply : secctl_msg {
+    uid_t uid;
 };
 
 }

@@ -31,6 +31,9 @@ import errno;
 
 using namespace std;
 
+static const uid_t MIN_USER_UID = 1000;
+static const uid_t MAX_USER_UID = 100000;
+
 struct out_msg {
     out_msg(unique_ptr<uint8_t[]>& data, size_t len) : data(move(data)), len(len) { }
     out_msg(unique_ptr<uint8_t[]>& data, size_t len, unique_handle& h) : data(move(data)), len(len), h(move(h)) { }
@@ -946,6 +949,113 @@ static bool handle_login(client& c, span<const uint8_t> buf, secctl_type type) {
     return true;
 }
 
+static bool send_adduser_reply(client& c, uid_t uid) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(adduser_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(adduser_reply*)replybuf.get();
+
+    reply.type = secctl_type::adduser_reply;
+    reply.uid = uid;
+
+    c.out.emplace_back(replybuf, sizeof(adduser_reply));
+
+    return true;
+}
+
+static bool handle_adduser(client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+    user u;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < offsetof(adduser_request, buf))
+        return false;
+
+    auto& req = *(adduser_request*)buf.data();
+
+    if (req.name_len > buf.size() - offsetof(adduser_request, buf))
+        return false;
+
+    if (req.dir_len > buf.size() - offsetof(adduser_request, buf) - req.name_len)
+        return false;
+
+    if (req.shell_len > buf.size() - offsetof(adduser_request, buf) - req.name_len - req.dir_len)
+        return false;
+
+    auto uid = req.uid;
+    auto name = string_view(req.buf, req.name_len);
+    auto dir = string_view(req.buf + req.name_len, req.dir_len);
+    auto shell = string_view(req.buf + req.name_len + req.dir_len, req.shell_len);
+
+    if (name.empty())
+        return false;
+
+    if (uid != 0) {
+        // check uid not already assigned
+
+        if (users.find(uid) != users.end())
+            return false;
+
+        if (uid == 4294967295)
+            return false;
+    } else {
+        // find next free entry
+
+        uid = MIN_USER_UID;
+
+        for (auto it = users.lower_bound(MIN_USER_UID); it != users.end(); it++) {
+            if (it->first > uid)
+                break;
+
+            if (uid == MAX_USER_UID)
+                return false;
+
+            uid++;
+        }
+    }
+
+    auto it = groups.find(req.gid);
+    if (it == groups.end())
+        return false;
+
+    auto& g = it->second;
+
+    // check name not duplicate
+    if (user_lookup.find(name) != user_lookup.end())
+        return false;
+
+    u.name = name;
+    u.dir = dir;
+    u.shell = shell;
+    u.gid = req.gid;
+    u.groups.push_back(req.gid);
+
+    users.emplace(uid, move(u));
+
+    user_lookup.emplace(name, uid);
+
+    g.members.push_back(uid);
+
+    // FIXME - flush config
+
+    return send_adduser_reply(c, uid);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1108,6 +1218,10 @@ unsigned int security_thread(void*) {
                             case setgroups_request:
                                 okay = handle_login(c, span(buf, (size_t)ret),
                                                     msg.type);
+                                break;
+
+                            case adduser_request:
+                                okay = handle_adduser(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
