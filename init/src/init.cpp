@@ -1310,7 +1310,7 @@ static bool load_config() {
     return true;
 }
 
-static void load_secrets() {
+static bool load_secrets() {
     NTSTATUS status;
     UNICODE_STRING us;
     OBJECT_ATTRIBUTES oa;
@@ -1338,7 +1338,7 @@ static void load_secrets() {
             if (status != nt_status::OBJECT_NAME_NOT_FOUND)
                 print_stderr("NtCreateFile returned {} for {}\n", status, secrets_file);
 
-            return;
+            return false;
         }
 
         file.reset(h);
@@ -1348,7 +1348,7 @@ static void load_secrets() {
                                     FILE_INFORMATION_CLASS::StandardInformation);
     if (!success(status)) {
         print_stderr("NtQueryInformationFile returned {}\n", status);
-        return;
+        return false;
     }
 
     {
@@ -1358,7 +1358,7 @@ static void load_secrets() {
                                  PAGE_READONLY, SEC_COMMIT, file.get());
         if (!success(status)) {
             print_stderr("NtCreateSection returned {}\n", status);
-            return;
+            return false;
         }
 
         section.reset(h);
@@ -1373,7 +1373,7 @@ static void load_secrets() {
 
     if (!success(status)) {
         print_stderr("NtMapViewOfSection returned {}\n", status);
-        return;
+        return false;
     }
 
     string_view secrets_data((char*)addr, fsi.EndOfFile.QuadPart);
@@ -1387,7 +1387,7 @@ static void load_secrets() {
         if (!success(status))
             print_stderr("NtUnmapViewOfSection returned {}\n", status);
 
-        return;
+        return false;
     }
 
     status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
@@ -1396,13 +1396,13 @@ static void load_secrets() {
 
     if (secrets_json.type() != json::value_t::object) {
         print_stderr("secrets data $ was not an object\n");
-        return;
+        return false;
     }
 
     if (auto pj = secrets_json.find("passwords"); pj != secrets_json.end()) {
         if (pj->type() != json::value_t::object) {
             print_stderr("secrets data $.passwords was not an object\n");
-            return;
+            return false;
         }
 
         for (const auto& [key, val] : pj->items()) {
@@ -1410,7 +1410,7 @@ static void load_secrets() {
                 if (val.type() != json::value_t::string) {
                     print_stderr("secrets data $.passwords[\"{}\"] was not a string\n",
                                  string_view(key));
-                    return;
+                    return false;
                 }
 
                 users.at(it->second).password = (string)val;
@@ -1420,6 +1420,8 @@ static void load_secrets() {
             }
         }
     }
+
+    return true;
 }
 
 int main(int argc, char** argv) {
@@ -1476,10 +1478,13 @@ int main(int argc, char** argv) {
             print_stderr("create_thread returned {}\n", status);
     }
 
+    // FIXME - try to load from /etc/config.backup if this fails
     if (!load_config())
         return 1;
 
-    load_secrets();
+    // FIXME - try to load from /etc/secrets.backup if this fails
+    if (!load_secrets())
+        secrets_json = json::object();
 
     {
         unique_handle h;

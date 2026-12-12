@@ -1690,6 +1690,73 @@ static bool handle_change_password(client& c, span<const uint8_t> buf) {
     return send_change_password_reply_success(c);
 }
 
+static bool handle_change_others_password(client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    // FIXME - handle clearing a user's password in order to lock the account?
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < offsetof(change_others_password_request, buf))
+        return false;
+
+    auto& req = *(change_others_password_request*)buf.data();
+
+    if (buf.size() - offsetof(change_others_password_request, buf) < req.len)
+        return false;
+
+    auto pass = string_view(req.buf, req.len);
+
+    if (req.uid == UID_NOBODY)
+        return false;
+
+    auto it = users.find(req.uid);
+    if (it == users.end())
+        return false;
+
+    auto& u = it->second;
+
+    // set new password
+
+    {
+        string s{pass};
+        auto setting = gen_crypt_setting();
+
+        if (setting.empty())
+            return false;
+
+        auto hash = crypt(s.c_str(), setting.c_str());
+
+        if (!hash)
+            return false;
+
+        u.password = hash;
+    }
+
+    if (secrets_json.find("passwords") == secrets_json.end())
+        secrets_json.push_back({"passwords", json::object()});
+
+    auto& pj = *secrets_json.find("passwords");
+
+    pj[u.name] = u.password;
+
+    if (!flush_secrets())
+        return false;
+
+    return send_change_password_reply_success(c);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1864,6 +1931,10 @@ unsigned int security_thread(void*) {
 
                             case change_password_request:
                                 okay = handle_change_password(c, span(buf, (size_t)ret));
+                                break;
+
+                            case change_others_password_request:
+                                okay = handle_change_others_password(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

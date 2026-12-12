@@ -133,6 +133,7 @@ enum class secctl_type {
     change_password_request,
     change_password_reply_incorrect_password,
     change_password_reply_success,
+    change_others_password_request,
 };
 
 struct secctl_msg {
@@ -269,6 +270,12 @@ struct change_password_reply_incorrect_password : secctl_msg {
 };
 
 struct change_password_reply_success : secctl_msg {
+};
+
+struct change_others_password_request : secctl_msg {
+    uid_t uid;
+    size_t len;
+    char buf[];
 };
 
 }
