@@ -756,3 +756,12 @@ target_compile_options(userdel PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 target_link_libraries(userdel moxnox print pagesize secctl unique_fd errno)
 
 install(TARGETS userdel DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
+
+###
+
+add_executable(passwd src/passwd.cpp)
+
+target_compile_options(passwd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(passwd moxnox print pagesize secctl unique_fd errno)
+
+install(TARGETS passwd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
