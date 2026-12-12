@@ -505,7 +505,15 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
     reference_wrapper<::dentry> dirrw{root ? *root_dentry : root_dir};
     dirrw.get().acquire();
 
-    // FIXME - die if anything in middle not directory
+    {
+        auto& dir = dirrw.get();
+        auto& ino = *dir.inode;
+
+        if (!(ino.get_maximum_access_mask(nullptr) & FILE_TRAVERSE)) {
+            dirrw.get().release();
+            return nt_status::ACCESS_DENIED;
+        }
+    }
 
     while (true) {
         auto sl = fn.find("/");
@@ -662,6 +670,16 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
             return status;
         }
 
+        if (!last_bit) {
+            auto& ino = *drw->get().inode;
+
+            if (ino.inode_type == inode_type::directory && !(ino.get_maximum_access_mask(nullptr) & FILE_TRAVERSE)) {
+                drw->get().release();
+                dir.release();
+                return nt_status::ACCESS_DENIED;
+            }
+        }
+
         if (last_bit && create_result == FILE_OPENED && (dispo == FILE_OVERWRITE || dispo == FILE_OVERWRITE_IF || dispo == FILE_SUPERSEDE)) {
             auto& ino = *drw->get().inode;
 
@@ -712,6 +730,9 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                 dentry = d;
 
                 return nt_status::REPARSE;
+            } else if (!last_bit && ino.inode_type != inode_type::directory) {
+                drw->get().release();
+                return nt_status::NOT_A_DIRECTORY;
             }
         }
 
