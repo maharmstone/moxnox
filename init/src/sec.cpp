@@ -1533,9 +1533,16 @@ static bool handle_deluser(client& c, span<const uint8_t> buf) {
         }
     }
 
-    users.erase(req.uid);
+    if (auto pj = secrets_json.find("passwords"); pj != secrets_json.end()) {
+        if (auto j = pj->find(u.name); j != pj->end()) {
+            pj->erase(j);
 
-    // FIXME - also update /etc/secrets
+            if (!flush_secrets())
+                return false;
+        }
+    }
+
+    users.erase(req.uid);
 
     if (!flush_config())
         return false;
