@@ -436,8 +436,8 @@ static ldr_entry* try_load_dll(u16string_view dir, u16string_view name) {
     us.Length = us.MaximumLength = (uint16_t)(dir.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)dir.data();
 
-    status = NtCreateFile(&h, FILE_TRAVERSE, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          FILE_DIRECTORY_FILE, nullptr, 0);
     if (!success(status))
         return nullptr;
 
