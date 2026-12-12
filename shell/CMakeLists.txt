@@ -783,3 +783,12 @@ target_compile_options(groupdel PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 target_link_libraries(groupdel moxnox unique_handle print pagesize secctl unique_fd errno unicode)
 
 install(TARGETS groupdel DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
+
+###
+
+add_executable(gpasswd src/gpasswd.cpp)
+
+target_compile_options(gpasswd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(gpasswd moxnox unique_handle print pagesize secctl unique_fd errno unicode)
+
+install(TARGETS gpasswd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
