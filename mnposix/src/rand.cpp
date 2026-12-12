@@ -33,7 +33,8 @@ int getentropy(void* buffer, size_t length) {
     us.Length = us.MaximumLength = (uint16_t)(sizeof(urandom_path) - sizeof(char16_t));
     us.Buffer = (char16_t*)urandom_path;
 
-    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           FILE_OPEN, 0, nullptr, 0);
     if (success(status))
         urandom.reset(h);

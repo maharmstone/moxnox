@@ -343,8 +343,9 @@ int truncate(const char* path, off_t length) {
     oa.RootDirectory = peb.ProcessParameters->CurrentDirectory.Handle;
 
     status = NtCreateFile(&h, FILE_WRITE_DATA, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
-                          FILE_NON_DIRECTORY_FILE, nullptr, 0);
+                          FILE_ATTRIBUTE_NORMAL,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, FILE_NON_DIRECTORY_FILE, nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
         *_errno() = nt_status_to_errno(status);
@@ -403,15 +404,17 @@ int pipe2(int* pfds, int flag) {
     }
 
     status = NtCreateNamedPipeFile(&server_handle, FILE_WRITE_DATA | SYNCHRONIZE,
-                                   &oa, &iosb, 0, FILE_CREATE, 0, 0, 0, 0, 1,
+                                   &oa, &iosb,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   FILE_CREATE, 0, 0, 0, 0, 1,
                                    0, 0, nullptr);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         return -1;
     }
 
-    status = NtOpenFile(&client_handle, FILE_READ_DATA | SYNCHRONIZE, &oa,
-                        &iosb, 0, 0);
+    status = NtOpenFile(&client_handle, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         NtClose(server_handle);
@@ -606,7 +609,8 @@ int symlinkat(const char* target, int newdirfd, const char* linkpath) {
     oa.RootDirectory = dirh;
 
     status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES | DELETE, &oa, &iosb, nullptr,
-                          0, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE, nullptr, 0);
+                          0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_CREATE, FILE_NON_DIRECTORY_FILE, nullptr, 0);
 
     free(u16);
 
@@ -1219,8 +1223,8 @@ static int openat2(int dirfd, const char* path, int flags, int pmode) {
     oa.RootDirectory = dirh;
 
     status = NtCreateFile(&h, access, &oa, &iosb, nullptr, file_attributes,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE, create_disposition,
-                          create_options, nullptr, 0);
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          create_disposition, create_options, nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
 
@@ -1398,8 +1402,9 @@ int unlinkat(int dirfd, const char* path, int flags) {
     else
         create_options |= FILE_NON_DIRECTORY_FILE;
 
-    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                          create_options, nullptr, 0);
+    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, create_options, nullptr, 0);
 
     free(buf);
 
@@ -1561,8 +1566,9 @@ int mkdirat(int dirfd, const char* path, mode_t mode) {
     oa.RootDirectory = dirh;
 
     status = NtCreateFile(&file, WRITE_DAC | DELETE, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_DIRECTORY, 0, FILE_CREATE,
-                          FILE_DIRECTORY_FILE, nullptr, 0);
+                          FILE_ATTRIBUTE_DIRECTORY,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_CREATE, FILE_DIRECTORY_FILE, nullptr, 0);
 
     free(u16);
 
@@ -1654,8 +1660,9 @@ int renameat(int olddirfd, const char* oldpath, int newdirfd,
     oa.ObjectName = &us;
     oa.RootDirectory = olddirh;
 
-    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                          0, nullptr, 0);
+    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, 0, nullptr, 0);
 
     free(buf);
 
@@ -2014,7 +2021,7 @@ int faccessat(int dirfd, const char* path, int mode, int flags) {
     // open the file with no access bits first of all, so as not to block on FIFOs...
 
     status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
-                          FILE_SHARE_READ, FILE_OPEN, 0, nullptr, 0);
+                          0, FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
         return -1;
@@ -2160,8 +2167,9 @@ int mkfifoat(int fd, const char* path, mode_t mode) {
     oa.RootDirectory = dirh;
 
     status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES | DELETE | WRITE_DAC, &oa,
-                          &iosb, nullptr, 0, 0, FILE_CREATE,
-                          FILE_NON_DIRECTORY_FILE, nullptr, 0);
+                          &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_CREATE, FILE_NON_DIRECTORY_FILE, nullptr, 0);
 
     free(u16);
 
