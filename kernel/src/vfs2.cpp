@@ -4752,8 +4752,12 @@ ACCESS_MASK inode_maximum_access_mask(uint32_t mode, uid_t uid, gid_t gid) {
     if (execute)
         ret |= file::generic_execute;
 
-    if (has_backup_privilege)
+    if (has_backup_privilege) {
         ret |= file::generic_read;
+
+        if (S_ISDIR(mode))
+            ret |= FILE_TRAVERSE;
+    }
 
     if (has_restore_privilege)
         ret |= WRITE_DAC | WRITE_OWNER | DELETE;
