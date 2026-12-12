@@ -2135,7 +2135,7 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
                 return status;
         }
 
-        status = NtCreateFile(&h, FILE_TRAVERSE, &oa, &iosb, nullptr,
+        status = NtCreateFile(&h, 0, &oa, &iosb, nullptr,
                               FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
                               FILE_DIRECTORY_FILE, nullptr, 0);
         if (!success(status)) {
