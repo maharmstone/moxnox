@@ -124,10 +124,76 @@ static bool add_user_to_group(uid_t uid, gid_t gid) {
     return true;
 }
 
+static bool remove_user_from_group(uid_t uid, gid_t gid) {
+    unique_fd sock;
+    sockaddr_un un;
+    remove_user_from_group_request req;
+    uint8_t reply[PAGE_SIZE];
+
+    if (!check_privilege()) {
+        print_stderr("must have TCB privilege\n");
+        return false;
+    }
+
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0) {
+        print_stderr("socket failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    } else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un))) {
+        print_stderr("connect failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    req.type = secctl_type::remove_user_from_group_request;
+    req.uid = uid;
+    req.gid = gid;
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    if ((size_t)bytes < sizeof(secctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     sizeof(secctl_msg));
+        return false;
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    if (msg.type == secctl_type::error) {
+        print_stderr("unspecified error\n");
+        return false;
+    } else if (msg.type != secctl_type::remove_user_from_group_reply) {
+        print_stderr("received unexpected reply type\n");
+        return false;
+    }
+
+    if ((size_t)bytes < sizeof(remove_user_from_group_reply)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     sizeof(remove_user_from_group_reply));
+        return false;
+    }
+
+    return true;
+}
+
 static const string_view HELP_MESSAGE = R"(Usage: gpasswd GROUP
 
 Options:
   -a, --add USER                add USER to GROUP
+  -d, --delete USER             remove USER from GROUP
   -h, --help                    display this message and exit
 )";
 
@@ -141,24 +207,41 @@ int main(int argc, char** argv) {
     enum class mode {
         unknown,
         add,
+        remove,
     } mode = mode::unknown;
 
     static const option options[] = {
         { "add", required_argument, nullptr, 'a' },
+        { "delete", required_argument, nullptr, 'd' },
         { "help", no_argument, nullptr, 'h' },
         { nullptr, 0, nullptr, 0 }
     };
 
     while (true) {
         int index;
-        auto c = getopt_long(argc, argv, "a:h", options, &index);
+        auto c = getopt_long(argc, argv, "a:d:h", options, &index);
 
         if (c == -1)
             break;
 
         switch (c) {
             case 'a':
+                if (mode != mode::unknown) {
+                    print_stderr("{}", HELP_MESSAGE);
+                    return 1;
+                }
+
                 mode = mode::add;
+                username = optarg;
+            break;
+
+            case 'd':
+                if (mode != mode::unknown) {
+                    print_stderr("{}", HELP_MESSAGE);
+                    return 1;
+                }
+
+                mode = mode::remove;
                 username = optarg;
             break;
 
@@ -220,6 +303,51 @@ int main(int argc, char** argv) {
                 return 1;
 
             print("Added user {} to group {}.\n", username, groupname);
+
+            return 0;
+        }
+
+        case mode::remove: {
+            passwd pwd, *pwdres;
+            char buf2[PAGE_SIZE];
+
+            ret = getpwnam_r(username, &pwd, buf2, sizeof(buf2), &pwdres);
+            if (ret) {
+                print_stderr("getpwnam_r failed while looking up {} (error {})\n",
+                             username, errno_to_string_view(ret));
+                return 1;
+            } else if (!pwdres) {
+                print_stderr("user {} not found\n", username);
+                return 1;
+            }
+
+            if (pwdres->pw_gid == grpres->gr_gid) {
+                print_stderr("cannot remove user from its primary group\n");
+                return 1;
+            }
+
+            auto ptr = grpres->gr_mem;
+            bool found = false;
+
+            while (*ptr) {
+                if (!strcmp(*ptr, username)) {
+                    found = true;
+                    break;
+                }
+
+                ptr++;
+            }
+
+            if (!found) {
+                print_stderr("user {} not a member of {}\n", username,
+                             groupname);
+                return 1;
+            }
+
+            if (!remove_user_from_group(pwdres->pw_uid, grpres->gr_gid))
+                return 1;
+
+            print("Removed user {} from group {}.\n", username, groupname);
 
             return 0;
         }
