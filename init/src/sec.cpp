@@ -1388,6 +1388,143 @@ static bool handle_deluser(client& c, span<const uint8_t> buf) {
     return send_deluser_reply(c);
 }
 
+static bool send_change_password_reply_success(client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(change_password_reply_success)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(change_password_reply_success*)replybuf.get();
+
+    reply.type = secctl_type::change_password_reply_success;
+
+    c.out.emplace_back(replybuf, sizeof(change_password_reply_success));
+
+    return true;
+}
+
+static bool send_change_password_reply_incorrect_password(client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(change_password_reply_incorrect_password)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(change_password_reply_incorrect_password*)replybuf.get();
+
+    reply.type = secctl_type::change_password_reply_incorrect_password;
+
+    c.out.emplace_back(replybuf, sizeof(change_password_reply_incorrect_password));
+
+    return true;
+}
+
+static string gen_crypt_setting() {
+    char buf[16];
+    string salt;
+
+    static const char chars[] = "./0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    if (getentropy(buf, sizeof(buf)))
+        return "";
+
+    salt.reserve(sizeof(buf));
+
+    for (size_t i = 0; i < sizeof(buf); i++) {
+        salt += chars[buf[i] & 0x3f];
+    }
+
+    return "$6$" + salt;
+}
+
+static bool handle_change_password(client& c, span<const uint8_t> buf) {
+    nt_status status;
+    unique_handle caller_token;
+    uint32_t retlen;
+    uid_t uid;
+
+    struct {
+        TOKEN_USER user;
+        MAX_SID sid;
+    } userbuf;
+
+    if (buf.size() < offsetof(change_password_request, buf))
+        return false;
+
+    auto& req = *(change_password_request*)buf.data();
+
+    if (buf.size() - offsetof(change_password_request, buf) < req.old_len)
+        return false;
+
+    if (buf.size() - offsetof(change_password_request, buf) - req.old_len < req.new_len)
+        return false;
+
+    auto old_pass = string_view(req.buf, req.old_len);
+    auto new_pass = string_view(req.buf + req.old_len, req.new_len);
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    status = NtQueryInformationToken(caller_token.get(),
+                                     TOKEN_INFORMATION_CLASS::User,
+                                     &userbuf, sizeof(userbuf), &retlen);
+    if (!success(status))
+        return false;
+
+    uid = sid_to_uid(*userbuf.user.User.Sid);
+
+    if (uid == UID_NOBODY)
+        return false;
+
+    auto it = users.find(uid);
+    if (it == users.end())
+        return false;
+
+    auto& u = it->second;
+
+    // check old password
+
+    if (u.password.empty())
+        return send_change_password_reply_incorrect_password(c);
+
+    {
+        string s{old_pass};
+        auto hash = crypt(s.c_str(), u.password.c_str());
+
+        if (!hash || strcmp(hash, u.password.c_str()))
+            return send_change_password_reply_incorrect_password(c);
+    }
+
+    // set new password
+
+    {
+        string s{new_pass};
+        auto setting = gen_crypt_setting();
+
+        if (setting.empty())
+            return false;
+
+        auto hash = crypt(s.c_str(), setting.c_str());
+
+        if (!hash)
+            return false;
+
+        u.password = hash;
+    }
+
+    // FIXME - also update /etc/secrets
+
+    return send_change_password_reply_success(c);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1558,6 +1695,10 @@ unsigned int security_thread(void*) {
 
                             case deluser_request:
                                 okay = handle_deluser(c, span(buf, (size_t)ret));
+                                break;
+
+                            case change_password_request:
+                                okay = handle_change_password(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

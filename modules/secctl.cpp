@@ -130,6 +130,9 @@ enum class secctl_type {
     adduser_reply,
     deluser_request,
     deluser_reply,
+    change_password_request,
+    change_password_reply_incorrect_password,
+    change_password_reply_success,
 };
 
 struct secctl_msg {
@@ -254,6 +257,18 @@ struct deluser_request : secctl_msg {
 };
 
 struct deluser_reply : secctl_msg {
+};
+
+struct change_password_request : secctl_msg {
+    size_t old_len;
+    size_t new_len;
+    char buf[];
+};
+
+struct change_password_reply_incorrect_password : secctl_msg {
+};
+
+struct change_password_reply_success : secctl_msg {
 };
 
 }
