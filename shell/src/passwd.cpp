@@ -7,6 +7,7 @@
 #include <sys/un.h>
 #include <termios.h>
 #include <getopt.h>
+#include <pwd.h>
 
 import nt;
 import print;
@@ -96,6 +97,76 @@ static bool change_password(string_view old_pass, string_view new_pass) {
     }
 }
 
+static bool change_others_password(uid_t uid, string_view new_pass) {
+    unique_fd sock;
+    sockaddr_un un;
+    unique_ptr<uint8_t[]> buf;
+    uint8_t reply[PAGE_SIZE];
+
+    un.sun_family = AF_UNIX;
+    strcpy(un.sun_path, SECCTL_SOCKET_PATH);
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0) {
+        print_stderr("socket failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    } else
+        sock.reset(fd);
+
+    if (connect(sock.get(), (sockaddr*)&un, sizeof(un))) {
+        print_stderr("connect failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    buf.reset(new uint8_t[offsetof(change_others_password_request, buf) + new_pass.size()]);
+    if (!buf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& req = *(change_others_password_request*)buf.get();
+
+    req.type = secctl_type::change_others_password_request;
+    req.uid = uid;
+    req.len = new_pass.size();
+
+    memcpy(req.buf, new_pass.data(), new_pass.size());
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)(offsetof(change_others_password_request, buf) + new_pass.size()), 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    auto bytes = recv(sock.get(), (char*)reply, (int)sizeof(reply), 0);
+
+    if (bytes < 0) {
+        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    if (bytes < (int)sizeof(secctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     sizeof(secctl_msg));
+        return false;
+    }
+
+    auto& msg = *(secctl_msg*)reply;
+
+    switch (msg.type) {
+        using enum secctl_type;
+
+        case error:
+            print_stderr("Unspecified error.\n");
+            return false;
+
+        case change_password_reply_success:
+            return true;
+
+        default:
+            print_stderr("Unhandled message type.\n");
+            return false;
+    }
+}
+
 static void enable_echoing(bool enable) {
     auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     IO_STATUS_BLOCK iosb;
@@ -126,26 +197,103 @@ static void enable_echoing(bool enable) {
     }
 }
 
+static bool check_privilege() {
+    nt_status status;
+    uint32_t retlen;
+    unique_ptr<uint8_t[]> privsbuf;
+
+    status = NtQueryInformationToken(NtCurrentThreadEffectiveToken(),
+                                     TOKEN_INFORMATION_CLASS::Privileges,
+                                     nullptr, 0, &retlen);
+    if (status != nt_status::BUFFER_TOO_SMALL) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    privsbuf.reset(new uint8_t[retlen]);
+    if (!privsbuf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
+
+    status = NtQueryInformationToken(NtCurrentThreadEffectiveToken(),
+                                     TOKEN_INFORMATION_CLASS::Privileges,
+                                     &privs, retlen, &retlen);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    for (size_t i = 0; i < privs.PrivilegeCount; i++) {
+        if (privs.Privileges[i].Luid.LowPart == tcb_privilege.LowPart &&
+            privs.Privileges[i].Luid.HighPart == tcb_privilege.HighPart) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static const string_view HELP_MESSAGE = R"(Usage: passwd [options] [LOGIN]
+
+Options:
+  -h, --help                    display this message and exit
+)";
+
 int main(int argc, char** argv) {
     char old_pass[256], new_pass1[256], new_pass2[256];
     string_view old_pass_sv, new_pass1_sv, new_pass2_sv;
+    bool has_tcb_privilege = check_privilege();
+    uid_t uid;
 
     static const option options[] = {
+        { "help", no_argument, nullptr, 'h' },
         { nullptr, 0, nullptr, 0 }
     };
 
     while (true) {
         int index;
-        auto c = getopt_long(argc, argv, "", options, &index);
+        auto c = getopt_long(argc, argv, "h", options, &index);
 
         if (c == -1)
             break;
 
         switch (c) {
+            case 'h': {
+                print_stderr("{}", HELP_MESSAGE);
+                return 1;
+            }
+
             case '?':
                 return 1;
         }
     }
+
+    if (optind != argc) {
+        passwd pwd, *pwdres;
+        char buf[PAGE_SIZE];
+        const char* username = argv[optind];
+
+        auto ret = getpwnam_r(username, &pwd, buf, sizeof(buf), &pwdres);
+        if (ret) {
+            print_stderr("getpwnam_r failed while looking up {} (error {})\n",
+                         username, errno_to_string_view(ret));
+            return 1;
+        } else if (!pwdres) {
+            print_stderr("username {} not found\n", username);
+            return 1;
+        }
+
+        uid = pwdres->pw_uid;
+
+        if (!has_tcb_privilege && uid != geteuid()) {
+            print_stderr("must have TCB privilege in order to change another's password\n");
+            return 1;
+        }
+    } else if (has_tcb_privilege)
+        uid = geteuid();
 
     auto solicit = [](span<char> sp, string_view& sv) -> bool {
         auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
@@ -195,15 +343,20 @@ int main(int argc, char** argv) {
 
     // FIXME - re-enable echoing on signal
 
-    print("Old password: ");
     enable_echoing(false);
 
-    if (!solicit(span(old_pass, sizeof(old_pass)), old_pass_sv)) {
-        enable_echoing(true);
-        return 1;
+    if (!has_tcb_privilege) {
+        print("Old password: ");
+
+        if (!solicit(span(old_pass, sizeof(old_pass)), old_pass_sv)) {
+            enable_echoing(true);
+            return 1;
+        }
+
+        print("\n");
     }
 
-    print("\nNew password: ");
+    print("New password: ");
 
     if (!solicit(span(new_pass1, sizeof(new_pass1)), new_pass1_sv)) {
         enable_echoing(true);
@@ -225,8 +378,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    if (!change_password(old_pass_sv, new_pass1_sv))
-        return 1;
+    if (has_tcb_privilege) {
+        if (!change_others_password(uid, new_pass1_sv))
+            return 1;
+    } else {
+        if (!change_password(old_pass_sv, new_pass1_sv))
+            return 1;
+    }
 
     print("Password changed successfully.\n");
 
