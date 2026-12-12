@@ -2015,6 +2015,104 @@ static bool handle_add_user_to_group(client& c, span<const uint8_t> buf) {
     return send_add_user_to_group_reply(c);
 }
 
+static bool send_remove_user_from_group_reply(client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(remove_user_from_group_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(remove_user_from_group_reply*)replybuf.get();
+
+    reply.type = secctl_type::remove_user_from_group_reply;
+
+    c.out.emplace_back(replybuf, sizeof(remove_user_from_group_reply));
+
+    return true;
+}
+
+static bool handle_remove_user_from_group(client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < sizeof(remove_user_from_group_request))
+        return false;
+
+    auto& req = *(remove_user_from_group_request*)buf.data();
+
+    auto it = groups.find(req.gid);
+    if (it == groups.end())
+        return false;
+
+    auto& g = it->second;
+
+    auto it2 = users.find(req.uid);
+    if (it2 == users.end())
+        return false;
+
+    auto& u = it2->second;
+
+    bool found = false;
+    for (auto uid : g.members) {
+        if (uid == req.uid) {
+            found = true;
+            break;
+        }
+    }
+
+    if (!found)
+        return false;
+
+    if (u.gid == req.gid)
+        return false;
+
+    for (auto it = u.groups.begin(); it != u.groups.end(); it++) {
+        if (*it == req.gid) {
+            u.groups.erase(it);
+            break;
+        }
+    }
+
+    for (auto it = g.members.begin(); it != g.members.end(); it++) {
+        if (*it == req.uid) {
+            g.members.erase(it);
+            break;
+        }
+    }
+
+    for (auto& ug : config_json["groups"]) {
+        if (ug["gid"] == req.gid) {
+            auto& mem = ug["members"];
+
+            for (auto it = mem.begin(); it != mem.end(); it++) {
+                if (*it == u.name) {
+                    mem.erase(it);
+                    break;
+                }
+            }
+
+            break;
+        }
+    }
+
+    if (!flush_config())
+        return false;
+
+    return send_remove_user_from_group_reply(c);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -2205,6 +2303,10 @@ unsigned int security_thread(void*) {
 
                             case add_user_to_group_request:
                                 okay = handle_add_user_to_group(c, span(buf, (size_t)ret));
+                                break;
+
+                            case remove_user_from_group_request:
+                                okay = handle_remove_user_from_group(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
