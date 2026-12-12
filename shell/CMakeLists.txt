@@ -774,3 +774,12 @@ target_compile_options(groupadd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 target_link_libraries(groupadd moxnox unique_handle print pagesize secctl unique_fd errno unicode)
 
 install(TARGETS groupadd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
+
+###
+
+add_executable(groupdel src/groupdel.cpp)
+
+target_compile_options(groupdel PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(groupdel moxnox unique_handle print pagesize secctl unique_fd errno unicode)
+
+install(TARGETS groupdel DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
