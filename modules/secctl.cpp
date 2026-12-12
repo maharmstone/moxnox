@@ -136,6 +136,8 @@ enum class secctl_type {
     change_others_password_request,
     addgroup_request,
     addgroup_reply,
+    delgroup_request,
+    delgroup_reply,
 };
 
 struct secctl_msg {
@@ -288,6 +290,13 @@ struct addgroup_request : secctl_msg {
 
 struct addgroup_reply : secctl_msg {
     gid_t gid;
+};
+
+struct delgroup_request : secctl_msg {
+    gid_t gid;
+};
+
+struct delgroup_reply : secctl_msg {
 };
 
 }

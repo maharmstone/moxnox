@@ -1861,6 +1861,90 @@ static bool handle_addgroup(client& c, span<const uint8_t> buf) {
     return send_addgroup_reply(c, gid);
 }
 
+static bool send_delgroup_reply(client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(delgroup_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(delgroup_reply*)replybuf.get();
+
+    reply.type = secctl_type::delgroup_reply;
+
+    c.out.emplace_back(replybuf, sizeof(delgroup_reply));
+
+    return true;
+}
+
+static bool handle_delgroup(client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < sizeof(delgroup_request))
+        return false;
+
+    auto& req = *(delgroup_request*)buf.data();
+
+    auto it = groups.find(req.gid);
+    if (it == groups.end())
+        return false;
+
+    auto& g = it->second;
+
+    // don't allow if a user's primary group
+
+    for (auto uid : g.members) {
+        auto& u = users.find(uid)->second;
+
+        if (u.gid == req.gid)
+            return false;
+    }
+
+    // removing from users
+
+    for (auto uid : g.members) {
+        auto& u = users.find(uid)->second;
+
+        erase_if(u.groups, [&](gid_t gid) { return gid == req.gid; });
+    }
+
+    // remove from group_lookup
+
+    group_lookup.erase(g.name);
+
+    // remove from groups in JSON
+
+    auto& gj = config_json["groups"];
+    for (auto it = gj.begin(); it != gj.end(); it++) {
+        auto& j = *it;
+
+        if ((gid_t)j["gid"] == req.gid) {
+            gj.erase(it);
+            break;
+        }
+    }
+
+    groups.erase(req.gid);
+
+    if (!flush_config())
+        return false;
+
+    return send_delgroup_reply(c);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -2043,6 +2127,10 @@ unsigned int security_thread(void*) {
 
                             case addgroup_request:
                                 okay = handle_addgroup(c, span(buf, (size_t)ret));
+                                break;
+
+                            case delgroup_request:
+                                okay = handle_delgroup(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
