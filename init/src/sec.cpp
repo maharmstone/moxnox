@@ -1945,6 +1945,76 @@ static bool handle_delgroup(client& c, span<const uint8_t> buf) {
     return send_delgroup_reply(c);
 }
 
+static bool send_add_user_to_group_reply(client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(add_user_to_group_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(add_user_to_group_reply*)replybuf.get();
+
+    reply.type = secctl_type::add_user_to_group_reply;
+
+    c.out.emplace_back(replybuf, sizeof(add_user_to_group_reply));
+
+    return true;
+}
+
+static bool handle_add_user_to_group(client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < sizeof(add_user_to_group_request))
+        return false;
+
+    auto& req = *(add_user_to_group_request*)buf.data();
+
+    auto it = groups.find(req.gid);
+    if (it == groups.end())
+        return false;
+
+    auto& g = it->second;
+
+    auto it2 = users.find(req.uid);
+    if (it2 == users.end())
+        return false;
+
+    auto& u = it2->second;
+
+    for (auto gid : u.groups) {
+        if (gid == req.gid)
+            return false;
+    }
+
+    u.groups.push_back(req.gid);
+    g.members.push_back(req.uid);
+
+    for (auto& ug : config_json["groups"]) {
+        if (ug["gid"] == req.gid) {
+            ug["members"].push_back(u.name);
+            break;
+        }
+    }
+
+    if (!flush_config())
+        return false;
+
+    return send_add_user_to_group_reply(c);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -2131,6 +2201,10 @@ unsigned int security_thread(void*) {
 
                             case delgroup_request:
                                 okay = handle_delgroup(c, span(buf, (size_t)ret));
+                                break;
+
+                            case add_user_to_group_request:
+                                okay = handle_add_user_to_group(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

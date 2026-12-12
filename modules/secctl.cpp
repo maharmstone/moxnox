@@ -138,6 +138,8 @@ enum class secctl_type {
     addgroup_reply,
     delgroup_request,
     delgroup_reply,
+    add_user_to_group_request,
+    add_user_to_group_reply,
 };
 
 struct secctl_msg {
@@ -297,6 +299,14 @@ struct delgroup_request : secctl_msg {
 };
 
 struct delgroup_reply : secctl_msg {
+};
+
+struct add_user_to_group_request : secctl_msg {
+    uid_t uid;
+    gid_t gid;
+};
+
+struct add_user_to_group_reply : secctl_msg {
 };
 
 }
