@@ -1378,9 +1378,9 @@ static void load_secrets() {
 
     string_view secrets_data((char*)addr, fsi.EndOfFile.QuadPart);
 
-    auto j = json::parse(secrets_data, nullptr, false);
+    secrets_json = json::parse(secrets_data, nullptr, false);
 
-    if (j.is_discarded()) {
+    if (secrets_json.is_discarded()) {
         print_stderr("json::parse failed for secrets file\n");
 
         status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
@@ -1394,12 +1394,12 @@ static void load_secrets() {
     if (!success(status))
         print_stderr("NtUnmapViewOfSection returned {}\n", status);
 
-    if (j.type() != json::value_t::object) {
+    if (secrets_json.type() != json::value_t::object) {
         print_stderr("secrets data $ was not an object\n");
         return;
     }
 
-    if (auto pj = j.find("passwords"); pj != j.end()) {
+    if (auto pj = secrets_json.find("passwords"); pj != secrets_json.end()) {
         if (pj->type() != json::value_t::object) {
             print_stderr("secrets data $.passwords was not an object\n");
             return;

@@ -1298,6 +1298,161 @@ static bool send_deluser_reply(client& c) {
     return true;
 }
 
+static bool flush_secrets() {
+    nt_status status;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    UNICODE_STRING us;
+    unique_handle file, main_file;
+
+    static const u16string_view secrets_file = u"/etc/secrets";
+    static const u16string_view secrets_file_new = u"/etc/secrets.new";
+    static const u16string_view secrets_file_backup = u"/etc/secrets.backup";
+
+    auto data = secrets_json.dump(4, ' ', false, json::error_handler_t::replace);
+
+    us.Length = us.MaximumLength = (uint16_t)(secrets_file_new.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)secrets_file_new.data();
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(OBJECT_ATTRIBUTES);
+    oa.ObjectName = &us;
+
+    // create new file
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, FILE_WRITE_DATA | DELETE | SYNCHRONIZE | WRITE_DAC,
+                              &oa, &iosb, nullptr, 0, 0, FILE_OVERWRITE_IF,
+                              FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status,
+                         secrets_file_new);
+            return false;
+        }
+
+        file.reset(h);
+    }
+
+    {
+        uint32_t v = 0600;
+
+        status = NtSetInformationFile(file.get(), &iosb, &v, sizeof(v),
+                                      FILE_INFORMATION_CLASS::MoxnoxFchmod);
+        if (!success(status)) {
+            print_stderr("NtSetInformationFile with MoxnoxFchmod returned {} for {}\n",
+                         status, secrets_file_new);
+            return false;
+        }
+    }
+
+    // write into new file
+
+    auto sv = string_view(data);
+
+    while (!sv.empty()) {
+        status = NtWriteFile(file.get(), 0, nullptr, nullptr, &iosb, sv.data(),
+                             (uint32_t)sv.size(), nullptr, nullptr);
+        if (!success(status)) {
+            print_stderr("NtWriteFile returned {} while writing to {}\n",
+                         status, secrets_file_new);
+            return false;
+        }
+
+        if (iosb.Information == sv.size())
+            break;
+
+        sv = string_view(sv.data() + iosb.Information,
+                         sv.size() - iosb.Information);
+    }
+
+    // FIXME - fsync
+
+    // open existing file
+
+    us.Length = us.MaximumLength = (uint16_t)(secrets_file.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)secrets_file.data();
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                              0, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status,
+                         secrets_file);
+            return false;
+        }
+
+        main_file.reset(h);
+    }
+
+    // rename /etc/secrets to /etc/secrets.backup
+
+    {
+        unique_ptr<uint8_t[]> buf;
+
+        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (secrets_file_backup.size() * sizeof(char16_t));
+
+        buf.reset(new uint8_t[len]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return false;
+        }
+
+        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
+
+        fri.ReplaceIfExists = true;
+        fri.RootDirectory = 0;
+        fri.FileNameLength = (uint32_t)(secrets_file_backup.size() * sizeof(char16_t));
+        memcpy(fri.FileName, secrets_file_backup.data(),
+               secrets_file_backup.size() * sizeof(char16_t));
+
+        status = NtSetInformationFile(main_file.get(), &iosb, &fri, (uint32_t)len,
+                                      FILE_INFORMATION_CLASS::RenameInformation);
+        if (!success(status)) {
+            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
+                         status, secrets_file, secrets_file_backup);
+            return false;
+        }
+    }
+
+    main_file.reset();
+
+    // rename /etc/secrets.new to /etc/secrets
+
+    {
+        unique_ptr<uint8_t[]> buf;
+
+        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (secrets_file.size() * sizeof(char16_t));
+
+        buf.reset(new uint8_t[len]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return false;
+        }
+
+        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
+
+        fri.ReplaceIfExists = true;
+        fri.RootDirectory = 0;
+        fri.FileNameLength = (uint32_t)(secrets_file.size() * sizeof(char16_t));
+        memcpy(fri.FileName, secrets_file.data(),
+               secrets_file.size() * sizeof(char16_t));
+
+        status = NtSetInformationFile(file.get(), &iosb, &fri, (uint32_t)len,
+                                      FILE_INFORMATION_CLASS::RenameInformation);
+        if (!success(status)) {
+            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
+                         status, secrets_file_new, secrets_file);
+            return false;
+        }
+    }
+
+    return true;
+}
+
 static bool handle_deluser(client& c, span<const uint8_t> buf) {
     unique_handle caller_token;
 
@@ -1520,7 +1675,10 @@ static bool handle_change_password(client& c, span<const uint8_t> buf) {
         u.password = hash;
     }
 
-    // FIXME - also update /etc/secrets
+    secrets_json["passwords"][u.name] = u.password;
+
+    if (!flush_secrets())
+        return false;
 
     return send_change_password_reply_success(c);
 }
