@@ -134,6 +134,8 @@ enum class secctl_type {
     change_password_reply_incorrect_password,
     change_password_reply_success,
     change_others_password_request,
+    addgroup_request,
+    addgroup_reply,
 };
 
 struct secctl_msg {
@@ -276,6 +278,16 @@ struct change_others_password_request : secctl_msg {
     uid_t uid;
     size_t len;
     char buf[];
+};
+
+struct addgroup_request : secctl_msg {
+    gid_t gid;
+    size_t name_len;
+    char buf[];
+};
+
+struct addgroup_reply : secctl_msg {
+    gid_t gid;
 };
 
 }

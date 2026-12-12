@@ -34,6 +34,9 @@ using namespace std;
 static const uid_t MIN_USER_UID = 1000;
 static const uid_t MAX_USER_UID = 100000;
 
+static const gid_t MIN_USER_GID = 1000;
+static const gid_t MAX_USER_GID = 100000;
+
 struct out_msg {
     out_msg(unique_ptr<uint8_t[]>& data, size_t len) : data(move(data)), len(len) { }
     out_msg(unique_ptr<uint8_t[]>& data, size_t len, unique_handle& h) : data(move(data)), len(len), h(move(h)) { }
@@ -1757,6 +1760,107 @@ static bool handle_change_others_password(client& c, span<const uint8_t> buf) {
     return send_change_password_reply_success(c);
 }
 
+static bool send_addgroup_reply(client& c, gid_t gid) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(addgroup_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(addgroup_reply*)replybuf.get();
+
+    reply.type = secctl_type::addgroup_reply;
+    reply.gid = gid;
+
+    c.out.emplace_back(replybuf, sizeof(addgroup_reply));
+
+    return true;
+}
+
+static bool handle_addgroup(client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+    group g;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < offsetof(addgroup_request, buf))
+        return false;
+
+    auto& req = *(addgroup_request*)buf.data();
+
+    if (req.name_len > buf.size() - offsetof(addgroup_request, buf))
+        return false;
+
+    auto gid = req.gid;
+    auto name = string_view(req.buf, req.name_len);
+
+    if (name.empty())
+        return false;
+
+    if (!is_valid_utf8(name))
+        return false;
+
+    if (gid != 0) {
+        // check gid not already assigned
+
+        if (groups.find(gid) != groups.end())
+            return false;
+
+        if (gid == 4294967295)
+            return false;
+    } else {
+        // find next free entry
+
+        gid = MIN_USER_GID;
+
+        for (auto it = groups.lower_bound(MIN_USER_GID); it != groups.end(); it++) {
+            if (it->first > gid)
+                break;
+
+            if (gid == MAX_USER_GID)
+                return false;
+
+            gid++;
+        }
+    }
+
+    // check name not duplicate
+    if (group_lookup.find(name) != group_lookup.end())
+        return false;
+
+    g.name = name;
+
+    groups.emplace(gid, move(g));
+
+    group_lookup.emplace(name, gid);
+
+    // update config_json
+
+    json group_json = {
+        {"members", json::array()},
+        {"name", name},
+        {"gid", gid}
+    };
+
+    config_json["groups"].push_back(group_json);
+
+    if (!flush_config())
+        return false;
+
+    return send_addgroup_reply(c, gid);
+}
+
 static void send_error(client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1935,6 +2039,10 @@ unsigned int security_thread(void*) {
 
                             case change_others_password_request:
                                 okay = handle_change_others_password(c, span(buf, (size_t)ret));
+                                break;
+
+                            case addgroup_request:
+                                okay = handle_addgroup(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
