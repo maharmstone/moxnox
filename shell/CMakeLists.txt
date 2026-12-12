@@ -765,3 +765,12 @@ target_compile_options(passwd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 target_link_libraries(passwd moxnox print pagesize secctl unique_fd errno)
 
 install(TARGETS passwd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
+
+###
+
+add_executable(groupadd src/groupadd.cpp)
+
+target_compile_options(groupadd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(groupadd moxnox unique_handle print pagesize secctl unique_fd errno unicode)
+
+install(TARGETS groupadd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
