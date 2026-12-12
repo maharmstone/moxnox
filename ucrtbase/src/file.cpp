@@ -438,9 +438,9 @@ static bool do_open(const char* pathname, const char* mode, HANDLE& h, int& fd,
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    auto status = NtCreateFile(&h, perms, &oa, &iosb, nullptr,
-                               FILE_ATTRIBUTE_NORMAL, 0, create_options,
-                               0, nullptr, 0);
+    auto status = NtCreateFile(&h, perms, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               create_options, 0, nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
         *__errno() = nt_status_to_errno(status);
@@ -1238,7 +1238,8 @@ int _remove(const char* pathname) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    auto status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0,
+    auto status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         free(buf);
@@ -1457,8 +1458,8 @@ static int open2(const char* path, int flags, int pmode) {
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
     status = NtCreateFile(&h, access, &oa, &iosb, nullptr, file_attributes,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE, create_disposition,
-                          create_options, nullptr, 0);
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          create_disposition, create_options, nullptr, 0);
     if (!success(status)) {
         free(u16pathname);
 
@@ -1979,8 +1980,8 @@ int _access(const char* path, int mode) {
 
     // open the file with no access bits first of all, so as not to block on FIFOs...
 
-    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
-                          FILE_SHARE_READ, FILE_OPEN, 0, nullptr, 0);
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL, 0,
+                          FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         *__errno() = nt_status_to_errno(status);
         return -1;
@@ -2094,8 +2095,9 @@ int rename(const char* oldpath, const char* newpath) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                          0, nullptr, 0);
+    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, 0, nullptr, 0);
 
     free(buf);
 
@@ -2171,7 +2173,8 @@ int __unlink(const char* path) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           FILE_OPEN, FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT,
                           nullptr, 0);
 
@@ -2508,7 +2511,8 @@ int __rmdir(const char* path) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
 
     free(buf);
@@ -2718,7 +2722,8 @@ export nt_status create_process(u16string_view exe, u16string_view cmdline,
     us.Length = us.MaximumLength = (uint16_t)(exe.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)exe.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_NON_DIRECTORY_FILE);
     if (!success(status))
         return status;
@@ -3046,15 +3051,17 @@ FILE* _popen(const char* command, const char* type) {
     }
 
     status = NtCreateNamedPipeFile(&server_handle, FILE_WRITE_DATA | SYNCHRONIZE,
-                                   &oa, &iosb, 0, FILE_CREATE, 0, 0, 0, 0, 1,
-                                   0, 0, nullptr);
+                                   &oa, &iosb,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                   FILE_CREATE, 0, 0, 0, 0, 1, 0, 0, nullptr);
     if (!success(status)) {
         *__errno() = nt_status_to_errno(status);
         return nullptr;
     }
 
-    status = NtOpenFile(&client_handle, FILE_READ_DATA | SYNCHRONIZE, &oa,
-                        &iosb, 0, 0);
+    status = NtOpenFile(&client_handle, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        0);
     if (!success(status)) {
         *__errno() = nt_status_to_errno(status);
         NtClose(server_handle);
