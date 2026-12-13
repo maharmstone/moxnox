@@ -187,8 +187,9 @@ static void take_screenshot() {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&file, FILE_WRITE_DATA, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, 0, FILE_CREATE,
+    status = NtCreateFile(&file, FILE_WRITE_DATA, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_CREATE,
                           0, nullptr, 0);
 
     if (!success(status)) {
