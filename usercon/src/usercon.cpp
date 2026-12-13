@@ -672,9 +672,9 @@ static span<const uint8_t> load_font(u16string_view fn) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&f, FILE_READ_DATA, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
-                          0, nullptr, 0);
+    status = NtCreateFile(&f, FILE_READ_DATA, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         print("NtCreateFile returned {}\n", status);
         return {};
@@ -2049,7 +2049,8 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
     us.Length = us.MaximumLength = (uint16_t)(exe.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)exe.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_NON_DIRECTORY_FILE);
     if (!success(status))
         return status;
@@ -2958,7 +2959,9 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
 
-    status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        0);
     if (!success(status)) {
         print("NtOpenFile returned {}\n", status);
         return;
@@ -3002,7 +3005,9 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     us.Length = us.MaximumLength = (uint16_t)(keyboard_pipe_fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)keyboard_pipe_fn.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb, 0, 0);
+    status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        0);
     if (!success(status)) {
         print("NtOpenFile returned {}\n", status);
         return;
