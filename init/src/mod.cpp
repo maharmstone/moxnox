@@ -29,7 +29,7 @@ export struct group {
     vector<LUID> privs;
 };
 
-export unique_handle config_file_handle;
+export unique_handle config_file_handle, secrets_file_handle;
 export map<uid_t, user> users;
 export map<gid_t, group> groups;
 export map<string, uid_t, less<>> user_lookup;

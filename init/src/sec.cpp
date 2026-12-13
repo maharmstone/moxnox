@@ -1287,7 +1287,7 @@ static bool flush_secrets() {
     OBJECT_ATTRIBUTES oa;
     IO_STATUS_BLOCK iosb;
     UNICODE_STRING us;
-    unique_handle file, main_file;
+    unique_handle file;
 
     static const u16string_view secrets_file = u"/etc/secrets";
     static const u16string_view secrets_file_new = u"/etc/secrets.new";
@@ -1307,7 +1307,7 @@ static bool flush_secrets() {
     {
         HANDLE h;
 
-        status = NtCreateFile(&h, FILE_WRITE_DATA | DELETE | SYNCHRONIZE | WRITE_DAC,
+        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | DELETE | SYNCHRONIZE | WRITE_DAC,
                               &oa, &iosb, nullptr, 0, 0, FILE_OVERWRITE_IF,
                               FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
         if (!success(status)) {
@@ -1353,29 +1353,10 @@ static bool flush_secrets() {
 
     // FIXME - fsync
 
-    // open existing file
-
-    us.Length = us.MaximumLength = (uint16_t)(secrets_file.size() * sizeof(char16_t));
-    us.Buffer = (char16_t*)secrets_file.data();
-
-    {
-        HANDLE h;
-
-        status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                              0, nullptr, 0);
-        if (!success(status)) {
-            print_stderr("NtCreateFile returned {} for {}\n", status,
-                         secrets_file);
-            return false;
-        }
-
-        main_file.reset(h);
-    }
-
-    // rename /etc/secrets to /etc/secrets.backup
-
-    {
+    if (secrets_file_handle) {
         unique_ptr<uint8_t[]> buf;
+
+        // rename /etc/secrets to /etc/secrets.backup
 
         auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (secrets_file_backup.size() * sizeof(char16_t));
 
@@ -1393,7 +1374,7 @@ static bool flush_secrets() {
         memcpy(fri.FileName, secrets_file_backup.data(),
                secrets_file_backup.size() * sizeof(char16_t));
 
-        status = NtSetInformationFile(main_file.get(), &iosb, &fri, (uint32_t)len,
+        status = NtSetInformationFile(secrets_file_handle.get(), &iosb, &fri, (uint32_t)len,
                                       FILE_INFORMATION_CLASS::RenameInformation);
         if (!success(status)) {
             print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
@@ -1401,8 +1382,6 @@ static bool flush_secrets() {
             return false;
         }
     }
-
-    main_file.reset();
 
     // rename /etc/secrets.new to /etc/secrets
 
@@ -1433,6 +1412,8 @@ static bool flush_secrets() {
             return false;
         }
     }
+
+    swap(file, secrets_file_handle);
 
     return true;
 }
