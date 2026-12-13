@@ -144,7 +144,8 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
     us.Length = us.MaximumLength = (uint16_t)(exe.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)exe.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_NON_DIRECTORY_FILE);
     if (!success(status))
         return status;
@@ -405,14 +406,18 @@ static uint32_t do_serial(void*) {
     oa.ObjectName = &us;
 
     status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
-                          &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0, nullptr, 0);
+                          &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, 0, nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
         us.Length = us.MaximumLength = (uint16_t)(sizeof(dev2) - sizeof(char16_t));
         us.Buffer = (char16_t*)dev2;
 
         status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
-                              &oa, &iosb, nullptr, 0, 0, FILE_OPEN, 0, nullptr, 0);
+                              &oa, &iosb, nullptr, 0,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              FILE_OPEN, 0, nullptr, 0);
     }
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND ||
@@ -630,9 +635,9 @@ static unsigned int power_button_thread(void*) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
-                          0, nullptr, 0);
+    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         print_stderr("NtCreateFile returned {}\n", status);
         return 1;
