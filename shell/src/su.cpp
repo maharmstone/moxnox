@@ -78,7 +78,8 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
     us.Length = us.MaximumLength = (uint16_t)(exe.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)exe.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_NON_DIRECTORY_FILE);
     if (!success(status))
         return status;
