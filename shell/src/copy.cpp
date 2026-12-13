@@ -211,9 +211,9 @@ export nt_status cp_recursive(u16string_view src, HANDLE srcdir,
     if (!recursive)
         create_options |= FILE_NON_DIRECTORY_FILE;
 
-    status = NtCreateFile(&srch, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
-                          nullptr, 0, 0, FILE_OPEN, create_options,
-                          nullptr, 0);
+    status = NtCreateFile(&srch, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, create_options, nullptr, 0);
     if (status == nt_status::OBJECT_NAME_NOT_FOUND ||
         status == nt_status::OBJECT_PATH_NOT_FOUND) {
         print_stderr("{}: '{}': No such file or directory\n", prog_name, src);
@@ -256,8 +256,8 @@ export nt_status cp_recursive(u16string_view src, HANDLE srcdir,
     us.Buffer = (char16_t*)fn.data();
 
     status = NtCreateFile(&desth, FILE_WRITE_DATA | SYNCHRONIZE | DELETE, &oa,
-                          &iosb, nullptr, 0, 0, FILE_OVERWRITE_IF,
-                          create_options, nullptr, 0);
+                          &iosb, nullptr, 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OVERWRITE_IF, create_options, nullptr, 0);
     if (status == nt_status::OBJECT_PATH_NOT_FOUND ||
              status == nt_status::OBJECT_NAME_NOT_FOUND) {
         print_stderr("{}: cannot create regular file '{}/{}': No such file or directory\n",
@@ -337,8 +337,9 @@ export void delete_file_by_handle(HANDLE dir, u16string_view fn,
     us.Length = us.MaximumLength = (uint16_t)(fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)fn.data();
 
-    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                          0, nullptr, 0);
+    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         // FIXME - include filename
         print_stderr("{}: NtCreateFile returned {}\n", prog_name, status);

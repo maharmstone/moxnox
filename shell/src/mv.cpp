@@ -176,8 +176,9 @@ static int mv(u16string_view src, u16string_view dest) {
     us.Length = us.MaximumLength = (uint16_t)(src.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)src.data();
 
-    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                          FILE_OPEN_REPARSE_POINT, nullptr, 0);
+    status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, FILE_OPEN_REPARSE_POINT, nullptr, 0);
     if (status == nt_status::OBJECT_NAME_NOT_FOUND ||
         status == nt_status::OBJECT_PATH_NOT_FOUND) {
         print_stderr("mv: '{}': No such file or directory\n", src);
@@ -287,8 +288,9 @@ static int mv_multiple(span<u16string_view> srcs, u16string_view dest) {
         us.Length = us.MaximumLength = (uint16_t)(src.size() * sizeof(char16_t));
         us.Buffer = (char16_t*)src.data();
 
-        status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                              FILE_OPEN_REPARSE_POINT, nullptr, 0);
+        status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              FILE_OPEN, FILE_OPEN_REPARSE_POINT, nullptr, 0);
         if (status == nt_status::OBJECT_NAME_NOT_FOUND ||
             status == nt_status::OBJECT_PATH_NOT_FOUND) {
             print_stderr("mv: '{}': No such file or directory\n", src);
