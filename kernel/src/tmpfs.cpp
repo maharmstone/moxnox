@@ -1222,6 +1222,9 @@ nt_status tmpfs_inode::hardlink(::dentry& dentry, ::dentry& dest_dir,
             if (victim_ino.inode_type == inode_type::directory)
                 return nt_status::ACCESS_DENIED;
 
+            if (victim_ino.num_shared_deleters < victim_ino.open_count)
+                return nt_status::ACCESS_DENIED;
+
             victim_ino.nlink--;
             victim_ino.ctime = cur_time;
 
