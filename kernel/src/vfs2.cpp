@@ -1114,6 +1114,30 @@ ACCESS_MASK file::get_maximum_access_mask() {
     return i.get_maximum_access_mask(dentry);
 }
 
+static bool check_share_access(file& f, uint32_t share_access) {
+    auto& ino = static_cast<inode&>(f.ino);
+
+    if (!(share_access & FILE_SHARE_READ) && ino.num_readers > 0)
+        return false;
+
+    if (f.open_for_reading && ino.num_shared_readers < ino.open_count)
+        return false;
+
+    if (!(share_access & FILE_SHARE_WRITE) && ino.num_writers > 0)
+        return false;
+
+    if (f.open_for_writing && ino.num_shared_writers < ino.open_count)
+        return false;
+
+    if (!(share_access & FILE_SHARE_DELETE) && ino.num_deleters > 0)
+        return false;
+
+    if (f.open_for_deleting && ino.num_shared_deleters < ino.open_count)
+        return false;
+
+    return true;
+}
+
 extern "C"
 void trace_NtCreateFile(uintptr_t* args) {
     auto access_mask = (ACCESS_MASK)args[0];
@@ -1136,8 +1160,9 @@ void trace_NtCreateFile(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
-                      const OBJECT_ATTRIBUTES* object_attributes, IO_STATUS_BLOCK* io_status_block,
-                      const LARGE_INTEGER*, uint32_t, uint32_t, uint32_t create_disposition,
+                      const OBJECT_ATTRIBUTES* object_attributes,
+                      IO_STATUS_BLOCK* io_status_block, const LARGE_INTEGER*,
+                      uint32_t, uint32_t share_access, uint32_t create_disposition,
                       uint32_t create_options, void*, uint32_t) {
     NTSTATUS status;
     auto t = get_current_thread();
@@ -1163,6 +1188,9 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
         return nt_status::INVALID_PARAMETER;
 
     if (create_options & FILE_NON_DIRECTORY_FILE && create_options & FILE_DIRECTORY_FILE)
+        return nt_status::INVALID_PARAMETER;
+
+    if (share_access & ~(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE))
         return nt_status::INVALID_PARAMETER;
 
     switch (create_disposition) {
@@ -1206,7 +1234,6 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
     // FIXME - check permissions (whether valid, and against SD)
     // FIXME - allocation_size
     // FIXME - file_attributes
-    // FIXME - share_access
     // FIXME - EAs
 
     auto u16name = u16string_view(object_attributes->ObjectName->Buffer, object_attributes->ObjectName->Length / sizeof(char16_t));
@@ -1311,9 +1338,78 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
         if (access_mask & DELETE)
             f->open_for_deleting = true;
 
+        if (f->open_for_reading || f->open_for_writing || f->open_for_deleting) {
+            bool bad_share = false;
+
+            {
+                lock_guard lock(ino.inode_lock);
+
+                if (!check_share_access(*f, share_access))
+                    bad_share = true;
+                else {
+                    if (f->open_for_reading)
+                        ino.num_readers++;
+
+                    if (share_access & FILE_SHARE_READ)
+                        ino.num_shared_readers++;
+
+                    if (f->open_for_writing)
+                        ino.num_writers++;
+
+                    if (share_access & FILE_SHARE_WRITE)
+                        ino.num_shared_writers++;
+
+                    if (f->open_for_deleting)
+                        ino.num_deleters++;
+
+                    if (share_access & FILE_SHARE_DELETE)
+                        ino.num_shared_deleters++;
+
+                    ino.open_count++;
+                }
+            }
+
+            if (bad_share) {
+                delete f;
+                return nt_status::SHARING_VIOLATION;
+            }
+
+            f->share_access = share_access;
+        }
+
+        auto undo_share_counts = [](file& f) {
+            if (!f.open_for_reading && !f.open_for_writing && !f.open_for_deleting)
+                return;
+
+            auto& ino = static_cast<inode&>(f.ino);
+
+            lock_guard lock(ino.inode_lock);
+
+            if (f.open_for_reading)
+                ino.num_readers--;
+
+            if (f.share_access & FILE_SHARE_READ)
+                ino.num_shared_readers--;
+
+            if (f.open_for_writing)
+                ino.num_writers--;
+
+            if (f.share_access & FILE_SHARE_WRITE)
+                ino.num_shared_writers--;
+
+            if (f.open_for_deleting)
+                ino.num_deleters--;
+
+            if (f.share_access & FILE_SHARE_DELETE)
+                ino.num_shared_deleters--;
+
+            ino.open_count--;
+        };
+
         auto ho = (handle_obj*)malloc(sizeof(handle_obj));
         if (!ho) {
             print("malloc failed\n");
+            undo_share_counts(*f);
             delete f;
             return nt_status::INSUFFICIENT_RESOURCES;
         }
@@ -1337,12 +1433,14 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                 fifo = new fifo_object;
                 if (!fifo) {
                     print("new failed\n");
+                    undo_share_counts(*f);
                     delete f;
                     free(ho);
                     return nt_status::INSUFFICIENT_RESOURCES;
                 }
 
                 if (!fifo->init) {
+                    undo_share_counts(*f);
                     delete f;
                     delete fifo;
                     free(ho);
@@ -1438,6 +1536,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                     }
                 }
 
+                undo_share_counts(*f);
                 delete f;
                 fifo->release();
                 free(ho);
@@ -1446,19 +1545,6 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
             }
 
             fifo->release();
-        }
-
-        if (f->open_for_reading || f->open_for_writing || f->open_for_deleting) {
-            lock_guard lock(ino.inode_lock);
-
-            if (f->open_for_reading)
-                ino.num_readers++;
-
-            if (f->open_for_writing)
-                ino.num_writers++;
-
-            if (f->open_for_deleting)
-                ino.num_deleters++;
         }
 
         f->handle_count++;
@@ -3843,6 +3929,17 @@ void file::last_handle_closed() {
 
         if (open_for_deleting)
             i.num_deleters--;
+
+        if (share_access & FILE_SHARE_READ)
+            i.num_shared_readers--;
+
+        if (share_access & FILE_SHARE_WRITE)
+            i.num_shared_writers--;
+
+        if (share_access & FILE_SHARE_DELETE)
+            i.num_shared_deleters--;
+
+        i.open_count--;
     }
 
     if (dentry)

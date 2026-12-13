@@ -161,6 +161,10 @@ public:
     unsigned int num_readers = 0;
     unsigned int num_writers = 0;
     unsigned int num_deleters = 0;
+    unsigned int num_shared_readers = 0;
+    unsigned int num_shared_writers = 0;
+    unsigned int num_shared_deleters = 0;
+    unsigned int open_count = 0;
 
     spinlock posix_locks_lock;
     list_entry posix_lock_procs = { &posix_lock_procs, &posix_lock_procs };
@@ -262,6 +266,7 @@ public:
     bool open_for_writing = false;
     bool open_for_deleting = false;
     atomic<bool> nonblock = false;
+    uint32_t share_access = 0;
 
     NTSTATUS read(span<const span<uint8_t>> v, uint64_t& read_bytes);
     NTSTATUS read(span<const span<uint8_t>> v, uint64_t offset,
