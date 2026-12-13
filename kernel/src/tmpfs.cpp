@@ -856,6 +856,13 @@ nt_status tmpfs_inode::rename(::dentry& dentry, ::dentry& dest_dir,
         if (&victim_ino == fs.root_inode)
             return nt_status::ACCESS_DENIED;
 
+        {
+            lock_guard lock(victim_ino.inode_lock);
+
+            if (victim_ino.num_shared_deleters < victim_ino.open_count)
+                return nt_status::ACCESS_DENIED;
+        }
+
         if (!(victim_ino.get_maximum_access_mask(nullptr) & DELETE)) {
             if (!(dst_parent_ino.get_maximum_access_mask(nullptr) & FILE_DELETE_CHILD))
                 return nt_status::ACCESS_DENIED;
