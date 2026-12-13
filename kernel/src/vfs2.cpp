@@ -682,6 +682,7 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
 
         if (last_bit && create_result == FILE_OPENED && (dispo == FILE_OVERWRITE || dispo == FILE_OVERWRITE_IF || dispo == FILE_SUPERSEDE)) {
             auto& ino = *drw->get().inode;
+            bool share_okay = true;
 
             // FIXME - SUPERSEDE subtly different (attributes?)
 
@@ -704,6 +705,24 @@ static nt_status open_inode2(string_view& fn, dentry& root_dir,
                 dir.release();
 
                 return readonly ? nt_status::MEDIA_WRITE_PROTECTED : nt_status::ACCESS_DENIED;
+            }
+
+            {
+                lock_guard lock(ino.inode_lock);
+
+                if (dispo == FILE_SUPERSEDE) {
+                    if (ino.num_shared_deleters < ino.open_count)
+                        share_okay = false;
+                } else {
+                    if (ino.num_shared_writers < ino.open_count)
+                        share_okay = false;
+                }
+            }
+
+            if (!share_okay) {
+                drw->get().release();
+                dir.release();
+                return nt_status::SHARING_VIOLATION;
             }
 
             if (dispo == FILE_SUPERSEDE)
