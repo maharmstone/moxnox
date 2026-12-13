@@ -30,7 +30,8 @@ static void rmdir(u16string_view fn) {
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
     // FIXME - or FILE_DELETE_ON_CLOSE?
-    status = NtCreateFile(&file, DELETE, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&file, DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           FILE_OPEN, FILE_DIRECTORY_FILE, nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
