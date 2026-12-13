@@ -1827,7 +1827,9 @@ void load_ntdll() {
     if (inode_ref.get().type != object_type::inode)
         bsod("open_inode returned something other than an inode");
 
-    auto ntdll_file = new file(inode_ref.get(), 0);
+    auto& ino = static_cast<inode&>(inode_ref.get());
+
+    auto ntdll_file = new file(ino, 0);
 
     if (!ntdll_file)
         bsod("load_ntdll: new failed");
@@ -1837,6 +1839,14 @@ void load_ntdll() {
 
     if (drw)
         ntdll_file->dentry = &drw->get();
+
+    // as if opened with FILE_READ_DATA and FILE_SHARE_READ | FILE_SHARE_DELETE
+    ntdll_file->share_access = FILE_SHARE_READ | FILE_SHARE_DELETE;
+    ntdll_file->open_for_reading = true;
+    ino.num_readers++;
+    ino.num_shared_readers++;
+    ino.num_shared_deleters++;
+    ino.open_count++;
 
     status = create_section(f, true, 0, PAGE_READWRITE, ntdllh);
     if (!success(status))
