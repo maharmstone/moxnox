@@ -87,8 +87,9 @@ static int mount(string_view source, string_view directory) {
         if (!(options & MOXNOX_VFSCTL_MOUNT_READONLY))
             access |= FILE_WRITE_DATA;
 
-        status = NtCreateFile(&h, access, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                              FILE_NON_DIRECTORY_FILE, nullptr, 0);
+        status = NtCreateFile(&h, access, &oa, &iosb, nullptr, 0,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              FILE_OPEN, FILE_NON_DIRECTORY_FILE, nullptr, 0);
 
         free(u16);
 
