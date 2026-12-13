@@ -1162,7 +1162,7 @@ static bool load_config() {
     OBJECT_ATTRIBUTES oa;
     IO_STATUS_BLOCK iosb;
     FILE_STANDARD_INFORMATION fsi;
-    unique_handle file, section;
+    unique_handle section;
     void* addr;
     size_t size;
     map<gid_t, vector<string>> group_members;
@@ -1190,23 +1190,24 @@ static bool load_config() {
     {
         HANDLE h;
 
-        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa, &iosb,
-                              nullptr, 0, 0, FILE_OPEN_IF, 0, nullptr, 0);
+        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | DELETE,
+                              &oa, &iosb, nullptr, 0, FILE_SHARE_READ,
+                              FILE_OPEN_IF, 0, nullptr, 0);
         if (!success(status)) {
             print_stderr("NtCreateFile returned {} for {}\n", status, config_file);
             return false;
         }
 
-        file.reset(h);
+        config_file_handle.reset(h);
     }
 
     if (iosb.Information == FILE_CREATED) {
         auto data = default_config;
 
         while (true) {
-            status = NtWriteFile(file.get(), 0, nullptr, nullptr, &iosb,
-                                 data.data(), (uint32_t)data.size(), nullptr,
-                                 nullptr);
+            status = NtWriteFile(config_file_handle.get(), 0, nullptr, nullptr,
+                                 &iosb, data.data(), (uint32_t)data.size(),
+                                 nullptr, nullptr);
             if (status == nt_status::USER_APC || status == nt_status::ALERTED)
                 continue;
             else if (!success(status)) {
@@ -1221,7 +1222,7 @@ static bool load_config() {
         }
     }
 
-    status = NtQueryInformationFile(file.get(), &iosb, &fsi, sizeof(fsi),
+    status = NtQueryInformationFile(config_file_handle.get(), &iosb, &fsi, sizeof(fsi),
                                     FILE_INFORMATION_CLASS::StandardInformation);
     if (!success(status)) {
         print_stderr("NtQueryInformationFile returned {}\n", status);
@@ -1232,7 +1233,7 @@ static bool load_config() {
         HANDLE h;
 
         status = NtCreateSection(&h, SECTION_MAP_READ, nullptr, nullptr,
-                                 PAGE_READONLY, SEC_COMMIT, file.get());
+                                 PAGE_READONLY, SEC_COMMIT, config_file_handle.get());
         if (!success(status)) {
             print_stderr("NtCreateSection returned {}\n", status);
             return false;

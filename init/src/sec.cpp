@@ -974,7 +974,7 @@ static bool flush_config() {
     OBJECT_ATTRIBUTES oa;
     IO_STATUS_BLOCK iosb;
     UNICODE_STRING us;
-    unique_handle file, main_file;
+    unique_handle file;
 
     static const u16string_view config_file = u"/etc/config";
     static const u16string_view config_file_new = u"/etc/config.new";
@@ -994,9 +994,9 @@ static bool flush_config() {
     {
         HANDLE h;
 
-        status = NtCreateFile(&h, FILE_WRITE_DATA | DELETE | SYNCHRONIZE, &oa,
-                              &iosb, nullptr, 0, 0, FILE_OVERWRITE_IF,
-                              FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
+        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | DELETE | SYNCHRONIZE,
+                              &oa, &iosb, nullptr, 0, FILE_SHARE_READ,
+                              FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
         if (!success(status)) {
             print_stderr("NtCreateFile returned {} for {}\n", status,
                          config_file_new);
@@ -1028,25 +1028,6 @@ static bool flush_config() {
 
     // FIXME - fsync
 
-    // open existing file
-
-    us.Length = us.MaximumLength = (uint16_t)(config_file.size() * sizeof(char16_t));
-    us.Buffer = (char16_t*)config_file.data();
-
-    {
-        HANDLE h;
-
-        status = NtCreateFile(&h, DELETE, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
-                              0, nullptr, 0);
-        if (!success(status)) {
-            print_stderr("NtCreateFile returned {} for {}\n", status,
-                         config_file);
-            return false;
-        }
-
-        main_file.reset(h);
-    }
-
     // rename /etc/config to /etc/config.backup
 
     {
@@ -1068,7 +1049,7 @@ static bool flush_config() {
         memcpy(fri.FileName, config_file_backup.data(),
                config_file_backup.size() * sizeof(char16_t));
 
-        status = NtSetInformationFile(main_file.get(), &iosb, &fri, (uint32_t)len,
+        status = NtSetInformationFile(config_file_handle.get(), &iosb, &fri, (uint32_t)len,
                                       FILE_INFORMATION_CLASS::RenameInformation);
         if (!success(status)) {
             print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
@@ -1076,8 +1057,6 @@ static bool flush_config() {
             return false;
         }
     }
-
-    main_file.reset();
 
     // rename /etc/config.new to /etc/config
 
@@ -1108,6 +1087,8 @@ static bool flush_config() {
             return false;
         }
     }
+
+    swap(config_file_handle, file);
 
     return true;
 }
