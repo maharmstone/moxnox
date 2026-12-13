@@ -158,6 +158,9 @@ public:
     page_cache<inode> cache{*this};
     list_entry writeback_le;
     fifo_object* fifo = nullptr;
+    unsigned int num_readers = 0;
+    unsigned int num_writers = 0;
+    unsigned int num_deleters = 0;
 
     spinlock posix_locks_lock;
     list_entry posix_lock_procs = { &posix_lock_procs, &posix_lock_procs };
@@ -257,6 +260,7 @@ public:
     uint32_t create_options;
     bool open_for_reading = false;
     bool open_for_writing = false;
+    bool open_for_deleting = false;
     atomic<bool> nonblock = false;
 
     NTSTATUS read(span<const span<uint8_t>> v, uint64_t& read_bytes);

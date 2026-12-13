@@ -1302,11 +1302,14 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
             return nt_status::INVALID_PARAMETER;
         }
 
-        if (access_mask & FILE_READ_DATA)
+        if (access_mask & (FILE_READ_DATA | FILE_EXECUTE))
             f->open_for_reading = true;
 
         if (access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA))
             f->open_for_writing = true;
+
+        if (access_mask & DELETE)
+            f->open_for_deleting = true;
 
         auto ho = (handle_obj*)malloc(sizeof(handle_obj));
         if (!ho) {
@@ -1315,7 +1318,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
             return nt_status::INSUFFICIENT_RESOURCES;
         }
 
-        if (ino.inode_type == inode_type::fifo && access_mask & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA)) {
+        if (ino.inode_type == inode_type::fifo && (f->open_for_reading || f->open_for_writing)) {
             fifo_object* fifo = nullptr;
 
             {
@@ -1369,7 +1372,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                 lock_guard lock1(sl);
                 lock_guard lock2(fifo->lock);
 
-                if (access_mask & FILE_READ_DATA) {
+                if (f->open_for_reading) {
                     fifo->num_readers++;
                     fifo->have_readers.set_holding_sync_lock();
 
@@ -1379,7 +1382,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                     }
                 }
 
-                if (access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA)) {
+                if (f->open_for_writing) {
                     fifo->num_writers++;
                     fifo->have_writers.set_holding_sync_lock();
 
@@ -1390,9 +1393,9 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                 }
             }
 
-            if (access_mask & FILE_READ_DATA && !(access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA)) && !(create_options & MOXNOX_FILE_OPEN_NONBLOCK))
+            if (f->open_for_reading && !f->open_for_writing && !(create_options & MOXNOX_FILE_OPEN_NONBLOCK))
                 status = wait_for_object(fifo->have_writers, true);
-            else if (access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA) && !(access_mask & FILE_READ_DATA)) {
+            else if (f->open_for_writing && !f->open_for_reading) {
                 if (create_options & MOXNOX_FILE_OPEN_NONBLOCK) {
                     status = wait_for_object(fifo->have_readers, true, 0);
 
@@ -1409,7 +1412,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                     lock_guard lock1(sl);
                     lock_guard lock2(fifo->lock);
 
-                    if (access_mask & FILE_READ_DATA) {
+                    if (f->open_for_reading) {
                         fifo->num_readers--;
 
                         if (fifo->num_readers == 0) {
@@ -1421,7 +1424,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
                         }
                     }
 
-                    if (access_mask & (FILE_WRITE_DATA | FILE_APPEND_DATA)) {
+                    if (f->open_for_writing) {
                         fifo->num_writers--;
 
                         if (fifo->num_writers == 0) {
@@ -1443,6 +1446,19 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
             }
 
             fifo->release();
+        }
+
+        if (f->open_for_reading || f->open_for_writing || f->open_for_deleting) {
+            lock_guard lock(ino.inode_lock);
+
+            if (f->open_for_reading)
+                ino.num_readers++;
+
+            if (f->open_for_writing)
+                ino.num_writers++;
+
+            if (f->open_for_deleting)
+                ino.num_deleters++;
         }
 
         f->handle_count++;
@@ -3812,6 +3828,21 @@ void file::last_handle_closed() {
 
             fifo->release();
         }
+    }
+
+    if (ino.type == object_type::inode && (open_for_reading || open_for_writing || open_for_deleting)) {
+        auto& i = static_cast<inode&>(ino);
+
+        lock_guard lock(i.inode_lock);
+
+        if (open_for_reading)
+            i.num_readers--;
+
+        if (open_for_writing)
+            i.num_writers--;
+
+        if (open_for_deleting)
+            i.num_deleters--;
     }
 
     if (dentry)
