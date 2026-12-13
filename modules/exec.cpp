@@ -424,7 +424,8 @@ static nt_status try_shebang(unique_handle& file, unique_handle& sect,
     us.Length = us.MaximumLength = (uint16_t)(u16exe.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)u16exe.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_NON_DIRECTORY_FILE);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
@@ -437,7 +438,8 @@ static nt_status try_shebang(unique_handle& file, unique_handle& sect,
         us.Length = us.MaximumLength = (uint16_t)(u16exe.size() * sizeof(char16_t));
         us.Buffer = (char16_t*)u16exe.data();
 
-        status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+        status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                             FILE_NON_DIRECTORY_FILE);
     }
 
@@ -538,7 +540,8 @@ export int do_exec(const char* path, char* const* argv, char* const* envp,
     us.Length = us.MaximumLength = (uint16_t)(u16pathsv.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)u16pathsv.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+    status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_NON_DIRECTORY_FILE);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
@@ -561,7 +564,8 @@ export int do_exec(const char* path, char* const* argv, char* const* envp,
             us.Length = us.MaximumLength = (uint16_t)(u16pathsv.size() * sizeof(char16_t));
             us.Buffer = (char16_t*)u16pathsv.data();
 
-            status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb, 0,
+            status = NtOpenFile(&h, FILE_READ_DATA, &oa, &iosb,
+                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                 FILE_NON_DIRECTORY_FILE);
         }
     }
