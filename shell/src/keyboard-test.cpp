@@ -29,9 +29,9 @@ int main() {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr,
-                          FILE_ATTRIBUTE_NORMAL, 0, FILE_OPEN,
-                          0, nullptr, 0);
+    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_OPEN, 0, nullptr, 0);
     if (!success(status)) {
         print_stderr("NtCreateFile returned {}\n", status);
         return 1;
