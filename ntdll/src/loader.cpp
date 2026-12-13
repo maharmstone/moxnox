@@ -447,9 +447,9 @@ static ldr_entry* try_load_dll(u16string_view dir, u16string_view name) {
     us.Buffer = (char16_t*)name.data();
     oa.RootDirectory = dirh.get();
 
-    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, 0, 0,
-                          FILE_OPEN, 0, nullptr, 0);
-
+    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_OPEN, 0,
+                          nullptr, 0);
     if (!success(status))
         return nullptr;
 
