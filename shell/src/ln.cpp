@@ -53,9 +53,9 @@ static int create_symlink(string_view target, string_view symlink) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES | DELETE, &oa, &iosb,
-                          nullptr, 0, 0, FILE_CREATE, FILE_NON_DIRECTORY_FILE,
-                          nullptr, 0);
+    status = NtCreateFile(&h, FILE_WRITE_ATTRIBUTES | DELETE, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                          FILE_CREATE, FILE_NON_DIRECTORY_FILE, nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_COLLISION) {
         print_stderr("ln: '{}': file already exists\n", symlink);
