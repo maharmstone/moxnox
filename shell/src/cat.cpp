@@ -28,7 +28,9 @@ static void cat_file(u16string_view fn) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&file, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&file, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+                          nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           FILE_OPEN, FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
@@ -102,7 +104,8 @@ static void cat_file_mmap(u16string_view fn) {
     oa.ObjectName = &us;
     oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
 
-    status = NtCreateFile(&file, FILE_READ_DATA, &oa, &iosb, nullptr, 0, 0,
+    status = NtCreateFile(&file, FILE_READ_DATA, &oa, &iosb, nullptr, 0,
+                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                           FILE_OPEN, 0, nullptr, 0);
 
     if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
