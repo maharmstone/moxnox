@@ -1138,18 +1138,59 @@ static bool check_share_access(file& f, uint32_t share_access) {
     return true;
 }
 
+static void print_share_access(uint32_t share_access) {
+    bool first = true;
+
+    if (share_access & FILE_SHARE_READ) {
+        print("FILE_SHARE_READ");
+        share_access &= ~FILE_SHARE_READ;
+        first = false;
+    }
+
+    if (share_access & FILE_SHARE_WRITE) {
+        if (!first)
+            print(" | ");
+
+        print("FILE_SHARE_WRITE");
+        share_access &= ~FILE_SHARE_WRITE;
+        first = false;
+    }
+
+    if (share_access & FILE_SHARE_DELETE) {
+        if (!first)
+            print(" | ");
+
+        print("FILE_SHARE_DELETE");
+        share_access &= ~FILE_SHARE_DELETE;
+        first = false;
+    }
+
+    if (share_access != 0) {
+        if (!first)
+            print(" | ");
+
+        print("{}", share_access);
+    }
+
+    if (share_access == 0 && first)
+        print("0");
+}
+
 extern "C"
 void trace_NtCreateFile(uintptr_t* args) {
     auto access_mask = (ACCESS_MASK)args[0];
     auto& object_attributes = *(const OBJECT_ATTRIBUTES*)args[1];
-    auto create_disposition = (uint32_t)args[2];
-    auto create_options = (uint32_t)args[3];
+    auto share_access = (uint32_t)args[2];
+    auto create_disposition = (uint32_t)args[3];
+    auto create_options = (uint32_t)args[4];
 
     start_deferred_print();
 
     print("NtCreateFile: access_mask = ");
     print_file_access_mask(access_mask);
-    print(", object_attributes = {}, create_disposition = ", object_attributes);
+    print(", object_attributes = {}, share_access = ", object_attributes);
+    print_share_access(share_access);
+    print(", create_disposition = ");
     print_create_disposition(create_disposition);
     print(", create_options = ");
     print_create_options(create_options);
@@ -1172,7 +1213,7 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
     object_ref root_dir_file;
     bool maximum_allowed = false;
 
-    TRACE4("NtCreateFile", access_mask, object_attributes,
+    TRACE5("NtCreateFile", access_mask, object_attributes, share_access,
            create_disposition, create_options);
 
     if (access_mask & MAXIMUM_ALLOWED) {
