@@ -378,3 +378,58 @@ nt_status handle_userspace_name_object(object& obj, const OBJECT_ATTRIBUTES& oa)
 
     return nt_status::SUCCESS;
 }
+
+nt_status open_from_object_attributes(const OBJECT_ATTRIBUTES& oa,
+                                      object_ref& obj) {
+    nt_status status;
+    unique_ptr<char[]> path;
+    optional<reference_wrapper<dentry>> drw, root_dir;
+    object_ref root_dir_file;
+    unsigned int create_result;
+
+    if (!oa.ObjectName || oa.ObjectName->Length == 0)
+        return nt_status::INVALID_PARAMETER;
+
+    auto u16sv = u16string_view(oa.ObjectName->Buffer, oa.ObjectName->Length / sizeof(char16_t));
+    auto u8len = utf16_to_utf8_len(u16sv);
+
+    path.reset(new char[u8len]);
+    if (!path) {
+        print("new failed\n");
+        return nt_status::INSUFFICIENT_RESOURCES;
+    }
+
+    utf16_to_utf8(span(path.get(), u8len), u16sv);
+
+    auto fn = string_view(path.get(), u8len);
+
+    if (oa.RootDirectory) {
+        status = deref_handle_check(oa.RootDirectory, object_type::file, 0,
+                                    root_dir_file);
+        if (!success(status))
+            return status;
+
+        auto& f = static_cast<file&>(root_dir_file.get());
+
+        if (f.ino.type != object_type::inode)
+            return nt_status::INVALID_HANDLE;
+
+        if (!f.dentry) // shouldn't happen
+            return nt_status::INTERNAL_ERROR;
+
+        root_dir = *f.dentry;
+    } else
+        root_dir = *root_dentry;
+
+    auto& rd = root_dir->get();
+
+    status = open_inode(fn, rd, obj, drw, FILE_OPEN, FILE_NON_DIRECTORY_FILE,
+                        create_result, false, false);
+    if (!success(status))
+        return status;
+
+    if (drw)
+        drw->get().release();
+
+    return status;
+}

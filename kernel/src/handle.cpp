@@ -29,3 +29,5 @@ export void remove_object_name(object& obj);
 export void handle_closed(object& obj, object* proc);
 export nt_status handle_userspace_name_object(object& obj,
                                               const OBJECT_ATTRIBUTES& oa);
+export nt_status open_from_object_attributes(const OBJECT_ATTRIBUTES& oa,
+                                             object_ref& obj);
