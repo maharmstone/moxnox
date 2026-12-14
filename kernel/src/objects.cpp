@@ -146,7 +146,7 @@ export struct name_entry {
     uint64_t creation_time;
     uid_t uid = 0;
     gid_t gid = 0;
-    uint32_t mode = 0644;
+    uint32_t mode;
     size_t name_len;
     char name[];
 };

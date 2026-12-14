@@ -26,7 +26,8 @@ import token;
 
 using namespace std;
 
-nt_status name_object(object& obj, string_view name, bool persistent) {
+nt_status name_object(object& obj, string_view name, bool persistent,
+                      uint32_t mode) {
     if (name.empty() || name.size() > MAX_NAME_LEN)
         return nt_status::OBJECT_NAME_INVALID;
 
@@ -35,6 +36,8 @@ nt_status name_object(object& obj, string_view name, bool persistent) {
         print("Out of memory\n");
         return nt_status::INSUFFICIENT_RESOURCES;
     }
+
+    ne->mode = mode;
 
     auto cur_time = (uint64_t)kernel_time_page.system_time + kernel_time_page.system_time_offset;
 
@@ -359,7 +362,8 @@ nt_status handle_userspace_name_object(object& obj, const OBJECT_ATTRIBUTES& oa)
     if (fs_name != u"devfs")
         return nt_status::INVALID_PARAMETER;
 
-    status = name_object(obj, name_part, false);
+    // FIXME - mode?
+    status = name_object(obj, name_part, false, 0666);
     if (!success(status))
         return status;
 
@@ -369,7 +373,6 @@ nt_status handle_userspace_name_object(object& obj, const OBJECT_ATTRIBUTES& oa)
         if (obj.name) {
             obj.name->uid = sid_to_uid(*(SID*)&tk.owner);
             obj.name->gid = sid_to_gid(*(SID*)&tk.primary_group);
-            obj.name->mode = 0666; // FIXME?
         }
     }
 
