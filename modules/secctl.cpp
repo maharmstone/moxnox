@@ -22,6 +22,7 @@ constexpr LUID backup_privilege = { 17, 0 };
 constexpr LUID restore_privilege = { 18, 0 };
 constexpr LUID shutdown_privilege = { 19, 0 };
 constexpr LUID debug_privilege = { 20, 0 };
+constexpr LUID create_global_privilege = { 30, 0 };
 
 constexpr LUID logon_privilege = {1, 0x4d784e78};
 constexpr LUID trace_privilege = {2, 0x4d784e78};

@@ -78,7 +78,8 @@ static const string_view default_config = R"({
                 "shutdown",
                 "system_time",
                 "trace",
-                "mount"
+                "mount",
+                "create_global"
             ]
         },
         {
@@ -826,6 +827,8 @@ static optional<LUID> lookup_privilege(string_view sv) {
         return trace_privilege;
     else if (sv == "mount")
         return mount_privilege;
+    else if (sv == "create_global")
+        return create_global_privilege;
 
     return nullopt;
 }
