@@ -143,7 +143,7 @@ static void take_screenshot() {
     MN_SECTION_FRAMEBUFFER_INFORMATION fb_info;
     char16_t fn[50];
 
-    static const u16string_view fb = u"\\dev\\framebuffer";
+    static const u16string_view fb = u"/dev/framebuffer";
 
     us.Length = us.MaximumLength = (uint16_t)(fb.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)fb.data();
