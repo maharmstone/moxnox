@@ -3006,7 +3006,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     us.Length = us.MaximumLength = (uint16_t)(keyboard_pipe_fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)keyboard_pipe_fn.data();
 
-    status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+    status = NtOpenFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE, &oa, &iosb,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         0);
     if (!success(status)) {
