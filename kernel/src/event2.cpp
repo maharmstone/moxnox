@@ -132,8 +132,8 @@ void trace_NtCreateEvent(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtCreateEvent(HANDLE* event_handle, ACCESS_MASK desired_access,
-                       const OBJECT_ATTRIBUTES* /*object_attributes*/,
-                       EVENT_TYPE event_type, bool initial_state) {
+                       const OBJECT_ATTRIBUTES* oa, EVENT_TYPE event_type,
+                       bool initial_state) {
     nt_status status;
     bool autoreset;
     auto& t = *get_current_thread();
@@ -144,8 +144,6 @@ NTSTATUS NtCreateEvent(HANDLE* event_handle, ACCESS_MASK desired_access,
     status = resolve_access_mask<event>(desired_access);
     if (!success(status))
         return status;
-
-    // FIXME - object_attributes
 
     switch (event_type) {
         case EVENT_TYPE::SynchronizationEvent:
@@ -170,6 +168,14 @@ NTSTATUS NtCreateEvent(HANDLE* event_handle, ACCESS_MASK desired_access,
     status = t.proc->add_handle(obj.get(), desired_access, true, h);
     if (!success(status))
         return status;
+
+    if (oa && oa->ObjectName && oa->ObjectName->Length != 0) {
+        status = handle_userspace_name_object(e, *oa);
+        if (!success(status)) {
+            // FIXME - remove handle
+            return status;
+        }
+    }
 
     *event_handle = h;
 

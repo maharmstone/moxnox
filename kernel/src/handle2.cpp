@@ -5,8 +5,10 @@ module;
 #include <mutex>
 #include <string_view>
 #include <span>
+#include <memory>
 #include <string.h>
 #include "trace.h"
+#include "assert.h"
 
 module handle;
 
@@ -18,6 +20,7 @@ import thread;
 import unicode;
 import trace;
 import vfs;
+import bsod;
 
 using namespace std;
 
@@ -258,4 +261,97 @@ nt_status NtQueryObject(HANDLE handle, OBJECT_INFORMATION_CLASS info_class,
         default:
             return nt_status::NOT_SUPPORTED;
     }
+}
+
+nt_status handle_userspace_name_object(object& obj, const OBJECT_ATTRIBUTES& oa) {
+    nt_status status;
+    unique_ptr<char[]> path;
+    object_ref parent, root_dir_file;
+    optional<reference_wrapper<dentry>> drw, root_dir;
+    unsigned int create_result;
+    uint32_t retlen;
+
+    struct {
+        FILE_FS_ATTRIBUTE_INFORMATION ffai;
+        char buf[50];
+    } fs_name_buf;
+
+    // FIXME - check for create_global privilege
+
+    // FIXME - OBJ_OPENIF
+    // FIXME - OBJ_PERMANENT
+
+    auto u16sv = u16string_view(oa.ObjectName->Buffer, oa.ObjectName->Length / sizeof(char16_t));
+    auto u8len = utf16_to_utf8_len(u16sv);
+
+    path.reset(new char[u8len]);
+    if (!path) {
+        print("new failed\n");
+        return nt_status::INSUFFICIENT_RESOURCES;
+    }
+
+    utf16_to_utf8(span(path.get(), u8len), u16sv);
+
+    auto fn = string_view(path.get(), u8len);
+
+    string_view name_part;
+
+    if (auto slash = fn.find_last_of('/'); slash != string_view::npos)
+        name_part = string_view(fn.data() + slash + 1, fn.size() - slash - 1);
+    else
+        name_part = fn;
+
+    if (name_part.empty() || name_part == "." || name_part == "..")
+        return nt_status::OBJECT_NAME_INVALID;
+
+    if (oa.RootDirectory) {
+        status = deref_handle_check(oa.RootDirectory, object_type::file, 0,
+                                    root_dir_file);
+        if (!success(status))
+            return status;
+
+        auto& f = static_cast<file&>(root_dir_file.get());
+
+        if (f.ino.type != object_type::inode)
+            return nt_status::INVALID_HANDLE;
+
+        if (!f.dentry) // shouldn't happen
+            return nt_status::INTERNAL_ERROR;
+
+        root_dir = *f.dentry;
+    } else
+        root_dir = *root_dentry;
+
+    auto& rd = root_dir->get();
+
+    status = open_inode(fn, rd, parent, drw, FILE_OPEN, FILE_DIRECTORY_FILE,
+                        create_result, true, false);
+    if (!success(status))
+        return status;
+
+    if (drw)
+        drw->get().release();
+
+    assert(parent.get().type == object_type::inode);
+
+    auto& parent_ino = static_cast<inode&>(parent.get());
+
+    // check is root of /dev
+
+    if (&parent_ino != parent_ino.fs.root_inode)
+        return nt_status::INVALID_PARAMETER;
+
+    status = parent_ino.fs.query_volume(FS_INFORMATION_CLASS::AttributeInformation,
+                                        span((uint8_t*)&fs_name_buf, sizeof(fs_name_buf)),
+                                        retlen);
+    if (!success(status))
+        return status;
+
+    auto fs_name = u16string_view(fs_name_buf.ffai.FileSystemName,
+                                  fs_name_buf.ffai.FileSystemNameLength / sizeof(char16_t));
+
+    if (fs_name != u"devfs")
+        return nt_status::INVALID_PARAMETER;
+
+    return name_object(obj, name_part, false);
 }

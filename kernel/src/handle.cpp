@@ -26,3 +26,5 @@ export nt_status name_object(object& obj, string_view name, bool persistent = tr
 export nt_status open_object(string_view name, object_ref& obj);
 export void remove_object_name(object& obj);
 export void handle_closed(object& obj, object* proc);
+export nt_status handle_userspace_name_object(object& obj,
+                                              const OBJECT_ATTRIBUTES& oa);
