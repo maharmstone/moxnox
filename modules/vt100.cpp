@@ -9,6 +9,7 @@ module;
 #include <array>
 #include <type_traits>
 #include <algorithm>
+#include <limits>
 
 export module vt100;
 
@@ -306,7 +307,18 @@ void move_cursor(vt100_console auto& t, string_view s) {
             if (c < '0' || c > '9')
                 return;
 
+            if (param >= numeric_limits<decltype(param)>::max() / 10) {
+                param = numeric_limits<decltype(param)>::max();
+                break;
+            }
+
             param *= 10;
+
+            if (param >= numeric_limits<decltype(param)>::max() - (unsigned int)(c - '0')) {
+                param = numeric_limits<decltype(param)>::max();
+                break;
+            }
+
             param += (unsigned int)(c - '0');
         }
     }
