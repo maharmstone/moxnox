@@ -21,6 +21,8 @@ import unicode;
 import trace;
 import vfs;
 import bsod;
+import secctl;
+import token;
 
 using namespace std;
 
@@ -276,7 +278,11 @@ nt_status handle_userspace_name_object(object& obj, const OBJECT_ATTRIBUTES& oa)
         char buf[50];
     } fs_name_buf;
 
-    // FIXME - check for create_global privilege
+    auto token = get_thread_token();
+    auto& tk = static_cast<::token&>(token.get());
+
+    if (!check_privilege(tk, create_global_privilege))
+        return nt_status::PRIVILEGE_NOT_HELD;
 
     // FIXME - OBJ_OPENIF
     // FIXME - OBJ_PERMANENT
