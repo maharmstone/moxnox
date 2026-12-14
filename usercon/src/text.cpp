@@ -633,7 +633,7 @@ export span<uint16_t> init_text_console() {
     size_t size, return_length;
     MN_SECTION_TEXT_CONSOLE_INFORMATION tc_info;
 
-    static const u16string_view fn = u"\\dev\\text_console";
+    static const u16string_view fn = u"/dev/text_console";
 
     us.Length = us.MaximumLength = (uint16_t)(fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)fn.data();
