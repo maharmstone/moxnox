@@ -284,3 +284,6 @@ template<typename T>
 concept is_nonblocking_writable_object = requires(T t, span<const span<const uint8_t>> v, uint64_t& written_bytes) {
     { t.write_nonblock(v, written_bytes) } -> convertible_to<NTSTATUS>;
 };
+
+export template<object_can_have_handle T>
+ACCESS_MASK mode_to_access_mask(uint32_t mode, uid_t uid, gid_t gid);

@@ -26,12 +26,9 @@ public:
     static constexpr ACCESS_MASK generic_all = EVENT_ALL_ACCESS;
     static constexpr ACCESS_MASK valid_access_mask = EVENT_ALL_ACCESS;
 
-    static constexpr ACCESS_MASK get_maximum_access_mask() {
-        return valid_access_mask;
-    }
-
     void on_wake();
     void set_holding_sync_lock();
+    ACCESS_MASK get_maximum_access_mask();
 
     bool autoreset;
 };
