@@ -359,5 +359,19 @@ nt_status handle_userspace_name_object(object& obj, const OBJECT_ATTRIBUTES& oa)
     if (fs_name != u"devfs")
         return nt_status::INVALID_PARAMETER;
 
-    return name_object(obj, name_part, false);
+    status = name_object(obj, name_part, false);
+    if (!success(status))
+        return status;
+
+    {
+        lock_guard lock(name_lock);
+
+        if (obj.name) {
+            obj.name->uid = sid_to_uid(*(SID*)&tk.owner);
+            obj.name->gid = sid_to_gid(*(SID*)&tk.primary_group);
+            obj.name->mode = 0666; // FIXME?
+        }
+    }
+
+    return nt_status::SUCCESS;
 }
