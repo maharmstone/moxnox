@@ -320,14 +320,14 @@ void move_cursor(vt100_console auto& t, string_view s) {
         else
             t.cursor_y = 0;
     } else if (s.back() == 'B') { // down
-        if (t.cursor_y < t.console_rows - param)
-            t.cursor_y += param;
-        else
+        t.cursor_y += param;
+
+        if (t.cursor_y >= t.console_rows)
             t.cursor_y = t.console_rows - 1;
     } else if (s.back() == 'C') { // right
-        if (t.cursor_x < t.console_cols - param)
-            t.cursor_x += param;
-        else
+        t.cursor_x += param;
+
+        if (t.cursor_x >= t.console_cols)
             t.cursor_x = t.console_cols - 1;
     } else if (s.back() == 'D') { // left
         if (t.cursor_x > param - 1)
@@ -335,9 +335,9 @@ void move_cursor(vt100_console auto& t, string_view s) {
     } else if (s.back() == 'E') { // cursor next line
         t.cursor_x = 0;
 
-        if (t.cursor_y < t.console_rows - param)
-            t.cursor_y += param;
-        else
+        t.cursor_y += param;
+
+        if (t.cursor_y >= t.console_rows)
             t.cursor_y = t.console_rows - 1;
     } else if (s.back() == 'F') { // cursor previous line
         t.cursor_x = 0;
