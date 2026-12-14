@@ -2665,8 +2665,45 @@ static uint32_t login_thread(void* ctx) {
     auto& context = *(login_thread_context*)ctx;
     char usernamebuf[256], passwordbuf[256];
     string_view username, password;
+    nt_status status;
+    unique_handle init_done_event;
 
     // FIXME - make sure passwords can't be snooped from memory
+
+    {
+        OBJECT_ATTRIBUTES oa;
+        UNICODE_STRING us;
+        HANDLE h;
+
+        static constexpr u16string_view name = u"/dev/init_done_event";
+
+        us.Buffer = (char16_t*)name.data();
+        us.Length = us.MaximumLength = name.size() * sizeof(char16_t);
+
+        memset(&oa, 0, sizeof(oa));
+        oa.Length = sizeof(oa);
+        oa.ObjectName = &us;
+
+        status = NtOpenEvent(&h, SYNCHRONIZE, &oa);
+        if (!success(status)) {
+            print_to_handle(context.console, "NtOpenEvent returned {}\n", status);
+            return 0;
+        }
+
+        init_done_event.reset(h);
+    }
+
+    while (true) {
+        status = NtWaitForSingleObject(init_done_event.get(), false, nullptr);
+        if (status == nt_status::USER_APC || status == nt_status::ALERTED)
+            continue;
+        else if (!success(status)) {
+            print_to_handle(context.console, "NtWaitForSingleObject returned {}\n",
+                            status);
+            return 1;
+        } else
+            break;
+    }
 
     auto read_line = [&context](span<char> s) -> size_t {
         IO_STATUS_BLOCK iosb;
