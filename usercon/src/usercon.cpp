@@ -607,7 +607,7 @@ static span<uint32_t> init_framebuffer(bool& not_found) {
     void* addr;
     size_t size, return_length;
 
-    static const u16string_view fn = u"\\dev\\framebuffer";
+    static const u16string_view fn = u"/dev/framebuffer";
 
     us.Length = us.MaximumLength = (uint16_t)(fn.size() * sizeof(char16_t));
     us.Buffer = (char16_t*)fn.data();
