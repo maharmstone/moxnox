@@ -1436,9 +1436,7 @@ static bool load_secrets() {
 
 int main(int argc, char** argv) {
     bool serial_mode = false;
-    unique_handle init_pipe, init_pipe_client;
-
-    // FIXME - start services etc.
+    unique_handle init_done_event, init_pipe, init_pipe_client;
 
     for (int i = 1; i < argc; i++) {
         static const char search[] = "console=";
@@ -1492,6 +1490,31 @@ int main(int argc, char** argv) {
         }
 
         init_pipe_client.reset(h);
+    }
+
+    {
+        HANDLE h;
+        OBJECT_ATTRIBUTES oa;
+        UNICODE_STRING us;
+
+        static constexpr u16string_view name = u"/dev/init_done_event";
+
+        us.Buffer = (char16_t*)name.data();
+        us.Length = us.MaximumLength = name.size() * sizeof(char16_t);
+
+        memset(&oa, 0, sizeof(oa));
+        oa.Length = sizeof(oa);
+        oa.ObjectName = &us;
+
+        auto status = NtCreateEvent(&h, SYNCHRONIZE | EVENT_MODIFY_STATE,
+                                    &oa, EVENT_TYPE::NotificationEvent,
+                                    false);
+        if (!success(status)) {
+            print_stderr("NtCreateEvent returned {}\n", status);
+            return 1;
+        }
+
+        init_done_event.reset(h);
     }
 
     {
@@ -1585,6 +1608,10 @@ int main(int argc, char** argv) {
         if (!success(status))
             print_stderr("create_thread returned {}\n", status);
     }
+
+    // FIXME - start services
+
+    NtSetEvent(init_done_event.get(), nullptr);
 
     while (true) {
         nt_status status;
