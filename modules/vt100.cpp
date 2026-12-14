@@ -344,6 +344,8 @@ void move_cursor(vt100_console auto& t, string_view s) {
 
         if (t.cursor_x > param - 1)
             t.cursor_x -= param;
+        else
+            t.cursor_x = 0;
     } else if (s.back() == 'E') { // cursor next line
         if (param < 1)
             param = 1;
