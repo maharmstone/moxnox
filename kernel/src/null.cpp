@@ -59,10 +59,13 @@ export bool create_dev_null() {
     return true;
 }
 
-nt_status null_chardev::read(span<const span<uint8_t>>, uint64_t& read_bytes) {
+nt_status null_chardev::read(span<const span<uint8_t>> v, uint64_t& read_bytes) {
     read_bytes = 0;
 
-    return nt_status::SUCCESS;
+    if (get_vec_size(v) == 0)
+        return nt_status::SUCCESS;
+
+    return nt_status::END_OF_FILE;
 }
 
 nt_status null_chardev::write(span<const span<const uint8_t>> v,
