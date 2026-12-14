@@ -1436,6 +1436,7 @@ static bool load_secrets() {
 
 int main(int argc, char** argv) {
     bool serial_mode = false;
+    unique_handle init_pipe, init_pipe_client;
 
     // FIXME - start services etc.
 
@@ -1451,6 +1452,47 @@ int main(int argc, char** argv) {
     }
 
     mount_dev();
+
+    {
+        HANDLE h;
+        OBJECT_ATTRIBUTES oa;
+        UNICODE_STRING us;
+        nt_status status;
+        IO_STATUS_BLOCK iosb;
+        auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
+
+        static constexpr u16string_view pipe_name = u"/dev/init_pipe";
+
+        us.Buffer = (char16_t*)pipe_name.data();
+        us.Length = us.MaximumLength = pipe_name.size() * sizeof(char16_t);
+
+        memset(&oa, 0, sizeof(oa));
+        oa.Length = sizeof(oa);
+        oa.ObjectName = &us;
+
+        status = NtCreateNamedPipeFile(&h, FILE_WRITE_DATA | SYNCHRONIZE, &oa, &iosb,
+                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                       FILE_CREATE, 0, 0, 0, 0, 1, 0, 0, nullptr);
+        if (!success(status)) {
+            print_stderr("NtCreateNamedPipeFile returned {}\n", status);
+            return 1;
+        }
+
+        init_pipe.reset(h);
+
+        peb.ProcessParameters->StandardOutput = init_pipe.get();
+        peb.ProcessParameters->StandardError = init_pipe.get();
+
+        status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            0);
+        if (!success(status)) {
+            print_stderr("NtOpenFile returned {}\n", status);
+            return 1;
+        }
+
+        init_pipe_client.reset(h);
+    }
 
     {
         HANDLE h;
@@ -1556,8 +1598,8 @@ int main(int argc, char** argv) {
             cmdline = u"usercon.exe";
 
         status = create_process(u"/bin/usercon.exe", cmdline, environment.data(),
-                                nullopt, nullopt, nullopt, proc, thread,
-                                token);
+                                init_pipe_client.get(), nullopt, nullopt, proc,
+                                thread, token);
         if (!success(status)) {
             if (status == nt_status::SYSTEM_SHUTDOWN) {
                 while (true) {
