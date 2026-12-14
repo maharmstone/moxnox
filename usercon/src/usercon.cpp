@@ -2905,8 +2905,9 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_IN ptyparams;
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_OUT ptyinfo;
     unique_handle login_thread_uh;
+    auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
 
-    auto kmsg_recv_func = [recv_func](string_view msg) {
+    auto msg_recv_func = [recv_func](string_view msg) {
         while (!msg.empty()) {
             auto nl = msg.find('\n');
 
@@ -3043,7 +3044,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
         }
 
         if (iosb.Information != 0)
-            kmsg_recv_func(string_view(s, iosb.Information));
+            msg_recv_func(string_view(s, iosb.Information));
     }
 
     recv_func(welcome_message1);
@@ -3101,7 +3102,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
 
     do {
         login_thread_context ctx;
-        bool quit = false;
+        bool quit = false, ignore_stdin = false;
 
         ctx.console = client_handle.get();
 
@@ -3112,7 +3113,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
         }
 
         do {
-            array<HANDLE, 4> objs;
+            array<HANDLE, 5> objs;
 
             objs[0] = kmsg.get();
             objs[1] = keyboard_pipe.get();
@@ -3123,8 +3124,16 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
             else
                 objs[3] = proc.get();
 
-            status = NtWaitForMultipleObjects(objs.size(), objs.data(), true,
-                                            true, nullptr);
+            if (!ignore_stdin) {
+                objs[4] = peb.ProcessParameters->StandardInput;
+
+                status = NtWaitForMultipleObjects(objs.size(), objs.data(), true,
+                                                  true, nullptr);
+            } else {
+                status = NtWaitForMultipleObjects(objs.size() - 1, objs.data(),
+                                                  true, true, nullptr);
+            }
+
             if (status == nt_status::ALERTED)
                 continue;
 
@@ -3161,7 +3170,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
                     }
 
                     if (iosb.Information != 0) {
-                        kmsg_recv_func(string_view(s, iosb.Information));
+                        msg_recv_func(string_view(s, iosb.Information));
                         flush_func();
                     }
 
@@ -3303,6 +3312,38 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
                     } else {
                         // process terminated, start from login thread again
                         quit = true;
+                    }
+
+                    break;
+                }
+
+                case 4: {
+                    char s[PAGE_SIZE];
+
+                    // print from stdin
+
+                    status = NtReadFile(peb.ProcessParameters->StandardInput, 0,
+                                        nullptr, nullptr, &iosb, s, sizeof(s),
+                                        nullptr, nullptr);
+                    if (status == nt_status::ALERTED)
+                        continue;
+                    else if (status == nt_status::END_OF_FILE) {
+                        ignore_stdin = true;
+                        break;
+                    } else if (!success(status)) {
+                        print("NtReadFile returned {}\n", status);
+
+                        if (login_thread_uh) {
+                            NtTerminateThread(login_thread_uh.get(), status);
+                            NtWaitForSingleObject(login_thread_uh.get(), false, nullptr);
+                        }
+
+                        return;
+                    }
+
+                    if (iosb.Information != 0) {
+                        msg_recv_func(string_view(s, iosb.Information));
+                        flush_func();
                     }
 
                     break;
