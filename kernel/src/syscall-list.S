@@ -83,7 +83,7 @@ syscall_func "NtMapViewOfSection", 10
 syscall_stub "NtNotifyChangeDirectoryFile"
 syscall_stub "NtNotifyChangeKey"
 syscall_stub "NtOpenDirectoryObject"
-syscall_stub "NtOpenEvent"
+syscall_func "NtOpenEvent", 3
 syscall_stub "NtOpenEventPair"
 syscall_func "NtOpenFile", 6
 syscall_stub "NtOpenIoCompletion"

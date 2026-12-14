@@ -236,3 +236,11 @@ ACCESS_MASK event::get_maximum_access_mask() {
     } else
         return valid_access_mask;
 }
+
+extern "C"
+nt_status NtOpenEvent(HANDLE* event_handle, ACCESS_MASK desired_access,
+                      const OBJECT_ATTRIBUTES* object_attributes) {
+    // FIXME
+
+    return nt_status::NOT_IMPLEMENTED;
+}
