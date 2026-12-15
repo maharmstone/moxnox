@@ -826,3 +826,66 @@ ACCESS_MASK timer::get_maximum_access_mask() {
     } else
         return valid_access_mask;
 }
+
+extern "C"
+void trace_NtOpenTimer(uintptr_t* args) {
+    auto desired_access = (ACCESS_MASK)args[0];
+    auto object_attributes = (OBJECT_ATTRIBUTES*)args[1];
+
+    start_deferred_print();
+
+    print("NtOpenTimer: desired_access = ");
+    print_access_mask(desired_access);
+    print(", object_attributes = {}\n", object_attributes);
+
+    end_deferred_print();
+}
+
+extern "C"
+nt_status NtOpenTimer(HANDLE* timer_handle, ACCESS_MASK desired_access,
+                      const OBJECT_ATTRIBUTES* object_attributes) {
+    auto p = get_current_thread()->proc;
+    nt_status status;
+    object_ref obj;
+    bool maximum_allowed = false;
+
+    TRACE2("NtOpenTimer", desired_access, object_attributes);
+
+    if (desired_access & MAXIMUM_ALLOWED) {
+        desired_access &= ~MAXIMUM_ALLOWED;
+        maximum_allowed = true;
+    }
+
+    status = resolve_access_mask<timer>(desired_access);
+    if (!success(status))
+        return status;
+
+    if (!p)
+        return nt_status::INVALID_PARAMETER;
+
+    status = open_from_object_attributes(*object_attributes, obj);
+    if (!success(status))
+        return status;
+
+    if (obj.get().type != object_type::timer)
+        return nt_status::OBJECT_TYPE_MISMATCH;
+
+    auto& t = static_cast<timer&>(obj.get());
+    auto allowed = t.get_maximum_access_mask();
+
+    if (maximum_allowed)
+        desired_access |= allowed;
+
+    if (desired_access & ~allowed)
+        return nt_status::ACCESS_DENIED;
+
+    handle_t h;
+
+    status = p->add_handle(t, desired_access, true, h);
+    if (!success(status))
+        return status;
+
+    *timer_handle = h;
+
+    return nt_status::SUCCESS;
+}

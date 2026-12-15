@@ -2059,6 +2059,8 @@ NTSTATUS NtOpenThreadToken(HANDLE thread_handle, ACCESS_MASK desired_access,
                            bool open_as_self, HANDLE* token_handle);
 NTSTATUS NtOpenEvent(HANDLE* event_handle, ACCESS_MASK desired_access,
                      const OBJECT_ATTRIBUTES* object_attributes);
+NTSTATUS NtOpenTimer(HANDLE* timer_handle, ACCESS_MASK desired_access,
+                     const OBJECT_ATTRIBUTES* object_attributes);
 };
 
 };
