@@ -663,7 +663,7 @@ void trace_NtCreateSection(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK desired_access,
-                         const OBJECT_ATTRIBUTES*, const LARGE_INTEGER* maximum_size,
+                         const OBJECT_ATTRIBUTES* oa, const LARGE_INTEGER* maximum_size,
                          uint32_t section_page_protection,
                          uint32_t allocation_attributes, HANDLE file_handle) {
     nt_status status;
@@ -680,7 +680,6 @@ NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK desired_access,
     if (!success(status))
         return status;
 
-    // FIXME - object_attributes
     // FIXME - allocation_attributes that aren't SEC_IMAGE
 
     switch (section_page_protection) {
@@ -732,6 +731,14 @@ NTSTATUS NtCreateSection(HANDLE* section_handle, ACCESS_MASK desired_access,
     status = p->add_handle(secth.get(), desired_access, true, h);
     if (!success(status))
         return status;
+
+    if (oa && oa->ObjectName && oa->ObjectName->Length != 0) {
+        status = handle_userspace_name_object(secth.get(), *oa);
+        if (!success(status)) {
+            // FIXME - remove handle
+            return status;
+        }
+    }
 
     *section_handle = h;
 
