@@ -380,14 +380,12 @@ void trace_NtCreateTimer(uintptr_t* args) {
 
 extern "C"
 NTSTATUS NtCreateTimer(HANDLE* timer_handle, ACCESS_MASK desired_access,
-                       const OBJECT_ATTRIBUTES*, TIMER_TYPE timer_type) {
+                       const OBJECT_ATTRIBUTES* oa, TIMER_TYPE timer_type) {
     nt_status status;
     auto t = get_current_thread();
     auto p = t->proc;
 
     TRACE2("NtCreateTimer", desired_access, timer_type);
-
-    // FIXME - object_attributes
 
     status = resolve_access_mask<timer>(desired_access);
     if (!success(status))
@@ -406,6 +404,14 @@ NTSTATUS NtCreateTimer(HANDLE* timer_handle, ACCESS_MASK desired_access,
     status = p->add_handle(timerh.get(), desired_access, true, h);
     if (!success(status))
         return status;
+
+    if (oa && oa->ObjectName && oa->ObjectName->Length != 0) {
+        status = handle_userspace_name_object(timerh.get(), *oa);
+        if (!success(status)) {
+            // FIXME - remove handle
+            return status;
+        }
+    }
 
     *timer_handle = h;
 
