@@ -396,93 +396,6 @@ nt_status create_process(u16string_view exe, u16string_view cmdline,
     return nt_status::SUCCESS;
 }
 
-static uint32_t do_serial(void*) {
-    NTSTATUS status;
-    UNICODE_STRING us;
-    OBJECT_ATTRIBUTES oa;
-    IO_STATUS_BLOCK iosb;
-    HANDLE h;
-
-    // FIXME - should be soliciting username and password
-
-#ifdef __aarch64__
-    static const char16_t dev[] = u"\\dev\\ttyAMA0";
-#else
-    static const char16_t dev[] = u"\\dev\\ttyS0";
-#endif
-
-    static const char16_t dev2[] = u"\\dev\\hvc0";
-
-    us.Length = us.MaximumLength = (uint16_t)(sizeof(dev) - sizeof(char16_t));
-    us.Buffer = (char16_t*)dev;
-
-    memset(&oa, 0, sizeof(oa));
-    oa.Length = sizeof(OBJECT_ATTRIBUTES);
-    oa.ObjectName = &us;
-
-    status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
-                          &oa, &iosb, nullptr, 0,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                          FILE_OPEN, 0, nullptr, 0);
-
-    if (status == nt_status::OBJECT_NAME_NOT_FOUND) {
-        us.Length = us.MaximumLength = (uint16_t)(sizeof(dev2) - sizeof(char16_t));
-        us.Buffer = (char16_t*)dev2;
-
-        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | SYNCHRONIZE,
-                              &oa, &iosb, nullptr, 0,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                              FILE_OPEN, 0, nullptr, 0);
-    }
-
-    if (status == nt_status::OBJECT_NAME_NOT_FOUND ||
-        status == nt_status::SHARING_VIOLATION) {
-        return 1;
-    }
-
-    if (!success(status)) {
-        print("NtCreateFile returned {}\n", status);
-        return 1;
-    }
-
-    while (true) {
-        nt_status status;
-        unique_handle proc, thread;
-
-        status = create_process(u"/bin/usercon.exe", u"usercon.exe serial",
-                                environment.data(), h, h, h, proc, thread,
-                                token);
-        if (!success(status)) {
-            if (status == nt_status::SYSTEM_SHUTDOWN) {
-                while (true) {
-                    NtDelayExecution(false, nullptr);
-                }
-            }
-
-            print_stderr("create_process returned {}\n", status);
-            continue;
-        }
-
-        do {
-            status = NtWaitForSingleObject(proc.get(), true, nullptr);
-
-            if (status == nt_status::ALERTED)
-                continue;
-
-            if (!success(status)) {
-                print_stderr("NtWaitForSingleObject returned {}\n", status);
-                break;
-            }
-
-            break;
-        } while (true);
-    }
-
-    NtClose(h);
-
-    return 0;
-}
-
 static void prepare_environment() {
     struct passwd pwd, *pwdres;
     char pwdbuf[1024];
@@ -1782,14 +1695,6 @@ int main(int argc, char** argv) {
     token = create_token();
     if (!token)
         return 1;
-
-    if (!serial_mode) {
-        unique_handle h;
-
-        auto status = create_thread(do_serial, nullptr, h);
-        if (!success(status))
-            print_stderr("create_thread returned {}\n", status);
-    }
 
     start_services();
     print("Welcome to \e[1mMoxnox\e[m \U0001f98a (version {})\n\n", get_os_version());
