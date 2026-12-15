@@ -98,7 +98,10 @@ static const string_view default_config = R"({
                 "backup",
                 "tcb",
                 "logon"
-            ]
+            ],
+            "stdin": "/dev/null",
+            "stdout": "/dev/null",
+            "stderr": "/dev/null"
         }
     }
 }
@@ -1156,7 +1159,7 @@ static bool load_services(const json& j) {
     }
 
     for (const auto& el : sj->items()) {
-        string command;
+        string command, service_stdin, service_stdout, service_stderr;
         bool enabled;
         vector<LUID> privs;
 
@@ -1232,10 +1235,61 @@ static bool load_services(const json& j) {
             }
         }
 
+        if (s.contains("stdin")) {
+            auto& v = s.at("stdin");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.services[].stdin was not a string\n");
+                return false;
+            }
+
+            service_stdin = (string)v;
+
+            if (service_stdin.empty()) {
+                print_stderr("config data $.services[].stdin was an empty string\n");
+                return false;
+            }
+        }
+
+        if (s.contains("stdout")) {
+            auto& v = s.at("stdout");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.services[].stdout was not a string\n");
+                return false;
+            }
+
+            service_stdout = (string)v;
+
+            if (service_stdout.empty()) {
+                print_stderr("config data $.services[].stdout was an empty string\n");
+                return false;
+            }
+        }
+
+        if (s.contains("stderr")) {
+            auto& v = s.at("stderr");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.services[].stderr was not a string\n");
+                return false;
+            }
+
+            service_stderr = (string)v;
+
+            if (service_stderr.empty()) {
+                print_stderr("config data $.services[].stderr was an empty string\n");
+                return false;
+            }
+        }
+
         auto serv = service{
             .command = command,
             .enabled = enabled,
             .privs = privs,
+            .service_stdin = service_stdin,
+            .service_stdout = service_stdout,
+            .service_stderr = service_stderr,
             .proc = unique_handle{},
         };
 

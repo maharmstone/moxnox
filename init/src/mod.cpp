@@ -33,6 +33,9 @@ export struct service {
     string command;
     bool enabled;
     vector<LUID> privs;
+    string service_stdin;
+    string service_stdout;
+    string service_stderr;
     unique_handle proc;
 };
 

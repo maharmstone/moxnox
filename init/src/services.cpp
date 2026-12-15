@@ -85,11 +85,58 @@ static unique_handle create_service_token(const service& serv) {
     return unique_handle{h};
 }
 
+static bool open_service_handle(string_view name, bool for_reading,
+                                unique_handle& uh) {
+    HANDLE h;
+    nt_status status;
+    IO_STATUS_BLOCK iosb;
+    OBJECT_ATTRIBUTES oa;
+    UNICODE_STRING us;
+    ACCESS_MASK access;
+    unique_ptr<char16_t[]> buf;
+
+    auto len = utf8_to_utf16_len(name);
+
+    buf.reset(new char16_t[len]);
+    if (!buf) {
+        service_error("new failed");
+        return false;
+    }
+
+    utf8_to_utf16(span(buf.get(), len), name);
+
+    us.Buffer = buf.get();
+    us.Length = us.MaximumLength = (uint16_t)(len * sizeof(char16_t));
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(oa);
+    oa.ObjectName = &us;
+
+    if (for_reading)
+        access = FILE_READ_DATA | SYNCHRONIZE;
+    else
+        access = FILE_WRITE_DATA | SYNCHRONIZE;
+
+    status = NtOpenFile(&h, access, &oa, &iosb,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        FILE_NON_DIRECTORY_FILE);
+    if (!success(status)) {
+        service_error("NtOpenFile returned {}", status);
+        return false;
+    }
+
+    uh.reset(h);
+
+    return true;
+}
+
 static void start_service(string_view name, service& serv) {
     nt_status status;
     unique_handle proc, thread;
     unique_ptr<char16_t[]> cmdlinebuf;
     u16string_view exe;
+    unique_handle uhstdin, uhstdout, uhstderr;
+    optional<HANDLE> hstdin, hstdout, hstderr;
 
     print("Starting {}...", name);
 
@@ -115,10 +162,29 @@ static void start_service(string_view name, service& serv) {
     else
         exe = cmdline;
 
-    // FIXME - put std HANDLEs to /dev/null?
+    if (!serv.service_stdin.empty()) {
+        if (!open_service_handle(serv.service_stdin, true, uhstdin))
+            return;
 
-    status = create_process(exe, cmdline, environment.data(), nullopt, nullopt,
-                            nullopt, proc, thread, token);
+        hstdin = uhstdin.get();
+    }
+
+    if (!serv.service_stdout.empty()) {
+        if (!open_service_handle(serv.service_stdout, false, uhstdout))
+            return;
+
+        hstdout = uhstdout.get();
+    }
+
+    if (!serv.service_stderr.empty()) {
+        if (!open_service_handle(serv.service_stderr, false, uhstderr))
+            return;
+
+        hstderr = uhstderr.get();
+    }
+
+    status = create_process(exe, cmdline, environment.data(), hstdin, hstdout,
+                            hstderr, proc, thread, token);
     if (!success(status)) {
         service_error("create_process returned {}", status);
         return;
