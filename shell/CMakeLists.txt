@@ -779,3 +779,12 @@ target_compile_options(gpasswd PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 target_link_libraries(gpasswd moxnox unique_handle print pagesize secctl unique_fd errno unicode)
 
 install(TARGETS gpasswd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
+
+###
+
+add_executable(serv src/serv.cpp)
+
+target_compile_options(serv PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+target_link_libraries(serv moxnox print servctl pagesize errno unique_fd)
+
+install(TARGETS serv DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
