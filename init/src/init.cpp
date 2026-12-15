@@ -30,7 +30,6 @@ import secctl;
 #undef errno
 import errno;
 
-static span<char16_t> environment;
 static unique_handle token;
 
 static const string_view default_config = R"({
@@ -89,7 +88,18 @@ static const string_view default_config = R"({
             "shell": "/bin/false.exe",
             "uid": 4294967294
         }
-    ]
+    ],
+    "services": {
+        "sshd": {
+            "command": "/bin/sshd.exe -D",
+            "enabled": true,
+            "privileges": [
+                "backup",
+                "tcb",
+                "logon"
+            ]
+        }
+    }
 }
 )";
 
@@ -114,11 +124,11 @@ static size_t calc_environment_size(const char16_t* env) {
     return ret;
 }
 
-static nt_status create_process(u16string_view exe, u16string_view cmdline,
-                                const char16_t* environment, optional<HANDLE> orig_stdin,
-                                optional<HANDLE> orig_stdout, optional<HANDLE> orig_stderr,
-                                unique_handle& proc, unique_handle& thread,
-                                unique_handle& token) {
+nt_status create_process(u16string_view exe, u16string_view cmdline,
+                         const char16_t* environment, optional<HANDLE> orig_stdin,
+                         optional<HANDLE> orig_stdout, optional<HANDLE> orig_stderr,
+                         unique_handle& proc, unique_handle& thread,
+                         const unique_handle& token) {
     HANDLE h, stdinh = 0, stdouth, stderrh, curdirh = 0;
     unique_handle file, sect;
     OBJECT_ATTRIBUTES oa;
@@ -1133,6 +1143,107 @@ static bool load_users(const json& j) {
     return true;
 }
 
+static bool load_services(const json& j) {
+    auto sj = j.find("services");
+
+    if (sj == j.end())
+        return true;
+
+    if (sj->type() != json::value_t::object) {
+        print_stderr("config data $.services was not an object\n");
+        return false;
+    }
+
+    for (const auto& el : sj->items()) {
+        string command;
+        bool enabled;
+        vector<LUID> privs;
+
+        const auto& name = el.key();
+        const auto& s = el.value();
+
+        if (s.type() != json::value_t::object) {
+            print_stderr("config data $.services[] was not an object\n");
+            return false;
+        }
+
+        if (s.contains("command")) {
+            auto& v = s.at("command");
+
+            if (v.type() != json::value_t::string) {
+                print_stderr("config data $.services[].command was not a string\n");
+                return false;
+            }
+
+            command = (string)v;
+
+            if (command.empty()) {
+                print_stderr("config data $.services[].command was an empty string\n");
+                return false;
+            }
+        } else {
+            print_stderr("config data $.services[].command missing\n");
+            return false;
+        }
+
+        if (s.contains("enabled")) {
+            auto& v = s.at("enabled");
+
+            if (v.type() != json::value_t::boolean) {
+                print_stderr("config data $.services[].enabled was not a boolean\n");
+                return false;
+            }
+
+            enabled = (bool)v;
+        } else {
+            print_stderr("config data $.services[].enabled missing\n");
+            return false;
+        }
+
+        if (s.contains("privileges")) {
+            auto& v = s.at("privileges");
+
+            if (v.type() != json::value_t::array) {
+                print_stderr("config data $.services[].privileges was not an array\n");
+                return false;
+            }
+
+            for (const auto& p : v) {
+                if (p.type() != json::value_t::string) {
+                    print_stderr("config data $.services[].privileges[] was not a string\n");
+                    return false;
+                }
+
+                auto priv = lookup_privilege((string)p);
+                if (!priv) {
+                    print_stderr("config data $.services[].privileges[] had unknown value \"{}\"\n", string_view((string)p));
+                    return false;
+                }
+
+                for (size_t i = 0; i < privs.size(); i++) {
+                    if (privs[i].LowPart == priv->LowPart && privs[i].HighPart == priv->HighPart) {
+                        print_stderr("config data $.services[].privileges[] had duplicate value\n");
+                        return false;
+                    }
+                }
+
+                privs.emplace_back(*priv);
+            }
+        }
+
+        auto serv = service{
+            .command = command,
+            .enabled = enabled,
+            .privs = privs,
+            .proc = unique_handle{},
+        };
+
+        services.emplace(name, move(serv));
+    }
+
+    return true;
+}
+
 static bool resolve_group_members(const map<gid_t, vector<string>>& group_members) {
     for (auto& [gid, g] : groups) {
         auto& m = group_members.at(gid);
@@ -1293,6 +1404,9 @@ static bool load_config() {
         return false;
 
     if (!load_users(config_json))
+        return false;
+
+    if (!load_services(config_json))
         return false;
 
     if (!resolve_group_members(group_members))
@@ -1609,7 +1723,7 @@ int main(int argc, char** argv) {
             print_stderr("create_thread returned {}\n", status);
     }
 
-    // FIXME - start services
+    start_services();
 
     NtSetEvent(init_done_event.get(), nullptr);
 

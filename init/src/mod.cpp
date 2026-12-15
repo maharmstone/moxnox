@@ -29,12 +29,29 @@ export struct group {
     vector<LUID> privs;
 };
 
+export struct service {
+    string command;
+    bool enabled;
+    vector<LUID> privs;
+    unique_handle proc;
+};
+
 export unique_handle config_file_handle, secrets_file_handle;
 export map<uid_t, user> users;
 export map<gid_t, group> groups;
 export map<string, uid_t, less<>> user_lookup;
 export map<string, gid_t, less<>> group_lookup;
 export json config_json, secrets_json;
+export map<string, service> services;
+export span<char16_t> environment;
+
+// init.cpp
+export extern "C++"
+nt_status create_process(u16string_view exe, u16string_view cmdline,
+                         const char16_t* environment, optional<HANDLE> orig_stdin,
+                         optional<HANDLE> orig_stdout, optional<HANDLE> orig_stderr,
+                         unique_handle& proc, unique_handle& thread,
+                         const unique_handle& token);
 
 // log.cpp
 export unsigned int log_thread(void*);
@@ -43,3 +60,6 @@ export unique_handle log_started_event;
 // sec.cpp
 export unsigned int security_thread(void*);
 export unique_handle security_thread_started_event;
+
+// services.cpp
+export void start_services();
