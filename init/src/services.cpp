@@ -244,6 +244,42 @@ void start_services() {
         print("\n");
 }
 
+static bool handle_list_request(servctl_client& c, span<const uint8_t> buf) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    // FIXME - might need to increase maximum packet size in kernel eventually
+
+    if (buf.size() < sizeof(list_request))
+        return false;
+
+    auto len = offsetof(list_reply, buf);
+
+    for (const auto& [name, serv] : services) {
+        len += name.size() + 1;
+    }
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(list_reply*)replybuf.get();
+
+    reply.type = servctl_type::list_reply;
+
+    auto ptr = reply.buf;
+
+    for (const auto& [name, serv] : services) {
+        memcpy(ptr, name.data(), name.size());
+        ptr += name.size();
+        *ptr = 0;
+        ptr++;
+    }
+
+    c.out.emplace_back(replybuf, len);
+
+    return true;
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -374,6 +410,10 @@ unsigned int services_thread(void*) {
 
                         switch (msg.type) {
                             using enum servctl_type;
+
+                            case list_request:
+                                okay = handle_list_request(c, span(buf, (size_t)ret));
+                                break;
 
                             default:
                                 break;
