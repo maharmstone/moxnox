@@ -9,6 +9,7 @@ export module init;
 
 import nt;
 import unique_handle;
+import servctl;
 
 using namespace std;
 using nlohmann::json;
@@ -31,6 +32,7 @@ export struct group {
 
 export struct service {
     string command;
+    service_status status = service_status::stopped;
     bool enabled;
     vector<LUID> privs;
     string service_stdin;
