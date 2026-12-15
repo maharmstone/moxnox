@@ -5,6 +5,7 @@
 #include <vector>
 #include <sys/un.h>
 #include <sys/socket.h>
+#include <unistd.h>
 
 import print;
 import servctl;
@@ -89,6 +90,8 @@ static int list_services() {
 
     string req2;
 
+    bool tty = isatty(STDOUT_FILENO);
+
     for (const auto& s : servs) {
         size_t len = offsetof(query_request, name) + s.size();
 
@@ -144,19 +147,31 @@ static int list_services() {
             using enum service_status;
 
             case stopped:
-                print("\e[9999C\e[10D[ stopped ]\n");
+                if (tty)
+                    print("\e[9999C\e[10D[ stopped ]\n");
+                else
+                    print("\t\t\t[ stopped ]\n");
                 break;
 
             case running:
-                print("\e[9999C\e[10D[ \e[32mrunning\e[0m ]\n");
+                if (tty)
+                    print("\e[9999C\e[10D[ \e[32mrunning\e[0m ]\n");
+                else
+                    print("\t\t\t[ running ]\n");
                 break;
 
             case failed:
-                print("\e[9999C\e[9D[ \e[1;31mfailed\e[0m ]\n");
+                if (tty)
+                    print("\e[9999C\e[9D[ \e[1;31mfailed\e[0m ]\n");
+                else
+                    print("\t\t\t[ failed ]\n");
                 break;
 
             case crashed:
-                print("\e[9999C\e[10D[ \e[1;31mcrashed\e[0m ]\n");
+                if (tty)
+                    print("\e[9999C\e[10D[ \e[1;31mcrashed\e[0m ]\n");
+                else
+                    print("\t\t\t[ crashed ]\n");
                 break;
         }
     }
