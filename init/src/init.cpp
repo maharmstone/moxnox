@@ -1561,8 +1561,11 @@ static string_view get_os_version() {
 }
 
 int main(int argc, char** argv) {
+    auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     bool serial_mode = false;
     unique_handle init_done_event, init_pipe, init_pipe_client;
+    HANDLE orig_stdout = peb.ProcessParameters->StandardOutput;
+    HANDLE orig_stderr = peb.ProcessParameters->StandardError;
 
     for (int i = 1; i < argc; i++) {
         static const char search[] = "console=";
@@ -1583,7 +1586,6 @@ int main(int argc, char** argv) {
         UNICODE_STRING us;
         nt_status status;
         IO_STATUS_BLOCK iosb;
-        auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
 
         static constexpr u16string_view pipe_name = u"/dev/init_pipe";
 
@@ -1744,16 +1746,17 @@ int main(int argc, char** argv) {
         nt_status status;
         unique_handle proc, thread;
 
-        u16string_view cmdline;
+        if (serial_mode) {
+            // FIXME - get usercon printing init's messages in serial mode
+            status = create_process(u"/bin/usercon.exe", u"usercon.exe serial",
+                                    environment.data(), nullopt, orig_stdout,
+                                    orig_stderr, proc, thread, token);
+        } else {
+            status = create_process(u"/bin/usercon.exe", u"usercon.exe",
+                                    environment.data(), init_pipe_client.get(),
+                                    nullopt, nullopt, proc, thread, token);
+        }
 
-        if (serial_mode)
-            cmdline = u"usercon.exe serial";
-        else
-            cmdline = u"usercon.exe";
-
-        status = create_process(u"/bin/usercon.exe", cmdline, environment.data(),
-                                init_pipe_client.get(), nullopt, nullopt, proc,
-                                thread, token);
         if (!success(status)) {
             if (status == nt_status::SYSTEM_SHUTDOWN) {
                 while (true) {
