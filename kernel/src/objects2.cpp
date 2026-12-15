@@ -11,6 +11,7 @@ import secctl;
 import token;
 import section;
 import event;
+import timer;
 
 using namespace std;
 
@@ -97,3 +98,4 @@ ACCESS_MASK mode_to_access_mask(uint32_t mode, uid_t uid, gid_t gid) {
 
 template ACCESS_MASK mode_to_access_mask<section>(uint32_t, uid_t, gid_t);
 template ACCESS_MASK mode_to_access_mask<event>(uint32_t, uid_t, gid_t);
+template ACCESS_MASK mode_to_access_mask<timer>(uint32_t, uid_t, gid_t);

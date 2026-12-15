@@ -804,3 +804,25 @@ nt_status NtSetSystemTime(const LARGE_INTEGER* system_time,
 
     return nt_status::SUCCESS;
 }
+
+ACCESS_MASK timer::get_maximum_access_mask() {
+    name_entry* ne;
+
+    {
+        lock_guard lock(name_lock);
+
+        ne = name;
+
+        if (ne)
+            ne->acquire();
+    }
+
+    if (ne) {
+        auto ret = mode_to_access_mask<timer>(ne->mode, ne->uid, ne->gid);
+
+        ne->release();
+
+        return ret;
+    } else
+        return valid_access_mask;
+}

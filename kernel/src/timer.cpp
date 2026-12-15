@@ -35,10 +35,6 @@ public:
     static constexpr ACCESS_MASK generic_all = TIMER_ALL_ACCESS;
     static constexpr ACCESS_MASK valid_access_mask = TIMER_ALL_ACCESS;
 
-    static constexpr ACCESS_MASK get_maximum_access_mask() {
-        return valid_access_mask;
-    }
-
     void release() {
         if (--refcount == 0)
             delete this;
@@ -52,6 +48,7 @@ public:
     NTSTATUS cancel(bool* current_state);
     NTSTATUS query(TIMER_INFORMATION_CLASS info_class, span<uint8_t> buffer,
                    uint32_t& return_length);
+    ACCESS_MASK get_maximum_access_mask();
 
     bool active = false;
     list_entry le;
