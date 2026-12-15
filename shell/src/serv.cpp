@@ -87,10 +87,78 @@ static int list_services() {
         servs.emplace_back(sv);
     }
 
-    // FIXME - get status of each service
+    string req2;
 
     for (const auto& s : servs) {
-        print("{}\n", s);
+        size_t len = offsetof(query_request, name) + s.size();
+
+        if (req2.size() < len)
+            req2.resize(len);
+
+        auto& qr = *(query_request*)req2.data();
+
+        qr.type = servctl_type::query_request;
+        memcpy(qr.name, s.data(), s.size());
+
+        if (auto ret = send(sock.get(), (char*)&qr, (int)len, 0); ret < 0) {
+            print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+        if (bytes < 0) {
+            print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        if ((size_t)bytes < sizeof(servctl_msg)) {
+            print_stderr("received {} bytes, expected at least {}\n", bytes,
+                         sizeof(servctl_msg));
+            return 1;
+        }
+
+        auto& msg = *(servctl_msg*)reply;
+
+        if (msg.type == servctl_type::error) {
+            print_stderr("unspecified error\n");
+            return 1;
+        } else if (msg.type == servctl_type::no_such_service_reply) {
+            print_stderr("no such service\n");
+            return 1;
+        } else if (msg.type != servctl_type::query_reply) {
+            print_stderr("received unexpected reply type\n");
+            return 1;
+        }
+
+        auto& msg2 = *(query_reply*)reply;
+
+        if ((size_t)bytes < offsetof(query_reply, buf)) {
+            print_stderr("received {} bytes, expected at least {}\n", bytes,
+                         offsetof(query_reply, buf));
+            return 1;
+        }
+
+        print("{}", s);
+
+        switch (msg2.status) {
+            using enum service_status;
+
+            case stopped:
+                print("\e[9999C\e[10D[ stopped ]\n");
+                break;
+
+            case running:
+                print("\e[9999C\e[10D[ \e[32mrunning\e[0m ]\n");
+                break;
+
+            case failed:
+                print("\e[9999C\e[9D[ \e[1;31mfailed\e[0m ]\n");
+                break;
+
+            case crashed:
+                print("\e[9999C\e[10D[ \e[1;31mcrashed\e[0m ]\n");
+                break;
+        }
     }
 
     return 0;
