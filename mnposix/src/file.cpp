@@ -403,7 +403,7 @@ int pipe2(int* pfds, int flag) {
         us.Buffer = pipename;
     }
 
-    status = NtCreateNamedPipeFile(&server_handle, FILE_WRITE_DATA | SYNCHRONIZE,
+    status = NtCreateNamedPipeFile(&server_handle, FILE_READ_ATTRIBUTES | READ_CONTROL | FILE_WRITE_DATA | SYNCHRONIZE,
                                    &oa, &iosb,
                                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                    FILE_CREATE, 0, 0, 0, 0, 1,
@@ -413,7 +413,9 @@ int pipe2(int* pfds, int flag) {
         return -1;
     }
 
-    status = NtOpenFile(&client_handle, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+    status = NtOpenFile(&client_handle,
+                        FILE_READ_ATTRIBUTES | FILE_READ_DATA | READ_CONTROL | SYNCHRONIZE,
+                        &oa, &iosb,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, 0);
     if (!success(status)) {
         *_errno() = nt_status_to_errno(status);
