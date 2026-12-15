@@ -4,7 +4,14 @@ module;
 #include <span>
 #include <memory>
 #include <optional>
+#include <vector>
+#include <list>
 #include <string.h>
+#include <sys/un.h>
+#include <sys/stat.h>
+#include <poll.h>
+#include <fcntl.h>
+#include <unistd.h>
 
 module init;
 
@@ -12,8 +19,32 @@ import print;
 import format;
 import unicode;
 import secctl;
+import servctl;
+import unique_fd;
+import moxnox_ioctls;
+import ucrtbase;
+import pagesize;
+
+#undef errno
+import errno;
 
 using namespace std;
+
+struct servctl_out_msg {
+    servctl_out_msg(unique_ptr<uint8_t[]>& data, size_t len) : data(move(data)), len(len) { }
+    servctl_out_msg(unique_ptr<uint8_t[]>& data, size_t len, unique_handle& h) : data(move(data)), len(len), h(move(h)) { }
+
+    unique_ptr<uint8_t[]> data;
+    size_t len;
+    unique_handle h;
+};
+
+struct servctl_client {
+    servctl_client(int fd) : fd(fd) { }
+
+    unique_fd fd;
+    list<servctl_out_msg> out;
+};
 
 template <typename... Args>
 static void service_error(type_identity_t<checker<type_identity_t<Args>...>> fmt,
@@ -211,4 +242,224 @@ void start_services() {
 
     if (!first)
         print("\n");
+}
+
+static void send_error(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(servctl_msg)]);
+    if (!replybuf) {
+        print_stderr("new failed\n");
+        return;
+    }
+
+    auto& msg = *(servctl_msg*)replybuf.get();
+
+    msg.type = servctl_type::error;
+
+    c.out.emplace_back(replybuf, sizeof(servctl_msg));
+}
+
+unsigned int services_thread(void*) {
+    unique_fd file, sock;
+    sockaddr_un name;
+    vector<pollfd> pfds;
+
+    if (auto ret = mkdir("/run", 0755); ret == -1) {
+        if (*_errno() != EEXIST) {
+            print_stderr("mkdir returned {} for /run (errno {})\n", ret,
+                         errno_to_string_view(*_errno()));
+            NtSetEvent(services_thread_started_event.get(), nullptr);
+            return 1;
+        }
+    }
+
+    if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0) {
+        print_stderr("socket returned {} (errno {})\n", fd,
+                     errno_to_string_view(*_errno()));
+        NtSetEvent(services_thread_started_event.get(), nullptr);
+        return 1;
+    } else
+        sock.reset(fd);
+
+    auto flags = fcntl(sock.get(), F_GETFL);
+    if (flags == -1) {
+        print_stderr("fcntl returned {} (errno {})\n", flags,
+                     errno_to_string_view(*_errno()));
+        NtSetEvent(services_thread_started_event.get(), nullptr);
+        return 1;
+    }
+
+    if (auto ret = fcntl(sock.get(), F_SETFL, flags | O_NONBLOCK); ret == -1) {
+        print_stderr("fcntl returned {} (errno {})\n", ret,
+                     errno_to_string_view(*_errno()));
+        NtSetEvent(services_thread_started_event.get(), nullptr);
+        return 1;
+    }
+
+    unlink(SERVCTL_SOCKET_PATH);
+
+    name.sun_family = AF_UNIX;
+    strcpy(name.sun_path, SERVCTL_SOCKET_PATH);
+
+    if (auto ret = bind(sock.get(), (sockaddr*)&name, sizeof(name))) {
+        print_stderr("bind returned {} (errno {})\n", ret,
+                     errno_to_string_view(*_errno()));
+        NtSetEvent(services_thread_started_event.get(), nullptr);
+        return 1;
+    }
+
+    if (auto ret = listen(sock.get(), 5)) {
+        print_stderr("listen returned {} (errno {})\n", ret,
+                     errno_to_string_view(*_errno()));
+        NtSetEvent(services_thread_started_event.get(), nullptr);
+        return 1;
+    }
+
+    NtSetEvent(services_thread_started_event.get(), nullptr);
+
+    vector<servctl_client> clients;
+
+    pfds.emplace_back();
+    pfds.back().fd = sock.get();
+    pfds.back().events = POLLIN;
+
+    while (true) {
+        auto ret = poll(pfds.data(), pfds.size(), -1);
+        if (ret == -1) {
+            print_stderr("poll returned {} (errno {})\n", ret,
+                         errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        if (pfds[0].revents & POLLIN) {
+            auto fd = accept4(sock.get(), nullptr, nullptr, SOCK_NONBLOCK);
+            if (fd == -1) {
+                print_stderr("accept4 returned {} (errno {})\n", fd,
+                             errno_to_string_view(*_errno()));
+                continue;
+            }
+
+            clients.emplace_back(fd);
+
+            pfds.emplace_back();
+            pfds.back().fd = fd;
+            pfds.back().events = POLLIN;
+        }
+
+        for (size_t i = 1; i < pfds.size(); i++) {
+            auto& c = clients[i - 1];
+
+            if (pfds[i].revents & POLLIN) {
+                while (true) {
+                    uint8_t buf[PAGE_SIZE];
+
+                    auto ret = recv(c.fd.get(), (char*)buf, sizeof(buf), 0);
+                    if (ret < 0) {
+                        if (*_errno() == EAGAIN)
+                            break;
+
+                        print_stderr("recv failed (errno {})\n",
+                                     errno_to_string_view(*_errno()));
+
+                        pfds[i].revents |= POLLHUP; // so we drop the FD
+                        break;
+                    } else if (ret == 0)
+                        break;
+
+                    bool okay = false;
+
+                    if ((size_t)ret >= sizeof(servctl_msg)) {
+                        auto& msg = *(servctl_msg*)buf;
+
+                        switch (msg.type) {
+                            using enum servctl_type;
+
+                            default:
+                                break;
+                        }
+                    }
+
+                    if (!okay)
+                        send_error(c);
+                }
+
+                if (!c.out.empty()) {
+                    pfds[i].revents |= POLLOUT; // try to send new messages straightaway
+                    pfds[i].events |= POLLOUT;
+                }
+            }
+
+            if (pfds[i].revents & POLLOUT) {
+                while (!c.out.empty()) {
+                    if (c.out.front().h) {
+                        size_t sent_bytes = 0;
+                        iovec vec;
+                        nt_status status;
+                        IO_STATUS_BLOCK iosb;
+                        alignas(MOXNOX_SOCKET_SENDMSG) uint8_t buf[offsetof(MOXNOX_SOCKET_SENDMSG, handles) + sizeof(HANDLE)];
+
+                        auto& p = *(MOXNOX_SOCKET_SENDMSG*)buf;
+
+                        vec.iov_base = c.out.front().data.get();
+                        vec.iov_len = c.out.front().len;
+
+                        p.vec = &vec;
+                        p.vec_count = 1;
+                        p.flags = 0;
+                        p.to = nullptr;
+                        p.tolen = 0;
+                        p.sent_bytes = &sent_bytes;
+                        p.num_handles = 1;
+                        p.handles[0] = c.out.front().h.get();
+
+                        auto h = _get_osfhandle(c.fd.get());
+                        if (h == -1)
+                            break;
+
+                        status = NtDeviceIoControlFile((HANDLE)h, 0, nullptr, nullptr, &iosb,
+                                                       IOCTL_MOXNOX_SOCKET_SENDMSG, &p,
+                                                       (uint32_t)(offsetof(MOXNOX_SOCKET_SENDMSG, handles) + sizeof(HANDLE)),
+                                                       nullptr, 0);
+                        if (!success(status)) {
+                            if (status == nt_status::CANT_WAIT)
+                                break;
+
+                            print_stderr("IOCTL_MOXNOX_SOCKET_SENDMSG returned {}\n",
+                                        status);
+
+                            pfds[i].revents |= POLLHUP; // so we drop the FD
+                            break;
+                        }
+                    } else {
+                        auto ret = send(c.fd.get(), (char*)c.out.front().data.get(),
+                                        (int)c.out.front().len, 0);
+                        if (ret < 0) {
+                            if (*_errno() == EAGAIN)
+                                break;
+
+                            print_stderr("send failed (errno {})\n",
+                                        errno_to_string_view(*_errno()));
+
+                            pfds[i].revents |= POLLHUP; // so we drop the FD
+                            break;
+                        }
+                    }
+
+                    c.out.pop_front();
+                }
+
+                if (c.out.empty())
+                    pfds[i].events &= ~POLLOUT;
+            }
+
+            if (pfds[i].revents & POLLHUP) {
+                pfds.erase(pfds.begin() + i);
+                clients.erase(clients.begin() + i - 1);
+                break;
+            }
+        }
+    }
+
+    return 0;
 }

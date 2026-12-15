@@ -20,7 +20,7 @@ add_compile_definitions(_GLIBCXX_NO_ASSERTIONS JSON_NO_IO)
 
 target_compile_options(init PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 
-target_link_libraries(init format unique_handle print evdev unicode pe pagesize unique_fd errno secctl timepage)
+target_link_libraries(init format unique_handle print evdev unicode pe pagesize unique_fd errno secctl timepage servctl)
 target_link_libraries(init moxnox)
 target_link_libraries(init nlohmann_json::nlohmann_json)
 

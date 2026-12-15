@@ -485,6 +485,10 @@ target_sources(secctl_kernel PUBLIC FILE_SET CXX_MODULES FILES modules/secctl.cp
 target_compile_options(secctl_kernel PRIVATE -fno-exceptions ${KERNEL_CFLAGS})
 target_link_libraries(secctl_kernel PRIVATE nt_kernel)
 
+add_library(servctl STATIC)
+target_sources(servctl PUBLIC FILE_SET CXX_MODULES FILES modules/servctl.cpp)
+target_compile_options(servctl PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
+
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     add_library(aarch64 STATIC)
     target_sources(aarch64 PUBLIC FILE_SET CXX_MODULES FILES modules/aarch64.cpp)
