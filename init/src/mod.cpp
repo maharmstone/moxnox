@@ -45,7 +45,7 @@ export map<gid_t, group> groups;
 export map<string, uid_t, less<>> user_lookup;
 export map<string, gid_t, less<>> group_lookup;
 export json config_json, secrets_json;
-export map<string, service> services;
+export map<string, service, less<>> services;
 export span<char16_t> environment;
 
 // init.cpp

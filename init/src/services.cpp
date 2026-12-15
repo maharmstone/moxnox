@@ -280,6 +280,71 @@ static bool handle_list_request(servctl_client& c, span<const uint8_t> buf) {
     return true;
 }
 
+static bool send_no_such_service_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(no_such_service_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(no_such_service_reply*)replybuf.get();
+
+    reply.type = servctl_type::no_such_service_reply;
+
+    c.out.emplace_back(replybuf, sizeof(no_such_service_reply));
+
+    return true;
+}
+
+static bool handle_query_request(servctl_client& c, span<const uint8_t> buf) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    auto& req = *(query_request*)buf.data();
+    auto name = string_view(req.name, buf.size() - offsetof(query_request, name));
+
+    auto it = services.find(name);
+
+    if (it == services.end())
+        return send_no_such_service_reply(c);
+
+    auto& s = it->second;
+
+    size_t len = offsetof(query_reply, buf) + s.command.size() +
+                 s.service_stdin.size() + s.service_stdout.size() +
+                 s.service_stderr.size() + (s.privs.size() * sizeof(LUID));
+
+    replybuf.reset(new uint8_t[len]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(query_reply*)replybuf.get();
+
+    reply.type = servctl_type::query_reply;
+    reply.status = service_status::running; // FIXME
+    reply.enabled = s.enabled;
+    reply.command_len = s.command.size();
+    reply.stdin_len = s.service_stdin.size();
+    reply.stdout_len = s.service_stdout.size();
+    reply.stderr_len = s.service_stderr.size();
+    reply.num_privileges = s.privs.size();
+
+    auto ptr = reply.buf;
+
+    memcpy(ptr, s.command.data(), s.command.size());
+    ptr += s.command.size();
+    memcpy(ptr, s.service_stdin.data(), s.service_stdin.size());
+    ptr += s.service_stdin.size();
+    memcpy(ptr, s.service_stdout.data(), s.service_stdout.size());
+    ptr += s.service_stdout.size();
+    memcpy(ptr, s.service_stderr.data(), s.service_stderr.size());
+    ptr += s.service_stderr.size();
+    memcpy(ptr, s.privs.data(), s.privs.size() * sizeof(LUID));
+
+    c.out.emplace_back(replybuf, len);
+
+    return true;
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -413,6 +478,10 @@ unsigned int services_thread(void*) {
 
                             case list_request:
                                 okay = handle_list_request(c, span(buf, (size_t)ret));
+                                break;
+
+                            case query_request:
+                                okay = handle_query_request(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

@@ -1,5 +1,7 @@
 module;
 
+#include <stddef.h>
+
 export module servctl;
 
 export {
@@ -10,6 +12,9 @@ enum class servctl_type {
     error,
     list_request,
     list_reply,
+    query_request,
+    query_reply,
+    no_such_service_reply,
 };
 
 struct servctl_msg {
@@ -21,6 +26,31 @@ struct list_request : servctl_msg {
 
 struct list_reply : servctl_msg {
     char buf[];
+};
+
+struct query_request : servctl_msg {
+    char name[];
+};
+
+enum class service_status {
+    stopped,
+    running,
+    failed,
+    crashed,
+};
+
+struct query_reply : servctl_msg {
+    service_status status;
+    bool enabled;
+    size_t command_len;
+    size_t stdin_len;
+    size_t stdout_len;
+    size_t stderr_len;
+    size_t num_privileges;
+    char buf[];
+};
+
+struct no_such_service_reply : servctl_msg {
 };
 
 }
