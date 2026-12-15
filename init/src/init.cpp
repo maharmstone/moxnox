@@ -26,6 +26,7 @@ import unicode;
 import pagesize;
 import init;
 import secctl;
+import timepage;
 
 #undef errno
 import errno;
@@ -1548,6 +1549,17 @@ static bool load_secrets() {
     return true;
 }
 
+static string_view get_os_version() {
+    const auto& time_page = *(time_page_struct*)TIME_PAGE_BASE;
+
+    auto sv = string_view(time_page.os_version);
+
+    if (auto sp = sv.find(' '); sp != string_view::npos)
+        sv = string_view(sv.data() + sp + 1, sv.size() - sp - 1);
+
+    return sv;
+}
+
 int main(int argc, char** argv) {
     bool serial_mode = false;
     unique_handle init_done_event, init_pipe, init_pipe_client;
@@ -1724,6 +1736,7 @@ int main(int argc, char** argv) {
     }
 
     start_services();
+    print("Welcome to \e[1mMoxnox\e[m \U0001f98a (version {})\n\n", get_os_version());
 
     NtSetEvent(init_done_event.get(), nullptr);
 

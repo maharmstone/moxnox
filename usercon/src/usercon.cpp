@@ -31,7 +31,6 @@ import text;
 import evdev;
 import keyboard;
 import pagesize;
-import timepage;
 import harfbuzz;
 import freetype;
 import emoji;
@@ -45,9 +44,6 @@ import ucrtbase;
 import errno;
 
 using namespace std;
-
-static const string_view welcome_message1 = "\r\nWelcome to \e[1mMoxnox\e[m \U0001f98a (version ";
-static const string_view welcome_message2 = ")\r\n\r\n";
 
 static const char32_t TEXT_PRESENTATION = 0xfe0e;
 static const char32_t EMOJI_PRESENTATION = 0xfe0f;
@@ -2405,17 +2401,6 @@ static void handle_ctrl_alt_delete(HANDLE client_handle) {
         print_stderr("create_process returned {} for reboot.exe\n", status);
 }
 
-static string_view get_os_version() {
-    const auto& time_page = *(time_page_struct*)TIME_PAGE_BASE;
-
-    auto sv = string_view(time_page.os_version);
-
-    if (auto sp = sv.find(' '); sp != string_view::npos)
-        sv = string_view(sv.data() + sp + 1, sv.size() - sp - 1);
-
-    return sv;
-}
-
 static void thread_start(uint32_t (*func)(void*), void* param) {
     auto ret = func(param);
 
@@ -3084,9 +3069,6 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
             msg_recv_func(string_view(s, iosb.Information));
     }
 
-    recv_func(welcome_message1);
-    recv_func(get_os_version());
-    recv_func(welcome_message2);
     flush_func();
 
     auto do_run_shell = [&proc, &client_handle](HANDLE token) -> bool {
@@ -3570,10 +3552,6 @@ static int do_serial_console() {
 
     server_handle.reset(ptyinfo.server_handle);
     client_handle.reset(ptyinfo.client_handle);
-
-    serial_print(welcome_message1);
-    serial_print(get_os_version());
-    serial_print(welcome_message2);
 
     auto do_run_shell = [&proc, &client_handle](HANDLE token) -> bool {
         unique_ptr<char16_t[]> homebuf, envbuf;

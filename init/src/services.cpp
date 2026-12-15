@@ -130,10 +130,19 @@ static void start_service(string_view name, service& serv) {
 }
 
 void start_services() {
+    bool first = true;
+
     for (auto& [name, serv] : services) {
-        if (serv.enabled)
+        if (serv.enabled) {
+            if (first) {
+                print("\n");
+                first = false;
+            }
+
             start_service(name, serv);
+        }
     }
 
-    print("\n");
+    if (!first)
+        print("\n");
 }
