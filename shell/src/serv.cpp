@@ -498,6 +498,119 @@ static int start_service(const char* name) {
     return 0;
 }
 
+static int restart_service(const char* name) {
+    uint8_t reply[PAGE_SIZE];
+
+    string_view sv = name;
+
+    if (!check_privilege()) {
+        print_stderr("must have TCB privilege\n");
+        return 1;
+    }
+
+    auto sock = open_socket();
+    if (!sock)
+        return 1;
+
+    {
+        unique_ptr<uint8_t[]> buf;
+        buf.reset(new uint8_t[offsetof(stop_request, name) + sv.size()]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return 1;
+        }
+
+        auto& req = *(stop_request*)buf.get();
+
+        req.type = servctl_type::stop_request;
+        memcpy(req.name, sv.data(), sv.size());
+
+        if (auto ret = send(sock.get(), (char*)&req, (int)(offsetof(stop_request, name) + sv.size()), 0); ret < 0) {
+            print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+        if (bytes < 0) {
+            print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        if ((size_t)bytes < sizeof(servctl_msg)) {
+            print_stderr("received {} bytes, expected at least {}\n", bytes,
+                        sizeof(servctl_msg));
+            return 1;
+        }
+
+        auto& msg = *(servctl_msg*)reply;
+
+        if (msg.type == servctl_type::error) {
+            print_stderr("unspecified error\n");
+            return 1;
+        } else if (msg.type == servctl_type::no_such_service_reply) {
+            print_stderr("no such service\n");
+            return 1;
+        } else if (msg.type != servctl_type::stop_reply && msg.type != servctl_type::service_not_running_reply) {
+            print_stderr("received unexpected reply type\n");
+            return 1;
+        }
+    }
+
+    {
+        unique_ptr<uint8_t[]> buf;
+        buf.reset(new uint8_t[offsetof(start_request, name) + sv.size()]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return 1;
+        }
+
+        auto& req = *(start_request*)buf.get();
+
+        req.type = servctl_type::start_request;
+        memcpy(req.name, sv.data(), sv.size());
+
+        if (auto ret = send(sock.get(), (char*)&req, (int)(offsetof(start_request, name) + sv.size()), 0); ret < 0) {
+            print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+        if (bytes < 0) {
+            print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        if ((size_t)bytes < sizeof(servctl_msg)) {
+            print_stderr("received {} bytes, expected at least {}\n", bytes,
+                        sizeof(servctl_msg));
+            return 1;
+        }
+
+        auto& msg = *(servctl_msg*)reply;
+
+        if (msg.type == servctl_type::error) {
+            print_stderr("unspecified error\n");
+            return 1;
+        } else if (msg.type == servctl_type::no_such_service_reply) {
+            print_stderr("no such service\n");
+            return 1;
+        } else if (msg.type == servctl_type::service_already_running_reply) {
+            print_stderr("service already running\n");
+            return 1;
+        } else if (msg.type == servctl_type::service_failed_reply) {
+            print_stderr("service failed to start\n");
+            return 1;
+        } else if (msg.type != servctl_type::start_reply) {
+            print_stderr("received unexpected reply type\n");
+            return 1;
+        }
+    }
+
+    print("{} restarted.\n", sv);
+
+    return 0;
+}
+
 static const string_view HELP_MESSAGE = R"(Usage: serv <command>
 
 Commands:
@@ -505,6 +618,7 @@ Commands:
   query <SERVICE>   show more details about a service
   start <SERVICE>   start a service
   stop <SERVICE>    stop a service
+  restart <SERVICE> restart a service
 )";
 
 int main(int argc, char** argv) {
@@ -536,6 +650,13 @@ int main(int argc, char** argv) {
         }
 
         return stop_service(argv[2]);
+    } else if (!strcmp(argv[1], "restart")) {
+        if (argc < 3 || argv[2][0] == 0) {
+            print_stderr("{}", HELP_MESSAGE);
+            return 1;
+        }
+
+        return restart_service(argv[2]);
     } else {
         print_stderr("{}", HELP_MESSAGE);
         return 1;
