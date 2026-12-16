@@ -1,8 +1,14 @@
 module;
 
 #include <stddef.h>
+#include <span>
+#include <string_view>
 
 export module servctl;
+
+import format;
+
+using namespace std;
 
 export {
 
@@ -52,5 +58,27 @@ struct query_reply : servctl_msg {
 
 struct no_such_service_reply : servctl_msg {
 };
+
+span<char> do_format_arg(span<char> sp, string_view, service_status arg) {
+    switch (arg) {
+        using enum service_status;
+
+        case stopped:
+            return do_format_arg(sp, "", "stopped");
+        case running:
+            return do_format_arg(sp, "", "running");
+        case failed:
+            return do_format_arg(sp, "", "failed");
+        case crashed:
+            return do_format_arg(sp, "", "crashed");
+        default:
+            return do_format_arg(sp, "", (unsigned int)arg);
+    }
+}
+
+template<>
+consteval bool format_spec_valid<service_status>(string_view fmt) {
+    return fmt.empty();
+}
 
 }

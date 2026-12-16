@@ -785,6 +785,6 @@ install(TARGETS gpasswd DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
 add_executable(serv src/serv.cpp)
 
 target_compile_options(serv PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
-target_link_libraries(serv moxnox print servctl pagesize errno unique_fd)
+target_link_libraries(serv moxnox print servctl pagesize errno unique_fd secctl)
 
 install(TARGETS serv DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)

@@ -3,40 +3,52 @@
 #include <string_view>
 #include <span>
 #include <vector>
+#include <memory>
 #include <sys/un.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+import nt;
 import print;
 import servctl;
 import pagesize;
 import unique_fd;
 import ucrtbase;
+import secctl;
 
 #undef errno
 import errno;
 
 using namespace std;
 
-static int list_services() {
+static unique_fd open_socket() {
     unique_fd sock;
     sockaddr_un un;
-    list_request req;
-    uint8_t reply[PAGE_SIZE];
 
     un.sun_family = AF_UNIX;
     strcpy(un.sun_path, SERVCTL_SOCKET_PATH);
 
     if (auto fd = socket(AF_UNIX, SOCK_SEQPACKET, 0); fd < 0) {
         print_stderr("socket failed (errno {})\n", errno_to_string_view(*_errno()));
-        return 1;
+        return {};
     } else
         sock.reset(fd);
 
     if (connect(sock.get(), (sockaddr*)&un, sizeof(un))) {
         print_stderr("connect failed (errno {})\n", errno_to_string_view(*_errno()));
-        return 1;
+        return {};
     }
+
+    return sock;
+}
+
+static int list_services() {
+    list_request req;
+    uint8_t reply[PAGE_SIZE];
+
+    auto sock = open_socket();
+    if (!sock)
+        return 1;
 
     req.type = servctl_type::list_request;
 
@@ -179,10 +191,148 @@ static int list_services() {
     return 0;
 }
 
+static void print_privilege(const LUID& priv) {
+    if (priv == create_token_privilege)
+        print("create_token");
+    else if (priv == tcb_privilege)
+        print("tcb");
+    else if (priv == system_time_privilege)
+        print("system_time");
+    else if (priv == backup_privilege)
+        print("backup");
+    else if (priv == restore_privilege)
+        print("restore");
+    else if (priv == shutdown_privilege)
+        print("shutdown");
+    else if (priv == debug_privilege)
+        print("debug");
+    else if (priv == create_global_privilege)
+        print("create_global");
+    else if (priv == logon_privilege)
+        print("logon");
+    else if (priv == trace_privilege)
+        print("trace");
+    else if (priv == mount_privilege)
+        print("mount");
+    else
+        print("{}", priv);
+}
+
+static int query_service(const char* name) {
+    unique_ptr<uint8_t[]> buf;
+    uint8_t reply[PAGE_SIZE];
+
+    string_view sv = name;
+
+    auto sock = open_socket();
+    if (!sock)
+        return 1;
+
+    buf.reset(new uint8_t[offsetof(query_request, name) + sv.size()]);
+    if (!buf) {
+        print_stderr("new failed\n");
+        return 1;
+    }
+
+    auto& req = *(query_request*)buf.get();
+
+    req.type = servctl_type::query_request;
+    memcpy(req.name, sv.data(), sv.size());
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)(offsetof(query_request, name) + sv.size()), 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return 1;
+    }
+
+    auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+        return 1;
+    }
+
+    if ((size_t)bytes < sizeof(servctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     sizeof(servctl_msg));
+        return 1;
+    }
+
+    auto& msg = *(servctl_msg*)reply;
+
+    if (msg.type == servctl_type::error) {
+        print_stderr("unspecified error\n");
+        return 1;
+    } else if (msg.type == servctl_type::no_such_service_reply) {
+        print_stderr("no such service\n");
+        return 1;
+    } else if (msg.type != servctl_type::query_reply) {
+        print_stderr("received unexpected reply type\n");
+        return 1;
+    }
+
+    auto& msg2 = *(query_reply*)reply;
+
+    if ((size_t)bytes < offsetof(query_reply, buf)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     offsetof(query_reply, buf));
+        return 1;
+    }
+
+    auto exp_len = offsetof(query_reply, buf) + msg2.command_len +
+                   msg2.stdin_len + msg2.stdout_len + msg2.stderr_len +
+                   (sizeof(LUID) * msg2.num_privileges);
+
+    if ((size_t)bytes < exp_len) {
+        print_stderr("received {} bytes, expected {}\n", bytes, exp_len);
+        return 1;
+    }
+
+    auto command = string_view(msg2.buf, msg2.command_len);
+    auto service_stdin = string_view(msg2.buf + msg2.command_len, msg2.stdin_len);
+    auto service_stdout = string_view(msg2.buf + msg2.command_len + msg2.stdin_len,
+                                      msg2.stdout_len);
+    auto service_stderr = string_view(msg2.buf + msg2.command_len + msg2.stdin_len + msg2.stdout_len,
+                                      msg2.stderr_len);
+    auto privs = span<LUID>((LUID*)(msg2.buf + msg2.command_len + msg2.stdin_len + msg2.stdout_len + msg2.stderr_len),
+                            msg2.num_privileges);
+
+    print("Name: {}\n", sv);
+    print("Status: {}\n", msg2.status);
+    print("Enabled: {}\n", msg2.enabled ? "true" : "false");
+    print("Command: {}\n", command);
+
+    if (!service_stdin.empty())
+        print("Stdin: {}\n", service_stdin);
+
+    if (!service_stdout.empty())
+        print("Stdout: {}\n", service_stdout);
+
+    if (!service_stderr.empty())
+        print("Stderr: {}\n", service_stderr);
+
+    if (!privs.empty()) {
+        bool first = true;
+
+        print("Privileges: ");
+
+        for (const auto& p : privs) {
+            if (!first)
+                print(", ");
+
+            print_privilege(p);
+            first = false;
+        }
+
+        print("\n");
+    }
+
+    return 0;
+}
+
 static const string_view HELP_MESSAGE = R"(Usage: serv <command>
 
 Commands:
   list              list all services
+  query <SERVICE>   show more details about a service
 )";
 
 int main(int argc, char** argv) {
@@ -193,7 +343,14 @@ int main(int argc, char** argv) {
 
     if (!strcmp(argv[1], "list"))
         return list_services();
-    else {
+    else if (!strcmp(argv[1], "query")) {
+        if (argc < 3 || argv[2][0] == 0) {
+            print_stderr("{}", HELP_MESSAGE);
+            return 1;
+        }
+
+        return query_service(argv[2]);
+    } else {
         print_stderr("{}", HELP_MESSAGE);
         return 1;
     }

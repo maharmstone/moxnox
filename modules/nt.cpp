@@ -1793,6 +1793,10 @@ struct LUID {
     int32_t HighPart;
 };
 
+inline bool operator==(const LUID& l1, const LUID& l2) noexcept {
+    return l1.LowPart == l2.LowPart && l1.HighPart == l2.HighPart;
+}
+
 struct SID_IDENTIFIER_AUTHORITY {
     uint8_t Value[6];
 };
