@@ -69,6 +69,6 @@ export unsigned int security_thread(void*);
 export unique_handle security_thread_started_event;
 
 // services.cpp
-export void start_services();
+export void start_services(string_view console_device);
 export unsigned int services_thread(void*);
 export unique_handle services_thread_started_event;

@@ -214,7 +214,23 @@ static bool start_service(service& serv, auto& error) {
     return true;
 }
 
-void start_services() {
+static bool should_skip(const service& serv, string_view console_device) {
+    if (console_device.empty())
+        return false;
+
+    if (serv.service_stdin == console_device)
+        return true;
+
+    if (serv.service_stdout == console_device)
+        return true;
+
+    if (serv.service_stderr == console_device)
+        return true;
+
+    return false;
+}
+
+void start_services(string_view console_device) {
     bool first = true;
 
     for (auto& [name, serv] : services) {
@@ -240,7 +256,9 @@ void start_services() {
 
             print("Starting {}...", name);
 
-            if (start_service(serv, error))
+            if (should_skip(serv, console_device))
+                print("\e[9999C\e[10D[ skipped ]\n");
+             else if (start_service(serv, error))
                 print("\e[9999C\e[8D[ \e[32mokay\e[0m ]\n");
         }
     }

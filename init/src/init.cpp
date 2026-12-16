@@ -1570,14 +1570,17 @@ int main(int argc, char** argv) {
     unique_handle init_done_event, init_pipe, init_pipe_client;
     HANDLE orig_stdout = peb.ProcessParameters->StandardOutput;
     HANDLE orig_stderr = peb.ProcessParameters->StandardError;
+    string_view console_device;
 
     for (int i = 1; i < argc; i++) {
-        static const char search[] = "console=";
+        static const string_view search = "console=";
 
         string_view sv = argv[i];
 
-        if (sv.size() >= sizeof(search) - 1 && !memcmp(sv.data(), search, sizeof(search) - 1)) {
+        if (sv.size() >= search.size() && !memcmp(sv.data(), search.data(), search.size())) {
             serial_mode = true;
+            console_device = string_view(sv.data() + search.size(),
+                                         sv.size() - search.size());
             break;
         }
     }
@@ -1756,7 +1759,7 @@ int main(int argc, char** argv) {
     if (!token)
         return 1;
 
-    start_services();
+    start_services(console_device);
     print("Welcome to \e[1mMoxnox\e[m \U0001f98a (version {})\n\n", get_os_version());
 
     NtSetEvent(init_done_event.get(), nullptr);
