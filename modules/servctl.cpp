@@ -24,6 +24,10 @@ enum class servctl_type {
     stop_request,
     stop_reply,
     service_not_running_reply,
+    start_request,
+    start_reply,
+    service_already_running_reply,
+    service_failed_reply,
 };
 
 struct servctl_msg {
@@ -70,6 +74,19 @@ struct stop_reply : servctl_msg {
 };
 
 struct service_not_running_reply : servctl_msg {
+};
+
+struct start_request : servctl_msg {
+    char name[];
+};
+
+struct start_reply : servctl_msg {
+};
+
+struct service_already_running_reply : servctl_msg {
+};
+
+struct service_failed_reply : servctl_msg {
 };
 
 span<char> do_format_arg(span<char> sp, string_view, service_status arg) {

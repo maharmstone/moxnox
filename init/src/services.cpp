@@ -48,24 +48,7 @@ struct servctl_client {
     list<servctl_out_msg> out;
 };
 
-template <typename... Args>
-static void service_error(service& serv,
-                          type_identity_t<checker<type_identity_t<Args>...>> fmt,
-                          Args&&... args) {
-    char buf[4096];
-
-    auto sp = span(buf, sizeof(buf));
-
-    sp = format_to(sp, fmt.sv, forward_as_tuple(std::forward<Args>(args)...));
-
-    auto sv = string_view(buf, (size_t)(sp.data() - buf));
-
-    print(" ({})\e[9999C\e[9D[ \e[1;31mfailed\e[0m ]\n", sv);
-
-    serv.status = service_status::failed;
-}
-
-static unique_handle create_service_token(service& serv) {
+static unique_handle create_service_token(service& serv, auto& error) {
     HANDLE h;
     LUID auth_id = { 0, 0 };
     LARGE_INTEGER exp_time;
@@ -91,7 +74,7 @@ static unique_handle create_service_token(service& serv) {
 
     privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (serv.privs.size() * sizeof(LUID_AND_ATTRIBUTES))]);
     if (!privsbuf) {
-        service_error(serv, "new failed");
+        error("new failed");
         return unique_handle{};
     }
 
@@ -114,15 +97,15 @@ static unique_handle create_service_token(service& serv) {
                                 &groups, &privs, nullptr, &primary_group,
                                 nullptr, &source);
     if (!success(status)) {
-        service_error(serv, "NtCreateToken returned {}", status);
+        error("NtCreateToken returned {}", status);
         return unique_handle{};
     }
 
     return unique_handle{h};
 }
 
-static bool open_service_handle(service& serv, string_view name,
-                                bool for_reading, unique_handle& uh) {
+static bool open_service_handle(string_view name, bool for_reading,
+                                unique_handle& uh, auto& error) {
     HANDLE h;
     nt_status status;
     IO_STATUS_BLOCK iosb;
@@ -135,7 +118,7 @@ static bool open_service_handle(service& serv, string_view name,
 
     buf.reset(new char16_t[len]);
     if (!buf) {
-        service_error(serv, "new failed");
+        error("new failed");
         return false;
     }
 
@@ -157,7 +140,7 @@ static bool open_service_handle(service& serv, string_view name,
                         FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                         FILE_NON_DIRECTORY_FILE);
     if (!success(status)) {
-        service_error(serv, "NtOpenFile returned {}", status);
+        error("NtOpenFile returned {}", status);
         return false;
     }
 
@@ -166,7 +149,7 @@ static bool open_service_handle(service& serv, string_view name,
     return true;
 }
 
-static void start_service(string_view name, service& serv) {
+static bool start_service(service& serv, auto& error) {
     nt_status status;
     unique_handle proc, thread;
     unique_ptr<char16_t[]> cmdlinebuf;
@@ -174,18 +157,16 @@ static void start_service(string_view name, service& serv) {
     unique_handle uhstdin, uhstdout, uhstderr;
     optional<HANDLE> hstdin, hstdout, hstderr;
 
-    print("Starting {}...", name);
-
-    auto token = create_service_token(serv);
+    auto token = create_service_token(serv, error);
     if (!token)
-        return;
+        return false;
 
     auto cmdlinelen = utf8_to_utf16_len(serv.command);
 
     cmdlinebuf.reset(new char16_t[cmdlinelen]);
     if (!cmdlinebuf) {
-        service_error(serv, "new failed");
-        return;
+        error("new failed");
+        return false;
     }
 
     utf8_to_utf16(span(cmdlinebuf.get(), cmdlinelen), serv.command);
@@ -199,22 +180,22 @@ static void start_service(string_view name, service& serv) {
         exe = cmdline;
 
     if (!serv.service_stdin.empty()) {
-        if (!open_service_handle(serv, serv.service_stdin, true, uhstdin))
-            return;
+        if (!open_service_handle(serv.service_stdin, true, uhstdin, error))
+            return false;
 
         hstdin = uhstdin.get();
     }
 
     if (!serv.service_stdout.empty()) {
-        if (!open_service_handle(serv, serv.service_stdout, false, uhstdout))
-            return;
+        if (!open_service_handle(serv.service_stdout, false, uhstdout, error))
+            return false;
 
         hstdout = uhstdout.get();
     }
 
     if (!serv.service_stderr.empty()) {
-        if (!open_service_handle(serv, serv.service_stderr, false, uhstderr))
-            return;
+        if (!open_service_handle(serv.service_stderr, false, uhstderr, error))
+            return false;
 
         hstderr = uhstderr.get();
     }
@@ -222,28 +203,45 @@ static void start_service(string_view name, service& serv) {
     status = create_process(exe, cmdline, environment.data(), hstdin, hstdout,
                             hstderr, proc, thread, token);
     if (!success(status)) {
-        service_error(serv, "create_process returned {}", status);
-        return;
+        error("create_process returned {}", status);
+        return false;
     }
-
-    print("\e[9999C\e[8D[ \e[32mokay\e[0m ]\n");
 
     swap(serv.proc, proc);
 
     serv.status = service_status::running;
+
+    return true;
 }
 
 void start_services() {
     bool first = true;
 
     for (auto& [name, serv] : services) {
+        auto error = [&serv]<typename... Args>(type_identity_t<checker<type_identity_t<Args>...>> fmt, Args&&... args) {
+            char buf[4096];
+
+            auto sp = span(buf, sizeof(buf));
+
+            sp = format_to(sp, fmt.sv, forward_as_tuple(std::forward<Args>(args)...));
+
+            auto sv = string_view(buf, (size_t)(sp.data() - buf));
+
+            print(" ({})\e[9999C\e[9D[ \e[1;31mfailed\e[0m ]\n", sv);
+
+            serv.status = service_status::failed;
+        };
+
         if (serv.enabled) {
             if (first) {
                 print("\n");
                 first = false;
             }
 
-            start_service(name, serv);
+            print("Starting {}...", name);
+
+            if (start_service(serv, error))
+                print("\e[9999C\e[8D[ \e[32mokay\e[0m ]\n");
         }
     }
 
@@ -491,6 +489,120 @@ static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
     return send_stop_reply(c);
 }
 
+static bool send_service_already_running_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(service_already_running_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(service_already_running_reply*)replybuf.get();
+
+    reply.type = servctl_type::service_already_running_reply;
+
+    c.out.emplace_back(replybuf, sizeof(service_already_running_reply));
+
+    return true;
+}
+
+static bool send_service_failed_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(service_failed_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(service_failed_reply*)replybuf.get();
+
+    reply.type = servctl_type::service_failed_reply;
+
+    c.out.emplace_back(replybuf, sizeof(service_failed_reply));
+
+    return true;
+}
+
+static bool send_start_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(start_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(start_reply*)replybuf.get();
+
+    reply.type = servctl_type::start_reply;
+
+    c.out.emplace_back(replybuf, sizeof(start_reply));
+
+    return true;
+}
+
+static bool handle_start_request(servctl_client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+    nt_status status;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    auto& req = *(start_request*)buf.data();
+    auto name = string_view(req.name, buf.size() - offsetof(start_request, name));
+
+    auto it = services.find(name);
+
+    if (it == services.end())
+        return send_no_such_service_reply(c);
+
+    auto& s = it->second;
+
+    if (s.status == service_status::running) {
+        PROCESS_BASIC_INFORMATION pbi;
+        uint32_t retlen;
+
+        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+                                           &pbi, sizeof(pbi), &retlen);
+        if (!success(status))
+            print_stderr("NtQueryInformationProcess returned {}\n", status);
+        else {
+            if (pbi.ExitStatus != nt_status::PENDING)
+                s.status = service_status::crashed;
+        }
+    }
+
+    if (s.status == service_status::running)
+        return send_service_already_running_reply(c);
+
+    auto error = [&s]<typename... Args>(type_identity_t<checker<type_identity_t<Args>...>> fmt, Args&&... args) {
+        char buf[4096];
+
+        auto sp = span(buf, sizeof(buf));
+
+        sp = format_to(sp, fmt.sv, forward_as_tuple(std::forward<Args>(args)...));
+
+        auto sv = string_view(buf, (size_t)(sp.data() - buf));
+
+        print_stderr("{}\n", sv);
+    };
+
+    if (!start_service(s, error)) {
+        s.status = service_status::failed;
+        return send_service_failed_reply(c);
+    }
+
+    s.status = service_status::running;
+
+    return send_start_reply(c);
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -632,6 +744,10 @@ unsigned int services_thread(void*) {
 
                             case stop_request:
                                 okay = handle_stop_request(c, span(buf, (size_t)ret));
+                                break;
+
+                            case start_request:
+                                okay = handle_start_request(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
