@@ -30,6 +30,8 @@ import errno;
 
 using namespace std;
 
+static const unsigned int SYSTEM_TIME_RESOLUTION = 10000000; // 100ns
+
 struct servctl_out_msg {
     servctl_out_msg(unique_ptr<uint8_t[]>& data, size_t len) : data(move(data)), len(len) { }
     servctl_out_msg(unique_ptr<uint8_t[]>& data, size_t len, unique_handle& h) : data(move(data)), len(len), h(move(h)) { }
@@ -400,6 +402,7 @@ static bool send_stop_reply(servctl_client& c) {
 static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
     unique_handle caller_token;
     nt_status status;
+    LARGE_INTEGER timeout;
     int sig;
 
     {
@@ -449,6 +452,38 @@ static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
     if (!success(status)) {
         print_stderr("NtSetInformationProcess returned {}\n", status);
         return false;
+    }
+
+    timeout.QuadPart = -3 * (int64_t)SYSTEM_TIME_RESOLUTION;
+
+    // FIXME - don't wait on main thread
+    status = NtWaitForSingleObject(s.proc.get(), false, &timeout);
+    if (!success(status)) {
+        // FIXME - if USER_APC or ALERTED go again (but reduce timeout)
+        print_stderr("NtWaitForSingleObject returned {}\n", status);
+        return false;
+    }
+
+    // process ignored SIGTERM, kill it
+
+    if (status == nt_status::TIMEOUT) {
+        status = NtTerminateProcess(s.proc.get(), nt_status::SUCCESS);
+        if (!success(status)) {
+            print_stderr("NtTerminateProcess returned {}\n", status);
+            return false;
+        }
+
+        while (true) {
+            status = NtWaitForSingleObject(s.proc.get(), false, nullptr);
+            if (status == nt_status::USER_APC || status == nt_status::ALERTED)
+                continue;
+            else if (!success(status)) {
+                print_stderr("NtWaitForSingleObject returned {}\n", status);
+                return false;
+            }
+
+            break;
+        }
     }
 
     s.status = service_status::stopped;
