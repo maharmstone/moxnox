@@ -393,43 +393,6 @@ static bool handle_getgrent(client& c, span<const uint8_t> buf) {
     return send_getgrent_reply(c, gid, g.name, members);
 }
 
-static bool check_privilege(HANDLE token, const LUID& priv) {
-    nt_status status;
-    uint32_t retlen;
-    unique_ptr<uint8_t[]> privsbuf;
-
-    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
-                                     nullptr, 0, &retlen);
-    if (status != nt_status::BUFFER_TOO_SMALL) {
-        print_stderr("NtQueryInformationToken returned {}\n", status);
-        return false;
-    }
-
-    privsbuf.reset(new uint8_t[retlen]);
-    if (!privsbuf) {
-        print_stderr("new failed\n");
-        return false;
-    }
-
-    auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
-
-    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
-                                     &privs, retlen, &retlen);
-    if (!success(status)) {
-        print_stderr("NtQueryInformationToken returned {}\n", status);
-        return false;
-    }
-
-    for (size_t i = 0; i < privs.PrivilegeCount; i++) {
-        if (privs.Privileges[i].Luid.LowPart == priv.LowPart &&
-            privs.Privileges[i].Luid.HighPart == priv.HighPart) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
 static bool operator<(const LUID& luid1, const LUID& luid2) {
     if (luid1.HighPart < luid2.HighPart)
         return true;

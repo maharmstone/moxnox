@@ -365,6 +365,97 @@ static bool handle_query_request(servctl_client& c, span<const uint8_t> buf) {
     return true;
 }
 
+static bool send_service_not_running_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(service_not_running_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(service_not_running_reply*)replybuf.get();
+
+    reply.type = servctl_type::service_not_running_reply;
+
+    c.out.emplace_back(replybuf, sizeof(service_not_running_reply));
+
+    return true;
+}
+
+static bool send_stop_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(stop_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(stop_reply*)replybuf.get();
+
+    reply.type = servctl_type::stop_reply;
+
+    c.out.emplace_back(replybuf, sizeof(stop_reply));
+
+    return true;
+}
+
+static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+    nt_status status;
+    int sig;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    auto& req = *(stop_request*)buf.data();
+    auto name = string_view(req.name, buf.size() - offsetof(stop_request, name));
+
+    auto it = services.find(name);
+
+    if (it == services.end())
+        return send_no_such_service_reply(c);
+
+    auto& s = it->second;
+
+    if (s.status == service_status::running) {
+        PROCESS_BASIC_INFORMATION pbi;
+        uint32_t retlen;
+
+        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+                                           &pbi, sizeof(pbi), &retlen);
+        if (!success(status))
+            print_stderr("NtQueryInformationProcess returned {}\n", status);
+        else {
+            if (pbi.ExitStatus != nt_status::PENDING)
+                s.status = service_status::crashed;
+        }
+    }
+
+    if (s.status != service_status::running)
+        return send_service_not_running_reply(c);
+
+    sig = SIGTERM;
+
+    status = NtSetInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::MoxnoxSetPendingSignal,
+                                     &sig, sizeof(sig));
+    if (!success(status)) {
+        print_stderr("NtSetInformationProcess returned {}\n", status);
+        return false;
+    }
+
+    s.status = service_status::stopped;
+
+    return send_stop_reply(c);
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -502,6 +593,10 @@ unsigned int services_thread(void*) {
 
                             case query_request:
                                 okay = handle_query_request(c, span(buf, (size_t)ret));
+                                break;
+
+                            case stop_request:
+                                okay = handle_stop_request(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

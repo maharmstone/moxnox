@@ -57,6 +57,8 @@ nt_status create_process(u16string_view exe, u16string_view cmdline,
                          optional<HANDLE> orig_stdout, optional<HANDLE> orig_stderr,
                          unique_handle& proc, unique_handle& thread,
                          const unique_handle& token);
+export extern "C++"
+bool check_privilege(HANDLE token, const LUID& priv);
 
 // log.cpp
 export unsigned int log_thread(void*);

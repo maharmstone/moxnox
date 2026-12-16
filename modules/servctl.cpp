@@ -21,6 +21,9 @@ enum class servctl_type {
     query_request,
     query_reply,
     no_such_service_reply,
+    stop_request,
+    stop_reply,
+    service_not_running_reply,
 };
 
 struct servctl_msg {
@@ -57,6 +60,16 @@ struct query_reply : servctl_msg {
 };
 
 struct no_such_service_reply : servctl_msg {
+};
+
+struct stop_request : servctl_msg {
+    char name[];
+};
+
+struct stop_reply : servctl_msg {
+};
+
+struct service_not_running_reply : servctl_msg {
 };
 
 span<char> do_format_arg(span<char> sp, string_view, service_status arg) {

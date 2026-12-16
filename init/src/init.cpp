@@ -185,8 +185,8 @@ nt_status create_process(u16string_view exe, u16string_view cmdline,
 
     status = NtCreateProcess(&h, PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION |
                              PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_DUP_HANDLE |
-                             PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE,
-                             nullptr, NtCurrentProcess(), false, sect.get(),
+                             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE |
+                             SYNCHRONIZE, nullptr, NtCurrentProcess(), false, sect.get(),
                              0, token.get());
     if (!success(status))
         return status;
@@ -1525,6 +1525,43 @@ static string_view get_os_version() {
         sv = string_view(sv.data() + sp + 1, sv.size() - sp - 1);
 
     return sv;
+}
+
+bool check_privilege(HANDLE token, const LUID& priv) {
+    nt_status status;
+    uint32_t retlen;
+    unique_ptr<uint8_t[]> privsbuf;
+
+    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
+                                     nullptr, 0, &retlen);
+    if (status != nt_status::BUFFER_TOO_SMALL) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    privsbuf.reset(new uint8_t[retlen]);
+    if (!privsbuf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
+
+    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
+                                     &privs, retlen, &retlen);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    for (size_t i = 0; i < privs.PrivilegeCount; i++) {
+        if (privs.Privileges[i].Luid.LowPart == priv.LowPart &&
+            privs.Privileges[i].Luid.HighPart == priv.HighPart) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 int main(int argc, char** argv) {
