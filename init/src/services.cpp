@@ -427,51 +427,10 @@ static bool send_stop_reply(servctl_client& c) {
     return true;
 }
 
-static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
-    unique_handle caller_token;
+static bool stop_service(service& s) {
     nt_status status;
     LARGE_INTEGER timeout;
     int sig;
-
-    {
-        HANDLE h;
-        int len = sizeof(h);
-
-        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
-            return false;
-
-        caller_token.reset(h);
-    }
-
-    if (!check_privilege(caller_token.get(), tcb_privilege))
-        return false;
-
-    auto& req = *(stop_request*)buf.data();
-    auto name = string_view(req.name, buf.size() - offsetof(stop_request, name));
-
-    auto it = services.find(name);
-
-    if (it == services.end())
-        return send_no_such_service_reply(c);
-
-    auto& s = it->second;
-
-    if (s.status == service_status::running) {
-        PROCESS_BASIC_INFORMATION pbi;
-        uint32_t retlen;
-
-        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
-                                           &pbi, sizeof(pbi), &retlen);
-        if (!success(status))
-            print_stderr("NtQueryInformationProcess returned {}\n", status);
-        else {
-            if (pbi.ExitStatus != nt_status::PENDING)
-                s.status = service_status::crashed;
-        }
-    }
-
-    if (s.status != service_status::running)
-        return send_service_not_running_reply(c);
 
     sig = SIGTERM;
 
@@ -513,6 +472,56 @@ static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
             break;
         }
     }
+
+    return true;
+}
+
+static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+    nt_status status;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    auto& req = *(stop_request*)buf.data();
+    auto name = string_view(req.name, buf.size() - offsetof(stop_request, name));
+
+    auto it = services.find(name);
+
+    if (it == services.end())
+        return send_no_such_service_reply(c);
+
+    auto& s = it->second;
+
+    if (s.status == service_status::running) {
+        PROCESS_BASIC_INFORMATION pbi;
+        uint32_t retlen;
+
+        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+                                           &pbi, sizeof(pbi), &retlen);
+        if (!success(status))
+            print_stderr("NtQueryInformationProcess returned {}\n", status);
+        else {
+            if (pbi.ExitStatus != nt_status::PENDING)
+                s.status = service_status::crashed;
+        }
+    }
+
+    if (s.status != service_status::running)
+        return send_service_not_running_reply(c);
+
+    if (!stop_service(s))
+        return false;
 
     s.status = service_status::stopped;
 
@@ -832,6 +841,84 @@ static bool handle_add_request_daemon(servctl_client& c, span<const uint8_t> buf
     return send_add_reply(c);
 }
 
+static bool send_remove_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(remove_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(remove_reply*)replybuf.get();
+
+    reply.type = servctl_type::remove_reply;
+
+    c.out.emplace_back(replybuf, sizeof(remove_reply));
+
+    return true;
+}
+
+static bool handle_remove_request(servctl_client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+    nt_status status;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    auto& req = *(remove_request*)buf.data();
+    auto name = string_view(req.name, buf.size() - offsetof(remove_request, name));
+
+    auto it = services.find(name);
+
+    if (it == services.end())
+        return send_no_such_service_reply(c);
+
+    auto& s = it->second;
+
+    if (s.status == service_status::running) {
+        PROCESS_BASIC_INFORMATION pbi;
+        uint32_t retlen;
+
+        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+                                           &pbi, sizeof(pbi), &retlen);
+        if (!success(status))
+            print_stderr("NtQueryInformationProcess returned {}\n", status);
+        else {
+            if (pbi.ExitStatus != nt_status::PENDING)
+                s.status = service_status::crashed;
+        }
+    }
+
+    if (s.status == service_status::running) {
+        if (!stop_service(s))
+            return false;
+
+        s.status = service_status::stopped;
+    }
+
+    services.erase(it);
+
+    {
+        lock_guard lock(config_lock);
+
+        config_json["services"].erase(name);
+
+        if (!flush_config())
+            return false;
+    }
+
+    return send_remove_reply(c);
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -981,6 +1068,10 @@ unsigned int services_thread(void*) {
 
                             case add_request_daemon:
                                 okay = handle_add_request_daemon(c, span(buf, (size_t)ret));
+                                break;
+
+                            case remove_request:
+                                okay = handle_remove_request(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
