@@ -4,9 +4,11 @@
 #include <span>
 #include <vector>
 #include <memory>
+#include <optional>
 #include <sys/un.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <getopt.h>
 
 import nt;
 import print;
@@ -611,14 +613,288 @@ static int restart_service(const char* name) {
     return 0;
 }
 
+static int add_service(int argc, char** argv) {
+    static const string_view ADD_HELP = R"(Usage serv add [options] <SERVICE>
+
+Options:
+  -t, --type                  type (daemon)
+  -c, --command               command line
+  -e, --enabled               run by default on startup
+  -d, --disabled              do not run by default on startup
+  -i, --stdin                 stdin device
+  -o, --stdout                stdout device
+  -r, --stderr                stderr device
+  -p, --privilege             add privilege to service token
+  -h, --help                  print this help message
+)";
+
+    static const option options[] = {
+        { "type", required_argument, nullptr, 't' },
+        { "command", required_argument, nullptr, 'c' },
+        { "enabled", no_argument, nullptr, 'e' },
+        { "disabled", no_argument, nullptr, 'd' },
+        { "stdin", required_argument, nullptr, 'i' },
+        { "stdout", required_argument, nullptr, 'o' },
+        { "stderr", required_argument, nullptr, 'r' },
+        { "privilege", required_argument, nullptr, 'p' },
+        { "help", no_argument, nullptr, 'h' },
+        { nullptr, 0, nullptr, 0 }
+    };
+
+    unique_ptr<uint8_t[]> buf;
+    optional<bool> enabled;
+    string name, type, command, service_stdin, service_stdout, service_stderr;
+    vector<LUID> privs;
+    uint8_t reply[PAGE_SIZE];
+
+    while (true) {
+        int index;
+        auto c = getopt_long(argc, argv, "t:c:edi:o:r:p:h", options, &index);
+
+        if (c == -1)
+            break;
+
+        switch (c) {
+            case 'h': {
+                print_stderr("{}", ADD_HELP);
+                return 1;
+            }
+
+            case 't':
+                type = optarg;
+                break;
+
+            case 'c':
+                command = optarg;
+                break;
+
+            case 'e':
+                if (enabled.has_value() && !enabled.value()) {
+                    print_stderr("cannot specify both --enabled and --disabled\n");
+                    return 1;
+                }
+
+                enabled = true;
+                break;
+
+            case 'd':
+                if (enabled.has_value() && enabled.value()) {
+                    print_stderr("cannot specify both --enabled and --disabled\n");
+                    return 1;
+                }
+
+                enabled = false;
+                break;
+
+            case 'i':
+                service_stdin = optarg;
+                break;
+
+            case 'o':
+                service_stdout = optarg;
+                break;
+
+            case 'r':
+                service_stderr = optarg;
+                break;
+
+            case 'p': {
+                auto luid = lookup_privilege(optarg);
+
+                if (!luid.has_value()) {
+                    print_stderr("unknown privilege \"{}\"\n", optarg);
+                    return 1;
+                }
+
+                privs.push_back(luid.value());
+
+                break;
+            }
+
+            case '?':
+                return 1;
+        }
+    }
+
+    if (optind != argc)
+        name = argv[optind];
+
+    if (name.empty()) {
+        print_stderr("{}", ADD_HELP);
+        return 1;
+    }
+
+    if (type.empty()) {
+        print_stderr("service type not specified\n");
+        return 1;
+    }
+
+    if (type != "daemon") {
+        print_stderr("invalid type \"{}\"\n", type);
+        return 1;
+    }
+
+    if (command.empty()) {
+        print_stderr("command not specified\n");
+        return 1;
+    }
+
+    if (!enabled.has_value())
+        enabled = true;
+
+    if (!check_privilege()) {
+        print_stderr("must have TCB privilege\n");
+        return 1;
+    }
+
+    auto sock = open_socket();
+    if (!sock)
+        return 1;
+
+    // check name not duplicate
+
+    {
+        size_t len = offsetof(query_request, name) + name.size();
+
+        buf.reset(new uint8_t[len]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return 1;
+        }
+
+        auto& req = *(query_request*)buf.get();
+
+        req.type = servctl_type::query_request;
+        memcpy(req.name, name.data(), name.size());
+
+        if (auto ret = send(sock.get(), (char*)&req, (int)len, 0); ret < 0) {
+            print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+        if (bytes < 0) {
+            print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+            return 1;
+        }
+
+        if ((size_t)bytes < sizeof(servctl_msg)) {
+            print_stderr("received {} bytes, expected at least {}\n", bytes,
+                         sizeof(servctl_msg));
+            return 1;
+        }
+
+        auto& msg = *(servctl_msg*)reply;
+
+        if (msg.type == servctl_type::error) {
+            print_stderr("unspecified error\n");
+            return 1;
+        } else if (msg.type == servctl_type::query_reply_daemon) {
+            print_stderr("service already exists\n");
+            return 1;
+        } else if (msg.type != servctl_type::no_such_service_reply) {
+            print_stderr("received unexpected reply type\n");
+            return 1;
+        }
+    }
+
+    if (!privs.empty()) { // remove duplicate privileges
+        vector<LUID> privs2;
+
+        for (const auto& l : privs) {
+            bool found = false;
+
+            for (const auto& l2 : privs2) {
+                if (l2 == l) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+                privs2.push_back(l);
+        }
+
+        swap(privs2, privs);
+    }
+
+    size_t len = offsetof(add_request_daemon, buf) + name.size() + command.size() +
+                 service_stdin.size() + service_stdout.size() + service_stderr.size() +
+                 (privs.size() * sizeof(LUID));
+
+    buf.reset(new uint8_t[len]);
+    if (!buf) {
+        print_stderr("new failed\n");
+        return 1;
+    }
+
+    auto& req = *(add_request_daemon*)buf.get();
+
+    req.type = servctl_type::add_request_daemon;
+    req.enabled = enabled.value();
+    req.name_len = name.size();
+    req.command_len = command.size();
+    req.stdin_len = service_stdin.size();
+    req.stdout_len = service_stdout.size();
+    req.stderr_len = service_stderr.size();
+    req.num_privileges = privs.size();
+
+    auto ptr = req.buf;
+
+    memcpy(ptr, name.data(), name.size());
+    ptr += name.size();
+    memcpy(ptr, command.data(), command.size());
+    ptr += command.size();
+    memcpy(ptr, service_stdin.data(), service_stdin.size());
+    ptr += service_stdin.size();
+    memcpy(ptr, service_stdout.data(), service_stdout.size());
+    ptr += service_stdout.size();
+    memcpy(ptr, service_stderr.data(), service_stderr.size());
+    ptr += service_stderr.size();
+
+    memcpy(ptr, privs.data(), privs.size() * sizeof(LUID));
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)len, 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return 1;
+    }
+
+    auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+        return 1;
+    }
+
+    if ((size_t)bytes < sizeof(servctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     sizeof(servctl_msg));
+        return 1;
+    }
+
+    auto& msg = *(servctl_msg*)reply;
+
+    if (msg.type == servctl_type::error) {
+        print_stderr("unspecified error\n");
+        return 1;
+    } else if (msg.type != servctl_type::add_reply) {
+        print_stderr("received unexpected reply type\n");
+        return 1;
+    }
+
+    print("Added service {}.\n", name);
+
+    return 0;
+}
+
 static const string_view HELP_MESSAGE = R"(Usage: serv <command>
 
 Commands:
-  list              list all services
-  query <SERVICE>   show more details about a service
-  start <SERVICE>   start a service
-  stop <SERVICE>    stop a service
-  restart <SERVICE> restart a service
+  list                        list all services
+  query <SERVICE>             show more details about a service
+  start <SERVICE>             start a service
+  stop <SERVICE>              stop a service
+  restart <SERVICE>           restart a service
+  add [options] <SERVICE>     add a service
 )";
 
 int main(int argc, char** argv) {
@@ -657,7 +933,9 @@ int main(int argc, char** argv) {
         }
 
         return restart_service(argv[2]);
-    } else {
+    } else if (!strcmp(argv[1], "add"))
+        return add_service(argc - 1, argv + 1);
+    else {
         print_stderr("{}", HELP_MESSAGE);
         return 1;
     }

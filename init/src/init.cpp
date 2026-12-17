@@ -734,33 +734,6 @@ static unique_handle create_token() {
     return unique_handle{h};
 }
 
-static optional<LUID> lookup_privilege(string_view sv) {
-    if (sv == "create_token")
-        return create_token_privilege;
-    else if (sv == "tcb")
-        return tcb_privilege;
-    else if (sv == "system_time")
-        return system_time_privilege;
-    else if (sv == "backup")
-        return backup_privilege;
-    else if (sv == "restore")
-        return restore_privilege;
-    else if (sv == "shutdown")
-        return shutdown_privilege;
-    else if (sv == "debug")
-        return debug_privilege;
-    else if (sv == "logon")
-        return logon_privilege;
-    else if (sv == "trace")
-        return trace_privilege;
-    else if (sv == "mount")
-        return mount_privilege;
-    else if (sv == "create_global")
-        return create_global_privilege;
-
-    return nullopt;
-}
-
 static bool load_groups(const json& j, map<gid_t, vector<string>>& group_members) {
     auto gj = j.find("groups");
 
