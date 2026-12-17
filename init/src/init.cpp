@@ -101,7 +101,8 @@ static const string_view default_config = R"({
             ],
             "stdin": "/dev/null",
             "stdout": "/dev/null",
-            "stderr": "/dev/null"
+            "stderr": "/dev/null",
+            "type": "daemon"
         }
     }
 }
@@ -1074,6 +1075,7 @@ static bool load_services(const json& j) {
     for (const auto& el : sj->items()) {
         string command, service_stdin, service_stdout, service_stderr;
         bool enabled;
+        service_type type;
         vector<LUID> privs;
 
         const auto& name = el.key();
@@ -1084,22 +1086,22 @@ static bool load_services(const json& j) {
             return false;
         }
 
-        if (s.contains("command")) {
-            auto& v = s.at("command");
+        if (s.contains("type")) {
+            auto& v = s.at("type");
 
             if (v.type() != json::value_t::string) {
-                print_stderr("config data $.services[].command was not a string\n");
+                print_stderr("config data $.services[].type was not a string\n");
                 return false;
             }
 
-            command = (string)v;
-
-            if (command.empty()) {
-                print_stderr("config data $.services[].command was an empty string\n");
+            if ((string)v == "daemon")
+                type = service_type::daemon;
+            else {
+                print_stderr("config data $.services[].type was an unrecognized value\n");
                 return false;
             }
         } else {
-            print_stderr("config data $.services[].command missing\n");
+            print_stderr("config data $.services[].type missing\n");
             return false;
         }
 
@@ -1117,96 +1119,120 @@ static bool load_services(const json& j) {
             return false;
         }
 
-        if (s.contains("privileges")) {
-            auto& v = s.at("privileges");
+        switch (type) {
+            case service_type::daemon: {
+                if (s.contains("command")) {
+                    auto& v = s.at("command");
 
-            if (v.type() != json::value_t::array) {
-                print_stderr("config data $.services[].privileges was not an array\n");
-                return false;
-            }
+                    if (v.type() != json::value_t::string) {
+                        print_stderr("config data $.services[].command was not a string\n");
+                        return false;
+                    }
 
-            for (const auto& p : v) {
-                if (p.type() != json::value_t::string) {
-                    print_stderr("config data $.services[].privileges[] was not a string\n");
+                    command = (string)v;
+
+                    if (command.empty()) {
+                        print_stderr("config data $.services[].command was an empty string\n");
+                        return false;
+                    }
+                } else {
+                    print_stderr("config data $.services[].command missing\n");
                     return false;
                 }
 
-                auto priv = lookup_privilege((string)p);
-                if (!priv) {
-                    print_stderr("config data $.services[].privileges[] had unknown value \"{}\"\n", string_view((string)p));
-                    return false;
+                if (s.contains("privileges")) {
+                    auto& v = s.at("privileges");
+
+                    if (v.type() != json::value_t::array) {
+                        print_stderr("config data $.services[].privileges was not an array\n");
+                        return false;
+                    }
+
+                    for (const auto& p : v) {
+                        if (p.type() != json::value_t::string) {
+                            print_stderr("config data $.services[].privileges[] was not a string\n");
+                            return false;
+                        }
+
+                        auto priv = lookup_privilege((string)p);
+                        if (!priv) {
+                            print_stderr("config data $.services[].privileges[] had unknown value \"{}\"\n", string_view((string)p));
+                            return false;
+                        }
+
+                        for (size_t i = 0; i < privs.size(); i++) {
+                            if (privs[i].LowPart == priv->LowPart && privs[i].HighPart == priv->HighPart) {
+                                print_stderr("config data $.services[].privileges[] had duplicate value\n");
+                                return false;
+                            }
+                        }
+
+                        privs.emplace_back(*priv);
+                    }
                 }
 
-                for (size_t i = 0; i < privs.size(); i++) {
-                    if (privs[i].LowPart == priv->LowPart && privs[i].HighPart == priv->HighPart) {
-                        print_stderr("config data $.services[].privileges[] had duplicate value\n");
+                if (s.contains("stdin")) {
+                    auto& v = s.at("stdin");
+
+                    if (v.type() != json::value_t::string) {
+                        print_stderr("config data $.services[].stdin was not a string\n");
+                        return false;
+                    }
+
+                    service_stdin = (string)v;
+
+                    if (service_stdin.empty()) {
+                        print_stderr("config data $.services[].stdin was an empty string\n");
                         return false;
                     }
                 }
 
-                privs.emplace_back(*priv);
+                if (s.contains("stdout")) {
+                    auto& v = s.at("stdout");
+
+                    if (v.type() != json::value_t::string) {
+                        print_stderr("config data $.services[].stdout was not a string\n");
+                        return false;
+                    }
+
+                    service_stdout = (string)v;
+
+                    if (service_stdout.empty()) {
+                        print_stderr("config data $.services[].stdout was an empty string\n");
+                        return false;
+                    }
+                }
+
+                if (s.contains("stderr")) {
+                    auto& v = s.at("stderr");
+
+                    if (v.type() != json::value_t::string) {
+                        print_stderr("config data $.services[].stderr was not a string\n");
+                        return false;
+                    }
+
+                    service_stderr = (string)v;
+
+                    if (service_stderr.empty()) {
+                        print_stderr("config data $.services[].stderr was an empty string\n");
+                        return false;
+                    }
+                }
+
+                auto serv = service{
+                    .enabled = enabled,
+                    .type = type,
+                    .command = command,
+                    .privs = privs,
+                    .service_stdin = service_stdin,
+                    .service_stdout = service_stdout,
+                    .service_stderr = service_stderr,
+                    .proc = unique_handle{},
+                };
+
+                services.emplace(name, move(serv));
             }
         }
-
-        if (s.contains("stdin")) {
-            auto& v = s.at("stdin");
-
-            if (v.type() != json::value_t::string) {
-                print_stderr("config data $.services[].stdin was not a string\n");
-                return false;
-            }
-
-            service_stdin = (string)v;
-
-            if (service_stdin.empty()) {
-                print_stderr("config data $.services[].stdin was an empty string\n");
-                return false;
-            }
-        }
-
-        if (s.contains("stdout")) {
-            auto& v = s.at("stdout");
-
-            if (v.type() != json::value_t::string) {
-                print_stderr("config data $.services[].stdout was not a string\n");
-                return false;
-            }
-
-            service_stdout = (string)v;
-
-            if (service_stdout.empty()) {
-                print_stderr("config data $.services[].stdout was an empty string\n");
-                return false;
-            }
-        }
-
-        if (s.contains("stderr")) {
-            auto& v = s.at("stderr");
-
-            if (v.type() != json::value_t::string) {
-                print_stderr("config data $.services[].stderr was not a string\n");
-                return false;
-            }
-
-            service_stderr = (string)v;
-
-            if (service_stderr.empty()) {
-                print_stderr("config data $.services[].stderr was an empty string\n");
-                return false;
-            }
-        }
-
-        auto serv = service{
-            .command = command,
-            .enabled = enabled,
-            .privs = privs,
-            .service_stdin = service_stdin,
-            .service_stdout = service_stdout,
-            .service_stderr = service_stderr,
-            .proc = unique_handle{},
-        };
-
-        services.emplace(name, move(serv));
     }
 
     return true;

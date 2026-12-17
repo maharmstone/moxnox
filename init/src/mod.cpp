@@ -30,10 +30,15 @@ export struct group {
     vector<LUID> privs;
 };
 
+export enum class service_type {
+    daemon,
+};
+
 export struct service {
-    string command;
     service_status status = service_status::stopped;
     bool enabled;
+    service_type type;
+    string command;
     vector<LUID> privs;
     string service_stdin;
     string service_stdout;
