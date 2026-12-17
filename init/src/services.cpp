@@ -221,9 +221,145 @@ static bool start_service(service& serv, auto& error) {
             break;
         }
 
-        case service_type::mount:
-            error("FIXME - starting mount services");
-            return false;
+        case service_type::mount: {
+            nt_status status;
+            OBJECT_ATTRIBUTES oa;
+            UNICODE_STRING us;
+            IO_STATUS_BLOCK iosb;
+            unique_handle src, dir, vfsctl;
+            auto& peb = NtCurrentTeb()->ProcessEnvironmentBlock;
+
+            static constexpr u16string_view vfsctl_path = u"/dev/vfsctl";
+
+            memset(&oa, 0, sizeof(oa));
+            oa.Length = sizeof(OBJECT_ATTRIBUTES);
+            oa.ObjectName = &us;
+            oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
+
+            // FIXME - mount options
+
+            // open source
+
+            if (serv.mount.block_device != "none") {
+                unique_ptr<char16_t[]> u16;
+                HANDLE h;
+
+                auto u16len = utf8_to_utf16_len(serv.mount.block_device);
+
+                u16.reset(new char16_t[u16len]);
+                if (!u16) {
+                    error("new failed");
+                    return false;
+                }
+
+                utf8_to_utf16(span(u16.get(), u16len), serv.mount.block_device);
+
+                us.Length = us.MaximumLength = (uint16_t)(u16len * sizeof(char16_t));
+                us.Buffer = u16.get();
+
+                // FIXME - no FILE_WRITE_DATA if readonly mount
+                status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA, &oa,
+                                      &iosb, nullptr, 0,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                      FILE_OPEN, FILE_NON_DIRECTORY_FILE,
+                                      nullptr, 0);
+                if (success(status))
+                    src.reset(h);
+                else {
+                    error("NtCreateFile returned {} for {}", status,
+                          serv.mount.block_device);
+                    return false;
+                }
+            }
+
+            // open directory
+
+            {
+                unique_ptr<char16_t[]> u16;
+                HANDLE h;
+
+                auto u16len = utf8_to_utf16_len(serv.mount.directory);
+
+                u16.reset(new char16_t[u16len]);
+                if (!u16) {
+                    error("new failed");
+                    return false;
+                }
+
+                utf8_to_utf16(span(u16.get(), u16len), serv.mount.directory);
+
+                us.Length = us.MaximumLength = (uint16_t)(u16len * sizeof(char16_t));
+                us.Buffer = u16.get();
+
+                status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                                      FILE_DIRECTORY_FILE, nullptr, 0);
+                if (success(status))
+                    dir.reset(h);
+                else {
+                    error("NtCreateFile returned {} for {}", status,
+                          serv.mount.directory);
+                    return false;
+                }
+            }
+
+            // open /dev/vfsctl
+
+            {
+                HANDLE h;
+
+                us.Length = us.MaximumLength = vfsctl_path.size() * sizeof(char16_t);
+                us.Buffer = (char16_t*)vfsctl_path.data();
+
+                status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                                      0, nullptr, 0);
+                if (success(status))
+                    vfsctl.reset(h);
+                else {
+                    error("NtCreateFile returned {} for /dev/vfsctl", status);
+                    return false;
+                }
+            }
+
+            {
+                unique_ptr<uint8_t[]> buf;
+
+                size_t len = sizeof(MOXNOX_VFSCTL_MOUNT) + serv.mount.filesystem.size();
+
+                buf.reset(new uint8_t[len]);
+                if (!buf) {
+                    error("new failed");
+                    return false;
+                }
+
+                auto& m = *(MOXNOX_VFSCTL_MOUNT*)buf.get();
+
+                m.mount_type = sizeof(MOXNOX_VFSCTL_MOUNT);
+                m.source = serv.mount.block_device == "none" ? 0 : src.get();
+                m.directory = dir.get();
+                m.options = 0;
+
+                memcpy((char*)&m + m.mount_type, serv.mount.filesystem.data(),
+                       serv.mount.filesystem.size());
+
+                status = NtDeviceIoControlFile(vfsctl.get(), 0, nullptr, nullptr,
+                                               &iosb, IOCTL_MOXNOX_VFSCTL_MOUNT,
+                                               &m, (uint32_t)len, nullptr, 0);
+
+                if (status == nt_status::UNRECOGNIZED_VOLUME) {
+                    error("unrecognized volume");
+                    return false;
+                } else if (status == nt_status::FS_DRIVER_REQUIRED) {
+                    error("unknown filesystem type {}", serv.mount.filesystem);
+                    return false;
+                } else if (!success(status)) {
+                    error("IOCTL_MOXNOX_VFSCTL_MOUNT returned {}", status);
+                    return false;
+                }
+            }
+
+            serv.status = service_status::running;
+            break;
+        }
     }
 
     return true;
@@ -271,7 +407,10 @@ void start_services(string_view console_device) {
                 first = false;
             }
 
-            print("Starting {}...", name);
+            if (serv.type == service_type::mount)
+                print("Mounting {}...", serv.mount.directory);
+            else
+                print("Starting {}...", name);
 
             if (should_skip(serv, console_device))
                 print("\e[9999C\e[10D[ skipped ]\n");
