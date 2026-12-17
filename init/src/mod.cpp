@@ -3,7 +3,7 @@ module;
 #include <string>
 #include <vector>
 #include <map>
-#include <nlohmann/json.hpp>
+#include <mutex>
 
 export module init;
 
@@ -12,7 +12,6 @@ import unique_handle;
 import servctl;
 
 using namespace std;
-using nlohmann::json;
 
 export struct user {
     string name;
@@ -51,9 +50,9 @@ export map<uid_t, user> users;
 export map<gid_t, group> groups;
 export map<string, uid_t, less<>> user_lookup;
 export map<string, gid_t, less<>> group_lookup;
-export json config_json, secrets_json;
 export map<string, service, less<>> services;
 export span<char16_t> environment;
+export mutex config_lock;
 
 // init.cpp
 export extern "C++"
@@ -62,10 +61,9 @@ nt_status create_process(u16string_view exe, u16string_view cmdline,
                          optional<HANDLE> orig_stdout, optional<HANDLE> orig_stderr,
                          unique_handle& proc, unique_handle& thread,
                          const unique_handle& token);
-export extern "C++"
-bool check_privilege(HANDLE token, const LUID& priv);
-export extern "C++"
-bool is_valid_utf8(string_view s);
+export extern "C++" bool check_privilege(HANDLE token, const LUID& priv);
+export extern "C++" bool is_valid_utf8(string_view s);
+export extern "C++" bool flush_config();
 
 // log.cpp
 export unsigned int log_thread(void*);

@@ -137,6 +137,33 @@ constexpr optional<LUID> lookup_privilege(string_view sv) {
     return nullopt;
 }
 
+constexpr string_view privilege_to_string_view(const LUID& priv) {
+    if (priv == create_token_privilege)
+        return "create_token";
+    else if (priv == tcb_privilege)
+        return "tcb";
+    else if (priv == system_time_privilege)
+        return "system_time";
+    else if (priv == backup_privilege)
+        return "backup";
+    else if (priv == restore_privilege)
+        return "restore";
+    else if (priv == shutdown_privilege)
+        return "shutdown";
+    else if (priv == debug_privilege)
+        return "debug";
+    else if (priv == create_global_privilege)
+        return "create_global";
+    else if (priv == logon_privilege)
+        return "logon";
+    else if (priv == trace_privilege)
+        return "trace";
+    else if (priv == mount_privilege)
+        return "mount";
+
+    return "";
+}
+
 enum class secctl_type {
     error,
     getpwnam_request,

@@ -6,12 +6,14 @@ module;
 #include <optional>
 #include <vector>
 #include <list>
+#include <mutex>
 #include <string.h>
 #include <sys/un.h>
 #include <sys/stat.h>
 #include <poll.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <nlohmann/json.hpp>
 
 module init;
 
@@ -29,6 +31,10 @@ import pagesize;
 import errno;
 
 using namespace std;
+using nlohmann::json;
+
+// init.cpp
+extern "C++" json config_json;
 
 static const unsigned int SYSTEM_TIME_RESOLUTION = 10000000; // 100ns
 
@@ -787,7 +793,41 @@ static bool handle_add_request_daemon(servctl_client& c, span<const uint8_t> buf
 
     services.emplace(name, move(serv));
 
-    // FIXME - update config
+    // update config_json
+
+    json service_json = {
+        {"type", "daemon"},
+        {"command", command},
+        {"enabled", req.enabled},
+    };
+
+    if (!service_stdin.empty())
+        service_json["stdin"] = service_stdin;
+
+    if (!service_stdout.empty())
+        service_json["stdout"] = service_stdout;
+
+    if (!service_stderr.empty())
+        service_json["stderr"] = service_stderr;
+
+    if (!privs.empty()) {
+        auto arr = json::array();
+
+        for (const auto& priv : privs) {
+            arr.push_back(privilege_to_string_view(priv));
+        }
+
+        service_json["privileges"] = arr;
+    }
+
+    {
+        lock_guard lock(config_lock);
+
+        config_json["services"].emplace(name, service_json);
+
+        if (!flush_config())
+            return false;
+    }
 
     return send_add_reply(c);
 }
@@ -850,7 +890,7 @@ unsigned int services_thread(void*) {
     name.sun_family = AF_UNIX;
     strcpy(name.sun_path, SERVCTL_SOCKET_PATH);
 
-    if (auto ret = bind(sock.get(), (sockaddr*)&name, sizeof(name))) {
+    if (auto ret = ::bind(sock.get(), (sockaddr*)&name, sizeof(name))) {
         print_stderr("bind returned {} (errno {})\n", ret,
                      errno_to_string_view(*_errno()));
         NtSetEvent(services_thread_started_event.get(), nullptr);

@@ -15,6 +15,8 @@ module;
 #include <set>
 #include <utility>
 #include <optional>
+#include <mutex>
+#include <nlohmann/json.hpp>
 
 module init;
 
@@ -30,12 +32,16 @@ import ucrtbase;
 import errno;
 
 using namespace std;
+using nlohmann::json;
 
 static const uid_t MIN_USER_UID = 1000;
 static const uid_t MAX_USER_UID = 100000;
 
 static const gid_t MIN_USER_GID = 1000;
 static const gid_t MAX_USER_GID = 100000;
+
+// init.cpp
+extern "C++" json config_json, secrets_json;
 
 struct out_msg {
     out_msg(unique_ptr<uint8_t[]>& data, size_t len) : data(move(data)), len(len) { }
@@ -932,130 +938,6 @@ static bool send_adduser_reply(client& c, uid_t uid) {
     return true;
 }
 
-static bool flush_config() {
-    nt_status status;
-    OBJECT_ATTRIBUTES oa;
-    IO_STATUS_BLOCK iosb;
-    UNICODE_STRING us;
-    unique_handle file;
-
-    static const u16string_view config_file = u"/etc/config";
-    static const u16string_view config_file_new = u"/etc/config.new";
-    static const u16string_view config_file_backup = u"/etc/config.backup";
-
-    auto data = config_json.dump(4, ' ', false, json::error_handler_t::replace);
-
-    us.Length = us.MaximumLength = (uint16_t)(config_file_new.size() * sizeof(char16_t));
-    us.Buffer = (char16_t*)config_file_new.data();
-
-    memset(&oa, 0, sizeof(oa));
-    oa.Length = sizeof(OBJECT_ATTRIBUTES);
-    oa.ObjectName = &us;
-
-    // create new file
-
-    {
-        HANDLE h;
-
-        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | DELETE | SYNCHRONIZE,
-                              &oa, &iosb, nullptr, 0, FILE_SHARE_READ,
-                              FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
-        if (!success(status)) {
-            print_stderr("NtCreateFile returned {} for {}\n", status,
-                         config_file_new);
-            return false;
-        }
-
-        file.reset(h);
-    }
-
-    // write into new file
-
-    auto sv = string_view(data);
-
-    while (!sv.empty()) {
-        status = NtWriteFile(file.get(), 0, nullptr, nullptr, &iosb, sv.data(),
-                             (uint32_t)sv.size(), nullptr, nullptr);
-        if (!success(status)) {
-            print_stderr("NtWriteFile returned {} while writing to {}\n",
-                         status, config_file_new);
-            return false;
-        }
-
-        if (iosb.Information == sv.size())
-            break;
-
-        sv = string_view(sv.data() + iosb.Information,
-                         sv.size() - iosb.Information);
-    }
-
-    // FIXME - fsync
-
-    // rename /etc/config to /etc/config.backup
-
-    {
-        unique_ptr<uint8_t[]> buf;
-
-        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (config_file_backup.size() * sizeof(char16_t));
-
-        buf.reset(new uint8_t[len]);
-        if (!buf) {
-            print_stderr("new failed\n");
-            return false;
-        }
-
-        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
-
-        fri.ReplaceIfExists = true;
-        fri.RootDirectory = 0;
-        fri.FileNameLength = (uint32_t)(config_file_backup.size() * sizeof(char16_t));
-        memcpy(fri.FileName, config_file_backup.data(),
-               config_file_backup.size() * sizeof(char16_t));
-
-        status = NtSetInformationFile(config_file_handle.get(), &iosb, &fri, (uint32_t)len,
-                                      FILE_INFORMATION_CLASS::RenameInformation);
-        if (!success(status)) {
-            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
-                         status, config_file, config_file_backup);
-            return false;
-        }
-    }
-
-    // rename /etc/config.new to /etc/config
-
-    {
-        unique_ptr<uint8_t[]> buf;
-
-        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (config_file.size() * sizeof(char16_t));
-
-        buf.reset(new uint8_t[len]);
-        if (!buf) {
-            print_stderr("new failed\n");
-            return false;
-        }
-
-        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
-
-        fri.ReplaceIfExists = true;
-        fri.RootDirectory = 0;
-        fri.FileNameLength = (uint32_t)(config_file.size() * sizeof(char16_t));
-        memcpy(fri.FileName, config_file.data(),
-               config_file.size() * sizeof(char16_t));
-
-        status = NtSetInformationFile(file.get(), &iosb, &fri, (uint32_t)len,
-                                      FILE_INFORMATION_CLASS::RenameInformation);
-        if (!success(status)) {
-            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
-                         status, config_file_new, config_file);
-            return false;
-        }
-    }
-
-    swap(config_file_handle, file);
-
-    return true;
-}
-
 static bool handle_adduser(client& c, span<const uint8_t> buf) {
     unique_handle caller_token;
     user u;
@@ -1154,17 +1036,21 @@ static bool handle_adduser(client& c, span<const uint8_t> buf) {
         {"uid", uid}
     };
 
-    config_json["users"].push_back(user_json);
+    {
+        lock_guard lock(config_lock);
 
-    for (auto& ug : config_json["groups"]) {
-        if (ug["gid"] == req.gid) {
-            ug["members"].push_back(name);
-            break;
+        config_json["users"].push_back(user_json);
+
+        for (auto& ug : config_json["groups"]) {
+            if (ug["gid"] == req.gid) {
+                ug["members"].push_back(name);
+                break;
+            }
         }
-    }
 
-    if (!flush_config())
-        return false;
+        if (!flush_config())
+            return false;
+    }
 
     return send_adduser_reply(c, uid);
 }
@@ -1364,42 +1250,51 @@ static bool handle_deluser(client& c, span<const uint8_t> buf) {
 
     user_lookup.erase(u.name);
 
-    // remove from members in group JSON
+    {
+        lock_guard lock(config_lock);
 
-    for (auto& gj : config_json["groups"]) {
-        auto gid = (gid_t)gj["gid"];
+        // remove from members in group JSON
 
-        bool found = false;
-        for (auto gid2 : u.groups) {
-            if (gid2 == gid) {
-                found = true;
+        for (auto& gj : config_json["groups"]) {
+            auto gid = (gid_t)gj["gid"];
+
+            bool found = false;
+            for (auto gid2 : u.groups) {
+                if (gid2 == gid) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (found) {
+                auto& m = gj["members"];
+
+                for (auto it = m.begin(); it != m.end(); it++) {
+                    if ((string)*it == u.name) {
+                        m.erase(it);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // remove from users in JSON
+
+        auto& uj = config_json["users"];
+        for (auto it = uj.begin(); it != uj.end(); it++) {
+            auto& j = *it;
+
+            if ((uid_t)j["uid"] == req.uid) {
+                uj.erase(it);
                 break;
             }
         }
 
-        if (found) {
-            auto& m = gj["members"];
-
-            for (auto it = m.begin(); it != m.end(); it++) {
-                if ((string)*it == u.name) {
-                    m.erase(it);
-                    break;
-                }
-            }
-        }
+        if (!flush_config())
+            return false;
     }
 
-    // remove from users in JSON
-
-    auto& uj = config_json["users"];
-    for (auto it = uj.begin(); it != uj.end(); it++) {
-        auto& j = *it;
-
-        if ((uid_t)j["uid"] == req.uid) {
-            uj.erase(it);
-            break;
-        }
-    }
+    users.erase(req.uid);
 
     if (auto pj = secrets_json.find("passwords"); pj != secrets_json.end()) {
         if (auto j = pj->find(u.name); j != pj->end()) {
@@ -1409,11 +1304,6 @@ static bool handle_deluser(client& c, span<const uint8_t> buf) {
                 return false;
         }
     }
-
-    users.erase(req.uid);
-
-    if (!flush_config())
-        return false;
 
     return send_deluser_reply(c);
 }
@@ -1718,10 +1608,14 @@ static bool handle_addgroup(client& c, span<const uint8_t> buf) {
         {"gid", gid}
     };
 
-    config_json["groups"].push_back(group_json);
+    {
+        lock_guard lock(config_lock);
 
-    if (!flush_config())
-        return false;
+        config_json["groups"].push_back(group_json);
+
+        if (!flush_config())
+            return false;
+    }
 
     return send_addgroup_reply(c, gid);
 }
@@ -1792,20 +1686,24 @@ static bool handle_delgroup(client& c, span<const uint8_t> buf) {
 
     // remove from groups in JSON
 
-    auto& gj = config_json["groups"];
-    for (auto it = gj.begin(); it != gj.end(); it++) {
-        auto& j = *it;
+    {
+        lock_guard lock(config_lock);
 
-        if ((gid_t)j["gid"] == req.gid) {
-            gj.erase(it);
-            break;
+        auto& gj = config_json["groups"];
+        for (auto it = gj.begin(); it != gj.end(); it++) {
+            auto& j = *it;
+
+            if ((gid_t)j["gid"] == req.gid) {
+                gj.erase(it);
+                break;
+            }
         }
+
+        groups.erase(req.gid);
+
+        if (!flush_config())
+            return false;
     }
-
-    groups.erase(req.gid);
-
-    if (!flush_config())
-        return false;
 
     return send_delgroup_reply(c);
 }
@@ -1867,15 +1765,19 @@ static bool handle_add_user_to_group(client& c, span<const uint8_t> buf) {
     u.groups.push_back(req.gid);
     g.members.push_back(req.uid);
 
-    for (auto& ug : config_json["groups"]) {
-        if (ug["gid"] == req.gid) {
-            ug["members"].push_back(u.name);
-            break;
-        }
-    }
+    {
+        lock_guard lock(config_lock);
 
-    if (!flush_config())
-        return false;
+        for (auto& ug : config_json["groups"]) {
+            if (ug["gid"] == req.gid) {
+                ug["members"].push_back(u.name);
+                break;
+            }
+        }
+
+        if (!flush_config())
+            return false;
+    }
 
     return send_add_user_to_group_reply(c);
 }
@@ -1957,23 +1859,27 @@ static bool handle_remove_user_from_group(client& c, span<const uint8_t> buf) {
         }
     }
 
-    for (auto& ug : config_json["groups"]) {
-        if (ug["gid"] == req.gid) {
-            auto& mem = ug["members"];
+    {
+        lock_guard lock(config_lock);
 
-            for (auto it = mem.begin(); it != mem.end(); it++) {
-                if (*it == u.name) {
-                    mem.erase(it);
-                    break;
+        for (auto& ug : config_json["groups"]) {
+            if (ug["gid"] == req.gid) {
+                auto& mem = ug["members"];
+
+                for (auto it = mem.begin(); it != mem.end(); it++) {
+                    if (*it == u.name) {
+                        mem.erase(it);
+                        break;
+                    }
                 }
+
+                break;
             }
-
-            break;
         }
-    }
 
-    if (!flush_config())
-        return false;
+        if (!flush_config())
+            return false;
+    }
 
     return send_remove_user_from_group_reply(c);
 }
@@ -2036,7 +1942,7 @@ unsigned int security_thread(void*) {
     name.sun_family = AF_UNIX;
     strcpy(name.sun_path, SECCTL_SOCKET_PATH);
 
-    if (auto ret = bind(sock.get(), (sockaddr*)&name, sizeof(name))) {
+    if (auto ret = ::bind(sock.get(), (sockaddr*)&name, sizeof(name))) {
         print_stderr("bind returned {} (errno {})\n", ret,
                      errno_to_string_view(*_errno()));
         NtSetEvent(security_thread_started_event.get(), nullptr);

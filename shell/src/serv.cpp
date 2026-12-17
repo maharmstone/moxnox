@@ -233,28 +233,10 @@ static int list_services() {
 }
 
 static void print_privilege(const LUID& priv) {
-    if (priv == create_token_privilege)
-        print("create_token");
-    else if (priv == tcb_privilege)
-        print("tcb");
-    else if (priv == system_time_privilege)
-        print("system_time");
-    else if (priv == backup_privilege)
-        print("backup");
-    else if (priv == restore_privilege)
-        print("restore");
-    else if (priv == shutdown_privilege)
-        print("shutdown");
-    else if (priv == debug_privilege)
-        print("debug");
-    else if (priv == create_global_privilege)
-        print("create_global");
-    else if (priv == logon_privilege)
-        print("logon");
-    else if (priv == trace_privilege)
-        print("trace");
-    else if (priv == mount_privilege)
-        print("mount");
+    auto sv = privilege_to_string_view(priv);
+
+    if (!sv.empty())
+        print("{}", sv);
     else
         print("{}", priv);
 }

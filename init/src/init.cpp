@@ -33,6 +33,8 @@ import errno;
 
 static unique_handle token;
 
+json config_json, secrets_json;
+
 static const string_view default_config = R"({
     "groups": [
         {
@@ -1619,6 +1621,130 @@ bool is_valid_utf8(string_view s) {
         } else
             return false;
     }
+
+    return true;
+}
+
+bool flush_config() {
+    nt_status status;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    UNICODE_STRING us;
+    unique_handle file;
+
+    static const u16string_view config_file = u"/etc/config";
+    static const u16string_view config_file_new = u"/etc/config.new";
+    static const u16string_view config_file_backup = u"/etc/config.backup";
+
+    auto data = config_json.dump(4, ' ', false, json::error_handler_t::replace);
+
+    us.Length = us.MaximumLength = (uint16_t)(config_file_new.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)config_file_new.data();
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(OBJECT_ATTRIBUTES);
+    oa.ObjectName = &us;
+
+    // create new file
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | DELETE | SYNCHRONIZE,
+                              &oa, &iosb, nullptr, 0, FILE_SHARE_READ,
+                              FILE_OVERWRITE_IF, FILE_SYNCHRONOUS_IO_ALERT, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status,
+                         config_file_new);
+            return false;
+        }
+
+        file.reset(h);
+    }
+
+    // write into new file
+
+    auto sv = string_view(data);
+
+    while (!sv.empty()) {
+        status = NtWriteFile(file.get(), 0, nullptr, nullptr, &iosb, sv.data(),
+                             (uint32_t)sv.size(), nullptr, nullptr);
+        if (!success(status)) {
+            print_stderr("NtWriteFile returned {} while writing to {}\n",
+                         status, config_file_new);
+            return false;
+        }
+
+        if (iosb.Information == sv.size())
+            break;
+
+        sv = string_view(sv.data() + iosb.Information,
+                         sv.size() - iosb.Information);
+    }
+
+    // FIXME - fsync
+
+    // rename /etc/config to /etc/config.backup
+
+    {
+        unique_ptr<uint8_t[]> buf;
+
+        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (config_file_backup.size() * sizeof(char16_t));
+
+        buf.reset(new uint8_t[len]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return false;
+        }
+
+        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
+
+        fri.ReplaceIfExists = true;
+        fri.RootDirectory = 0;
+        fri.FileNameLength = (uint32_t)(config_file_backup.size() * sizeof(char16_t));
+        memcpy(fri.FileName, config_file_backup.data(),
+               config_file_backup.size() * sizeof(char16_t));
+
+        status = NtSetInformationFile(config_file_handle.get(), &iosb, &fri, (uint32_t)len,
+                                      FILE_INFORMATION_CLASS::RenameInformation);
+        if (!success(status)) {
+            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
+                         status, config_file, config_file_backup);
+            return false;
+        }
+    }
+
+    // rename /etc/config.new to /etc/config
+
+    {
+        unique_ptr<uint8_t[]> buf;
+
+        auto len = offsetof(FILE_RENAME_INFORMATION, FileName) + (config_file.size() * sizeof(char16_t));
+
+        buf.reset(new uint8_t[len]);
+        if (!buf) {
+            print_stderr("new failed\n");
+            return false;
+        }
+
+        auto& fri = *(FILE_RENAME_INFORMATION*)buf.get();
+
+        fri.ReplaceIfExists = true;
+        fri.RootDirectory = 0;
+        fri.FileNameLength = (uint32_t)(config_file.size() * sizeof(char16_t));
+        memcpy(fri.FileName, config_file.data(),
+               config_file.size() * sizeof(char16_t));
+
+        status = NtSetInformationFile(file.get(), &iosb, &fri, (uint32_t)len,
+                                      FILE_INFORMATION_CLASS::RenameInformation);
+        if (!success(status)) {
+            print_stderr("NtSetInformationFile returned {} when renaming {} to {}\n",
+                         status, config_file_new, config_file);
+            return false;
+        }
+    }
+
+    swap(config_file_handle, file);
 
     return true;
 }
