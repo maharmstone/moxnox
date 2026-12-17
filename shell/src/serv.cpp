@@ -5,6 +5,7 @@
 #include <vector>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <sys/un.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -181,7 +182,7 @@ static int list_services() {
         } else if (msg.type == servctl_type::no_such_service_reply) {
             print_stderr("no such service\n");
             return 1;
-        } else if (msg.type != servctl_type::query_reply_daemon) {
+        } else if (msg.type != servctl_type::query_reply_daemon && msg.type != servctl_type::query_reply_mount) {
             print_stderr("received unexpected reply type\n");
             return 1;
         }
@@ -287,65 +288,114 @@ static int query_service(const char* name) {
     } else if (msg.type == servctl_type::no_such_service_reply) {
         print_stderr("no such service\n");
         return 1;
-    } else if (msg.type != servctl_type::query_reply_daemon) {
+    } else if (msg.type != servctl_type::query_reply_daemon && msg.type != servctl_type::query_reply_mount) {
         print_stderr("received unexpected reply type\n");
         return 1;
     }
 
-    auto& msg2 = *(query_reply_daemon*)reply;
+    auto& base = *(query_reply_base*)reply;
 
-    if ((size_t)bytes < offsetof(query_reply_daemon, buf)) {
+    if ((size_t)bytes < sizeof(query_reply_base)) {
         print_stderr("received {} bytes, expected at least {}\n", bytes,
-                     offsetof(query_reply_daemon, buf));
+                     sizeof(query_reply_base));
         return 1;
     }
-
-    auto exp_len = offsetof(query_reply_daemon, buf) + msg2.command_len +
-                   msg2.stdin_len + msg2.stdout_len + msg2.stderr_len +
-                   (sizeof(LUID) * msg2.num_privileges);
-
-    if ((size_t)bytes < exp_len) {
-        print_stderr("received {} bytes, expected {}\n", bytes, exp_len);
-        return 1;
-    }
-
-    auto command = string_view(msg2.buf, msg2.command_len);
-    auto service_stdin = string_view(msg2.buf + msg2.command_len, msg2.stdin_len);
-    auto service_stdout = string_view(msg2.buf + msg2.command_len + msg2.stdin_len,
-                                      msg2.stdout_len);
-    auto service_stderr = string_view(msg2.buf + msg2.command_len + msg2.stdin_len + msg2.stdout_len,
-                                      msg2.stderr_len);
-    auto privs = span<LUID>((LUID*)(msg2.buf + msg2.command_len + msg2.stdin_len + msg2.stdout_len + msg2.stderr_len),
-                            msg2.num_privileges);
 
     print("Name: {}\n", sv);
-    print("Status: {}\n", msg2.status);
-    print("Enabled: {}\n", msg2.enabled ? "true" : "false");
-    print("Command: {}\n", command);
+    print("Status: {}\n", base.status);
+    print("Enabled: {}\n", base.enabled ? "true" : "false");
 
-    if (!service_stdin.empty())
-        print("Stdin: {}\n", service_stdin);
+    switch (msg.type) {
+        case servctl_type::query_reply_daemon: {
+            auto& msg2 = *(query_reply_daemon*)reply;
 
-    if (!service_stdout.empty())
-        print("Stdout: {}\n", service_stdout);
+            if ((size_t)bytes < offsetof(query_reply_daemon, buf)) {
+                print_stderr("received {} bytes, expected at least {}\n", bytes,
+                             offsetof(query_reply_daemon, buf));
+                return 1;
+            }
 
-    if (!service_stderr.empty())
-        print("Stderr: {}\n", service_stderr);
+            auto exp_len = offsetof(query_reply_daemon, buf) + msg2.command_len +
+                           msg2.stdin_len + msg2.stdout_len + msg2.stderr_len +
+                           (sizeof(LUID) * msg2.num_privileges);
 
-    if (!privs.empty()) {
-        bool first = true;
+            if ((size_t)bytes < exp_len) {
+                print_stderr("received {} bytes, expected {}\n", bytes, exp_len);
+                return 1;
+            }
 
-        print("Privileges: ");
+            auto command = string_view(msg2.buf, msg2.command_len);
+            auto service_stdin = string_view(msg2.buf + msg2.command_len, msg2.stdin_len);
+            auto service_stdout = string_view(msg2.buf + msg2.command_len + msg2.stdin_len,
+                                              msg2.stdout_len);
+            auto service_stderr = string_view(msg2.buf + msg2.command_len + msg2.stdin_len + msg2.stdout_len,
+                                              msg2.stderr_len);
+            auto privs = span<LUID>((LUID*)(msg2.buf + msg2.command_len + msg2.stdin_len + msg2.stdout_len + msg2.stderr_len),
+                                    msg2.num_privileges);
 
-        for (const auto& p : privs) {
-            if (!first)
-                print(", ");
+            print("Type: daemon\n");
+            print("Command: {}\n", command);
 
-            print_privilege(p);
-            first = false;
+            if (!service_stdin.empty())
+                print("Stdin: {}\n", service_stdin);
+
+            if (!service_stdout.empty())
+                print("Stdout: {}\n", service_stdout);
+
+            if (!service_stderr.empty())
+                print("Stderr: {}\n", service_stderr);
+
+            if (!privs.empty()) {
+                bool first = true;
+
+                print("Privileges: ");
+
+                for (const auto& p : privs) {
+                    if (!first)
+                        print(", ");
+
+                    print_privilege(p);
+                    first = false;
+                }
+
+                print("\n");
+            }
+
+            break;
         }
 
-        print("\n");
+        case servctl_type::query_reply_mount: {
+            auto& msg2 = *(query_reply_mount*)reply;
+
+            if ((size_t)bytes < offsetof(query_reply_mount, buf)) {
+                print_stderr("received {} bytes, expected at least {}\n", bytes,
+                            offsetof(query_reply_mount, buf));
+                return 1;
+            }
+
+            auto exp_len = offsetof(query_reply_mount, buf) + msg2.block_device_len +
+                           msg2.directory_len + msg2.filesystem_len;
+
+            if ((size_t)bytes < exp_len) {
+                print_stderr("received {} bytes, expected {}\n", bytes, exp_len);
+                return 1;
+            }
+
+            auto block_device = string_view(msg2.buf, msg2.block_device_len);
+            auto directory = string_view(msg2.buf + msg2.block_device_len, msg2.directory_len);
+            auto filesystem = string_view(msg2.buf + msg2.block_device_len + msg2.directory_len,
+                                          msg2.filesystem_len);
+
+            print("Type: mount\n");
+            print("Block device: {}\n", block_device);
+            print("Directory: {}\n", directory);
+            print("Filesystem: {}\n", filesystem);
+
+            break;
+        }
+
+        default:
+            unreachable();
     }
 
     return 0;
