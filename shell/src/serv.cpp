@@ -179,16 +179,16 @@ static int list_services() {
         } else if (msg.type == servctl_type::no_such_service_reply) {
             print_stderr("no such service\n");
             return 1;
-        } else if (msg.type != servctl_type::query_reply) {
+        } else if (msg.type != servctl_type::query_reply_daemon) {
             print_stderr("received unexpected reply type\n");
             return 1;
         }
 
-        auto& msg2 = *(query_reply*)reply;
+        auto& msg2 = *(query_reply_base*)reply;
 
-        if ((size_t)bytes < offsetof(query_reply, buf)) {
+        if ((size_t)bytes < sizeof(query_reply_base)) {
             print_stderr("received {} bytes, expected at least {}\n", bytes,
-                         offsetof(query_reply, buf));
+                         sizeof(query_reply_base));
             return 1;
         }
 
@@ -303,20 +303,20 @@ static int query_service(const char* name) {
     } else if (msg.type == servctl_type::no_such_service_reply) {
         print_stderr("no such service\n");
         return 1;
-    } else if (msg.type != servctl_type::query_reply) {
+    } else if (msg.type != servctl_type::query_reply_daemon) {
         print_stderr("received unexpected reply type\n");
         return 1;
     }
 
-    auto& msg2 = *(query_reply*)reply;
+    auto& msg2 = *(query_reply_daemon*)reply;
 
-    if ((size_t)bytes < offsetof(query_reply, buf)) {
+    if ((size_t)bytes < offsetof(query_reply_daemon, buf)) {
         print_stderr("received {} bytes, expected at least {}\n", bytes,
-                     offsetof(query_reply, buf));
+                     offsetof(query_reply_daemon, buf));
         return 1;
     }
 
-    auto exp_len = offsetof(query_reply, buf) + msg2.command_len +
+    auto exp_len = offsetof(query_reply_daemon, buf) + msg2.command_len +
                    msg2.stdin_len + msg2.stdout_len + msg2.stderr_len +
                    (sizeof(LUID) * msg2.num_privileges);
 

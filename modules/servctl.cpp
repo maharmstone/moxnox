@@ -19,7 +19,7 @@ enum class servctl_type {
     list_request,
     list_reply,
     query_request,
-    query_reply,
+    query_reply_daemon,
     no_such_service_reply,
     stop_request,
     stop_reply,
@@ -52,9 +52,12 @@ enum class service_status {
     crashed,
 };
 
-struct query_reply : servctl_msg {
+struct query_reply_base : servctl_msg {
     service_status status;
     bool enabled;
+};
+
+struct query_reply_daemon : query_reply_base {
     size_t command_len;
     size_t stdin_len;
     size_t stdout_len;

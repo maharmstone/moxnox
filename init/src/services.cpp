@@ -347,38 +347,44 @@ static bool handle_query_request(servctl_client& c, span<const uint8_t> buf) {
         }
     }
 
-    size_t len = offsetof(query_reply, buf) + s.command.size() +
-                 s.service_stdin.size() + s.service_stdout.size() +
-                 s.service_stderr.size() + (s.privs.size() * sizeof(LUID));
+    switch (s.type) {
+        case service_type::daemon: {
+            size_t len = offsetof(query_reply_daemon, buf) + s.command.size() +
+                         s.service_stdin.size() + s.service_stdout.size() +
+                         s.service_stderr.size() + (s.privs.size() * sizeof(LUID));
 
-    replybuf.reset(new uint8_t[len]);
-    if (!replybuf)
-        return false;
+            replybuf.reset(new uint8_t[len]);
+            if (!replybuf)
+                return false;
 
-    auto& reply = *(query_reply*)replybuf.get();
+            auto& reply = *(query_reply_daemon*)replybuf.get();
 
-    reply.type = servctl_type::query_reply;
-    reply.status = s.status;
-    reply.enabled = s.enabled;
-    reply.command_len = s.command.size();
-    reply.stdin_len = s.service_stdin.size();
-    reply.stdout_len = s.service_stdout.size();
-    reply.stderr_len = s.service_stderr.size();
-    reply.num_privileges = s.privs.size();
+            reply.type = servctl_type::query_reply_daemon;
+            reply.status = s.status;
+            reply.enabled = s.enabled;
+            reply.command_len = s.command.size();
+            reply.stdin_len = s.service_stdin.size();
+            reply.stdout_len = s.service_stdout.size();
+            reply.stderr_len = s.service_stderr.size();
+            reply.num_privileges = s.privs.size();
 
-    auto ptr = reply.buf;
+            auto ptr = reply.buf;
 
-    memcpy(ptr, s.command.data(), s.command.size());
-    ptr += s.command.size();
-    memcpy(ptr, s.service_stdin.data(), s.service_stdin.size());
-    ptr += s.service_stdin.size();
-    memcpy(ptr, s.service_stdout.data(), s.service_stdout.size());
-    ptr += s.service_stdout.size();
-    memcpy(ptr, s.service_stderr.data(), s.service_stderr.size());
-    ptr += s.service_stderr.size();
-    memcpy(ptr, s.privs.data(), s.privs.size() * sizeof(LUID));
+            memcpy(ptr, s.command.data(), s.command.size());
+            ptr += s.command.size();
+            memcpy(ptr, s.service_stdin.data(), s.service_stdin.size());
+            ptr += s.service_stdin.size();
+            memcpy(ptr, s.service_stdout.data(), s.service_stdout.size());
+            ptr += s.service_stdout.size();
+            memcpy(ptr, s.service_stderr.data(), s.service_stderr.size());
+            ptr += s.service_stderr.size();
+            memcpy(ptr, s.privs.data(), s.privs.size() * sizeof(LUID));
 
-    c.out.emplace_back(replybuf, len);
+            c.out.emplace_back(replybuf, len);
+
+            break;
+        }
+    }
 
     return true;
 }
