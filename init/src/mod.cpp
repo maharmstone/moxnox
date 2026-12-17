@@ -64,6 +64,8 @@ nt_status create_process(u16string_view exe, u16string_view cmdline,
                          const unique_handle& token);
 export extern "C++"
 bool check_privilege(HANDLE token, const LUID& priv);
+export extern "C++"
+bool is_valid_utf8(string_view s);
 
 // log.cpp
 export unsigned int log_thread(void*);

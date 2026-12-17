@@ -28,6 +28,8 @@ enum class servctl_type {
     start_reply,
     service_already_running_reply,
     service_failed_reply,
+    add_request_daemon,
+    add_reply,
 };
 
 struct servctl_msg {
@@ -90,6 +92,20 @@ struct service_already_running_reply : servctl_msg {
 };
 
 struct service_failed_reply : servctl_msg {
+};
+
+struct add_request_daemon : servctl_msg {
+    bool enabled;
+    size_t name_len;
+    size_t command_len;
+    size_t stdin_len;
+    size_t stdout_len;
+    size_t stderr_len;
+    size_t num_privileges;
+    char buf[];
+};
+
+struct add_reply : servctl_msg {
 };
 
 span<char> do_format_arg(span<char> sp, string_view, service_status arg) {

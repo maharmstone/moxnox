@@ -627,6 +627,171 @@ static bool handle_start_request(servctl_client& c, span<const uint8_t> buf) {
     return send_start_reply(c);
 }
 
+static bool send_add_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(add_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(add_reply*)replybuf.get();
+
+    reply.type = servctl_type::add_reply;
+
+    c.out.emplace_back(replybuf, sizeof(add_reply));
+
+    return true;
+}
+
+static bool check_token_privs(HANDLE token, span<const LUID> sp) {
+    nt_status status;
+    uint32_t retlen;
+    unique_ptr<uint8_t[]> privsbuf;
+
+    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
+                                     nullptr, 0, &retlen);
+    if (status != nt_status::BUFFER_TOO_SMALL) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    privsbuf.reset(new uint8_t[retlen]);
+    if (!privsbuf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
+
+    status = NtQueryInformationToken(token, TOKEN_INFORMATION_CLASS::Privileges,
+                                     &privs, retlen, &retlen);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationToken returned {}\n", status);
+        return false;
+    }
+
+    for (const auto& l : sp) {
+        bool found = false;
+
+        for (size_t i = 0; i < privs.PrivilegeCount; i++) {
+            if (l == privs.Privileges[i].Luid) {
+                found = true;
+                break;
+            }
+        }
+
+        if (!found)
+            return false;
+    }
+
+    return true;
+}
+
+static bool handle_add_request_daemon(servctl_client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < offsetof(add_request_daemon, buf))
+        return false;
+
+    auto& req = *(add_request_daemon*)buf.data();
+
+    if (buf.size() < offsetof(add_request_daemon, buf) + req.name_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_daemon, buf) + req.name_len + req.command_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_daemon, buf) + req.name_len + req.command_len + req.stdin_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_daemon, buf) + req.name_len + req.command_len + req.stdin_len + req.stdout_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_daemon, buf) + req.name_len + req.command_len + req.stdin_len + req.stdout_len + req.stderr_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_daemon, buf) + req.name_len + req.command_len + req.stdin_len + req.stdout_len + req.stderr_len + (sizeof(LUID) * req.num_privileges))
+        return false;
+
+    auto name = string_view(req.buf, req.name_len);
+    auto command = string_view(req.buf + req.name_len, req.command_len);
+    auto service_stdin = string_view(req.buf + req.name_len + req.command_len,
+                                     req.stdin_len);
+    auto service_stdout = string_view(req.buf + req.name_len + req.command_len + req.stdin_len,
+                                      req.stdout_len);
+    auto service_stderr = string_view(req.buf + req.name_len + req.command_len + req.stdin_len + req.stdout_len,
+                                      req.stderr_len);
+    auto privs = span((LUID*)(req.buf + req.name_len + req.command_len + req.stdin_len + req.stdout_len + req.stderr_len),
+                      req.num_privileges);
+
+    if (name.empty() || command.empty())
+        return false;
+
+    if (!is_valid_utf8(name))
+        return false;
+
+    if (!is_valid_utf8(command))
+        return false;
+
+    if (!is_valid_utf8(service_stdin))
+        return false;
+
+    if (!is_valid_utf8(service_stdout))
+        return false;
+
+    if (!is_valid_utf8(service_stderr))
+        return false;
+
+    for (size_t i = 0; i < privs.size(); i++) {
+        for (size_t j = i + 1; j < privs.size(); j++) {
+            if (privs[i] == privs[j])
+                return false;
+        }
+    }
+
+    if (!check_token_privs(caller_token.get(), privs))
+        return false;
+
+    vector<LUID> privsv;
+
+    privsv.assign(privs.begin(), privs.end());
+
+    auto it = services.find(name);
+
+    if (it != services.end())
+        return false;
+
+    auto serv = service{
+        .enabled = req.enabled,
+        .type = service_type::daemon,
+        .command = string{command},
+        .privs = privsv,
+        .service_stdin = string{service_stdin},
+        .service_stdout = string{service_stdout},
+        .service_stderr = string{service_stderr},
+        .proc = unique_handle{},
+    };
+
+    services.emplace(name, move(serv));
+
+    // FIXME - update config
+
+    return send_add_reply(c);
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -772,6 +937,10 @@ unsigned int services_thread(void*) {
 
                             case start_request:
                                 okay = handle_start_request(c, span(buf, (size_t)ret));
+                                break;
+
+                            case add_request_daemon:
+                                okay = handle_add_request_daemon(c, span(buf, (size_t)ret));
                                 break;
 
                             default:
