@@ -31,18 +31,28 @@ export struct group {
 
 export enum class service_type {
     daemon,
+    mount,
 };
 
 export struct service {
     service_status status = service_status::stopped;
     bool enabled;
     service_type type;
-    string command;
-    vector<LUID> privs;
-    string service_stdin;
-    string service_stdout;
-    string service_stderr;
-    unique_handle proc;
+
+    struct {
+        string command;
+        vector<LUID> privs;
+        string service_stdin;
+        string service_stdout;
+        string service_stderr;
+        unique_handle proc;
+    } daemon;
+
+    struct {
+        string block_device;
+        string directory;
+        string filesystem;
+    } mount;
 };
 
 export unique_handle config_file_handle, secrets_file_handle;

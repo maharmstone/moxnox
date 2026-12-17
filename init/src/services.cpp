@@ -78,7 +78,7 @@ static unique_handle create_service_token(service& serv, auto& error) {
     groups.Groups[0].Sid = (SID*)&ROOT_GROUP_SID;
     groups.Groups[0].Attributes = 0;
 
-    privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (serv.privs.size() * sizeof(LUID_AND_ATTRIBUTES))]);
+    privsbuf.reset(new uint8_t[offsetof(TOKEN_PRIVILEGES, Privileges) + (serv.daemon.privs.size() * sizeof(LUID_AND_ATTRIBUTES))]);
     if (!privsbuf) {
         error("new failed");
         return unique_handle{};
@@ -86,10 +86,10 @@ static unique_handle create_service_token(service& serv, auto& error) {
 
     auto& privs = *(TOKEN_PRIVILEGES*)privsbuf.get();
 
-    privs.PrivilegeCount = (uint32_t)serv.privs.size();
+    privs.PrivilegeCount = (uint32_t)serv.daemon.privs.size();
 
-    for (size_t i = 0; i < serv.privs.size(); i++) {
-        privs.Privileges[i].Luid = serv.privs[i];
+    for (size_t i = 0; i < serv.daemon.privs.size(); i++) {
+        privs.Privileges[i].Luid = serv.daemon.privs[i];
         privs.Privileges[i].Attributes = 0;
     }
 
@@ -156,66 +156,75 @@ static bool open_service_handle(string_view name, bool for_reading,
 }
 
 static bool start_service(service& serv, auto& error) {
-    nt_status status;
-    unique_handle proc, thread;
-    unique_ptr<char16_t[]> cmdlinebuf;
-    u16string_view exe;
-    unique_handle uhstdin, uhstdout, uhstderr;
-    optional<HANDLE> hstdin, hstdout, hstderr;
+    switch (serv.type) {
+        case service_type::daemon: {
+            nt_status status;
+            unique_handle proc, thread;
+            unique_ptr<char16_t[]> cmdlinebuf;
+            u16string_view exe;
+            unique_handle uhstdin, uhstdout, uhstderr;
+            optional<HANDLE> hstdin, hstdout, hstderr;
 
-    auto token = create_service_token(serv, error);
-    if (!token)
-        return false;
+            auto token = create_service_token(serv, error);
+            if (!token)
+                return false;
 
-    auto cmdlinelen = utf8_to_utf16_len(serv.command);
+            auto cmdlinelen = utf8_to_utf16_len(serv.daemon.command);
 
-    cmdlinebuf.reset(new char16_t[cmdlinelen]);
-    if (!cmdlinebuf) {
-        error("new failed");
-        return false;
-    }
+            cmdlinebuf.reset(new char16_t[cmdlinelen]);
+            if (!cmdlinebuf) {
+                error("new failed");
+                return false;
+            }
 
-    utf8_to_utf16(span(cmdlinebuf.get(), cmdlinelen), serv.command);
+            utf8_to_utf16(span(cmdlinebuf.get(), cmdlinelen), serv.daemon.command);
 
-    auto cmdline = u16string_view(cmdlinebuf.get(), cmdlinelen);
+            auto cmdline = u16string_view(cmdlinebuf.get(), cmdlinelen);
 
-    // FIXME - what if program path contains spaces?
-    if (auto sp = cmdline.find(u' '); sp != u16string_view::npos)
-        exe = u16string_view(cmdline.data(), sp);
-    else
-        exe = cmdline;
+            // FIXME - what if program path contains spaces?
+            if (auto sp = cmdline.find(u' '); sp != u16string_view::npos)
+                exe = u16string_view(cmdline.data(), sp);
+            else
+                exe = cmdline;
 
-    if (!serv.service_stdin.empty()) {
-        if (!open_service_handle(serv.service_stdin, true, uhstdin, error))
+            if (!serv.daemon.service_stdin.empty()) {
+                if (!open_service_handle(serv.daemon.service_stdin, true, uhstdin, error))
+                    return false;
+
+                hstdin = uhstdin.get();
+            }
+
+            if (!serv.daemon.service_stdout.empty()) {
+                if (!open_service_handle(serv.daemon.service_stdout, false, uhstdout, error))
+                    return false;
+
+                hstdout = uhstdout.get();
+            }
+
+            if (!serv.daemon.service_stderr.empty()) {
+                if (!open_service_handle(serv.daemon.service_stderr, false, uhstderr, error))
+                    return false;
+
+                hstderr = uhstderr.get();
+            }
+
+            status = create_process(exe, cmdline, environment.data(), hstdin, hstdout,
+                                    hstderr, proc, thread, token);
+            if (!success(status)) {
+                error("create_process returned {}", status);
+                return false;
+            }
+
+            swap(serv.daemon.proc, proc);
+
+            serv.status = service_status::running;
+            break;
+        }
+
+        case service_type::mount:
+            error("FIXME - starting mount services");
             return false;
-
-        hstdin = uhstdin.get();
     }
-
-    if (!serv.service_stdout.empty()) {
-        if (!open_service_handle(serv.service_stdout, false, uhstdout, error))
-            return false;
-
-        hstdout = uhstdout.get();
-    }
-
-    if (!serv.service_stderr.empty()) {
-        if (!open_service_handle(serv.service_stderr, false, uhstderr, error))
-            return false;
-
-        hstderr = uhstderr.get();
-    }
-
-    status = create_process(exe, cmdline, environment.data(), hstdin, hstdout,
-                            hstderr, proc, thread, token);
-    if (!success(status)) {
-        error("create_process returned {}", status);
-        return false;
-    }
-
-    swap(serv.proc, proc);
-
-    serv.status = service_status::running;
 
     return true;
 }
@@ -224,14 +233,16 @@ static bool should_skip(const service& serv, string_view console_device) {
     if (console_device.empty())
         return false;
 
-    if (serv.service_stdin == console_device)
-        return true;
+    if (serv.type == service_type::daemon) {
+        if (serv.daemon.service_stdin == console_device)
+            return true;
 
-    if (serv.service_stdout == console_device)
-        return true;
+        if (serv.daemon.service_stdout == console_device)
+            return true;
 
-    if (serv.service_stderr == console_device)
-        return true;
+        if (serv.daemon.service_stderr == console_device)
+            return true;
+    }
 
     return false;
 }
@@ -338,12 +349,12 @@ static bool handle_query_request(servctl_client& c, span<const uint8_t> buf) {
 
     auto& s = it->second;
 
-    if (s.status == service_status::running) {
+    if (s.type == service_type::daemon && s.status == service_status::running) {
         PROCESS_BASIC_INFORMATION pbi;
         nt_status status;
         uint32_t retlen;
 
-        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+        status = NtQueryInformationProcess(s.daemon.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
                                            &pbi, sizeof(pbi), &retlen);
         if (!success(status))
             print_stderr("NtQueryInformationProcess returned {}\n", status);
@@ -355,9 +366,9 @@ static bool handle_query_request(servctl_client& c, span<const uint8_t> buf) {
 
     switch (s.type) {
         case service_type::daemon: {
-            size_t len = offsetof(query_reply_daemon, buf) + s.command.size() +
-                         s.service_stdin.size() + s.service_stdout.size() +
-                         s.service_stderr.size() + (s.privs.size() * sizeof(LUID));
+            size_t len = offsetof(query_reply_daemon, buf) + s.daemon.command.size() +
+                         s.daemon.service_stdin.size() + s.daemon.service_stdout.size() +
+                         s.daemon.service_stderr.size() + (s.daemon.privs.size() * sizeof(LUID));
 
             replybuf.reset(new uint8_t[len]);
             if (!replybuf)
@@ -368,23 +379,53 @@ static bool handle_query_request(servctl_client& c, span<const uint8_t> buf) {
             reply.type = servctl_type::query_reply_daemon;
             reply.status = s.status;
             reply.enabled = s.enabled;
-            reply.command_len = s.command.size();
-            reply.stdin_len = s.service_stdin.size();
-            reply.stdout_len = s.service_stdout.size();
-            reply.stderr_len = s.service_stderr.size();
-            reply.num_privileges = s.privs.size();
+            reply.command_len = s.daemon.command.size();
+            reply.stdin_len = s.daemon.service_stdin.size();
+            reply.stdout_len = s.daemon.service_stdout.size();
+            reply.stderr_len = s.daemon.service_stderr.size();
+            reply.num_privileges = s.daemon.privs.size();
 
             auto ptr = reply.buf;
 
-            memcpy(ptr, s.command.data(), s.command.size());
-            ptr += s.command.size();
-            memcpy(ptr, s.service_stdin.data(), s.service_stdin.size());
-            ptr += s.service_stdin.size();
-            memcpy(ptr, s.service_stdout.data(), s.service_stdout.size());
-            ptr += s.service_stdout.size();
-            memcpy(ptr, s.service_stderr.data(), s.service_stderr.size());
-            ptr += s.service_stderr.size();
-            memcpy(ptr, s.privs.data(), s.privs.size() * sizeof(LUID));
+            memcpy(ptr, s.daemon.command.data(), s.daemon.command.size());
+            ptr += s.daemon.command.size();
+            memcpy(ptr, s.daemon.service_stdin.data(), s.daemon.service_stdin.size());
+            ptr += s.daemon.service_stdin.size();
+            memcpy(ptr, s.daemon.service_stdout.data(), s.daemon.service_stdout.size());
+            ptr += s.daemon.service_stdout.size();
+            memcpy(ptr, s.daemon.service_stderr.data(), s.daemon.service_stderr.size());
+            ptr += s.daemon.service_stderr.size();
+            memcpy(ptr, s.daemon.privs.data(), s.daemon.privs.size() * sizeof(LUID));
+
+            c.out.emplace_back(replybuf, len);
+
+            break;
+        }
+
+        case service_type::mount: {
+            size_t len = offsetof(query_reply_mount, buf) + s.mount.block_device.size() +
+                         s.mount.directory.size() + s.mount.filesystem.size();
+
+            replybuf.reset(new uint8_t[len]);
+            if (!replybuf)
+                return false;
+
+            auto& reply = *(query_reply_mount*)replybuf.get();
+
+            reply.type = servctl_type::query_reply_mount;
+            reply.status = s.status;
+            reply.enabled = s.enabled;
+            reply.block_device_len = s.mount.block_device.size();
+            reply.directory_len = s.mount.directory.size();
+            reply.filesystem_len = s.mount.filesystem.size();
+
+            auto ptr = reply.buf;
+
+            memcpy(ptr, s.mount.block_device.data(), s.mount.block_device.size());
+            ptr += s.mount.block_device.size();
+            memcpy(ptr, s.mount.directory.data(), s.mount.directory.size());
+            ptr += s.mount.directory.size();
+            memcpy(ptr, s.mount.filesystem.data(), s.mount.filesystem.size());
 
             c.out.emplace_back(replybuf, len);
 
@@ -428,49 +469,59 @@ static bool send_stop_reply(servctl_client& c) {
 }
 
 static bool stop_service(service& s) {
-    nt_status status;
-    LARGE_INTEGER timeout;
-    int sig;
+    switch (s.type) {
+        case service_type::daemon: {
+            nt_status status;
+            LARGE_INTEGER timeout;
+            int sig;
 
-    sig = SIGTERM;
+            sig = SIGTERM;
 
-    status = NtSetInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::MoxnoxSetPendingSignal,
-                                     &sig, sizeof(sig));
-    if (!success(status)) {
-        print_stderr("NtSetInformationProcess returned {}\n", status);
-        return false;
-    }
+            status = NtSetInformationProcess(s.daemon.proc.get(), PROCESS_INFORMATION_CLASS::MoxnoxSetPendingSignal,
+                                            &sig, sizeof(sig));
+            if (!success(status)) {
+                print_stderr("NtSetInformationProcess returned {}\n", status);
+                return false;
+            }
 
-    timeout.QuadPart = -3 * (int64_t)SYSTEM_TIME_RESOLUTION;
+            timeout.QuadPart = -3 * (int64_t)SYSTEM_TIME_RESOLUTION;
 
-    // FIXME - don't wait on main thread
-    status = NtWaitForSingleObject(s.proc.get(), false, &timeout);
-    if (!success(status)) {
-        // FIXME - if USER_APC or ALERTED go again (but reduce timeout)
-        print_stderr("NtWaitForSingleObject returned {}\n", status);
-        return false;
-    }
-
-    // process ignored SIGTERM, kill it
-
-    if (status == nt_status::TIMEOUT) {
-        status = NtTerminateProcess(s.proc.get(), nt_status::SUCCESS);
-        if (!success(status)) {
-            print_stderr("NtTerminateProcess returned {}\n", status);
-            return false;
-        }
-
-        while (true) {
-            status = NtWaitForSingleObject(s.proc.get(), false, nullptr);
-            if (status == nt_status::USER_APC || status == nt_status::ALERTED)
-                continue;
-            else if (!success(status)) {
+            // FIXME - don't wait on main thread
+            status = NtWaitForSingleObject(s.daemon.proc.get(), false, &timeout);
+            if (!success(status)) {
+                // FIXME - if USER_APC or ALERTED go again (but reduce timeout)
                 print_stderr("NtWaitForSingleObject returned {}\n", status);
                 return false;
             }
 
+            // process ignored SIGTERM, kill it
+
+            if (status == nt_status::TIMEOUT) {
+                status = NtTerminateProcess(s.daemon.proc.get(), nt_status::SUCCESS);
+                if (!success(status)) {
+                    print_stderr("NtTerminateProcess returned {}\n", status);
+                    return false;
+                }
+
+                while (true) {
+                    status = NtWaitForSingleObject(s.daemon.proc.get(), false, nullptr);
+                    if (status == nt_status::USER_APC || status == nt_status::ALERTED)
+                        continue;
+                    else if (!success(status)) {
+                        print_stderr("NtWaitForSingleObject returned {}\n", status);
+                        return false;
+                    }
+
+                    break;
+                }
+            }
+
             break;
         }
+
+        case service_type::mount:
+            // FIXME
+            return false;
     }
 
     return true;
@@ -503,11 +554,11 @@ static bool handle_stop_request(servctl_client& c, span<const uint8_t> buf) {
 
     auto& s = it->second;
 
-    if (s.status == service_status::running) {
+    if (s.type == service_type::daemon && s.status == service_status::running) {
         PROCESS_BASIC_INFORMATION pbi;
         uint32_t retlen;
 
-        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+        status = NtQueryInformationProcess(s.daemon.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
                                            &pbi, sizeof(pbi), &retlen);
         if (!success(status))
             print_stderr("NtQueryInformationProcess returned {}\n", status);
@@ -603,11 +654,11 @@ static bool handle_start_request(servctl_client& c, span<const uint8_t> buf) {
 
     auto& s = it->second;
 
-    if (s.status == service_status::running) {
+    if (s.type == service_type::daemon && s.status == service_status::running) {
         PROCESS_BASIC_INFORMATION pbi;
         uint32_t retlen;
 
-        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+        status = NtQueryInformationProcess(s.daemon.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
                                            &pbi, sizeof(pbi), &retlen);
         if (!success(status))
             print_stderr("NtQueryInformationProcess returned {}\n", status);
@@ -789,16 +840,15 @@ static bool handle_add_request_daemon(servctl_client& c, span<const uint8_t> buf
     if (it != services.end())
         return false;
 
-    auto serv = service{
-        .enabled = req.enabled,
-        .type = service_type::daemon,
-        .command = string{command},
-        .privs = privsv,
-        .service_stdin = string{service_stdin},
-        .service_stdout = string{service_stdout},
-        .service_stderr = string{service_stderr},
-        .proc = unique_handle{},
-    };
+    service serv;
+
+    serv.enabled = req.enabled;
+    serv.type = service_type::daemon;
+    serv.daemon.command = string{command};
+    serv.daemon.privs = privsv;
+    serv.daemon.service_stdin = string{service_stdin};
+    serv.daemon.service_stdout = string{service_stdout};
+    serv.daemon.service_stderr = string{service_stderr};
 
     services.emplace(name, move(serv));
 
@@ -884,11 +934,11 @@ static bool handle_remove_request(servctl_client& c, span<const uint8_t> buf) {
 
     auto& s = it->second;
 
-    if (s.status == service_status::running) {
+    if (s.type == service_type::daemon && s.status == service_status::running) {
         PROCESS_BASIC_INFORMATION pbi;
         uint32_t retlen;
 
-        status = NtQueryInformationProcess(s.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+        status = NtQueryInformationProcess(s.daemon.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
                                            &pbi, sizeof(pbi), &retlen);
         if (!success(status))
             print_stderr("NtQueryInformationProcess returned {}\n", status);

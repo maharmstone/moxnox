@@ -1071,6 +1071,8 @@ static bool load_services(const json& j) {
 
             if ((string)v == "daemon")
                 type = service_type::daemon;
+            else if ((string)v == "mount")
+                type = service_type::mount;
             else {
                 print_stderr("config data $.services[].type was an unrecognized value\n");
                 return false;
@@ -1194,18 +1196,90 @@ static bool load_services(const json& j) {
                     }
                 }
 
-                auto serv = service{
-                    .enabled = enabled,
-                    .type = type,
-                    .command = command,
-                    .privs = privs,
-                    .service_stdin = service_stdin,
-                    .service_stdout = service_stdout,
-                    .service_stderr = service_stderr,
-                    .proc = unique_handle{},
-                };
+                service serv;
 
+                serv.enabled = enabled;
+                serv.type = type;
+                serv.daemon.command = command;
+                serv.daemon.privs = privs;
+                serv.daemon.service_stdin = service_stdin;
+                serv.daemon.service_stdout = service_stdout;
+                serv.daemon.service_stderr = service_stderr;
                 services.emplace(name, move(serv));
+
+                break;
+            }
+
+            case service_type::mount: {
+                string block_device, directory, filesystem;
+
+                if (s.contains("block_device")) {
+                    auto& v = s.at("block_device");
+
+                    if (v.type() != json::value_t::string) {
+                        print_stderr("config data $.services[].block_device was not a string\n");
+                        return false;
+                    }
+
+                    block_device = (string)v;
+
+                    if (block_device.empty()) {
+                        print_stderr("config data $.services[].block_device was an empty string\n");
+                        return false;
+                    }
+                } else {
+                    print_stderr("config data $.services[].block_device missing\n");
+                    return false;
+                }
+
+                if (s.contains("directory")) {
+                    auto& v = s.at("directory");
+
+                    if (v.type() != json::value_t::string) {
+                        print_stderr("config data $.services[].directory was not a string\n");
+                        return false;
+                    }
+
+                    directory = (string)v;
+
+                    if (directory.empty()) {
+                        print_stderr("config data $.services[].directory was an empty string\n");
+                        return false;
+                    }
+                } else {
+                    print_stderr("config data $.services[].directory missing\n");
+                    return false;
+                }
+
+                if (s.contains("filesystem")) {
+                    auto& v = s.at("filesystem");
+
+                    if (v.type() != json::value_t::string) {
+                        print_stderr("config data $.services[].filesystem was not a string\n");
+                        return false;
+                    }
+
+                    filesystem = (string)v;
+
+                    if (filesystem.empty()) {
+                        print_stderr("config data $.services[].filesystem was an empty string\n");
+                        return false;
+                    }
+                } else {
+                    print_stderr("config data $.services[].filesystem missing\n");
+                    return false;
+                }
+
+                service serv;
+
+                serv.enabled = enabled;
+                serv.type = type;
+                serv.mount.block_device = block_device;
+                serv.mount.directory = directory;
+                serv.mount.filesystem = filesystem;
+                services.emplace(name, move(serv));
+
+                break;
             }
         }
     }
