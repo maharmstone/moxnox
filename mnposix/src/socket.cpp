@@ -7,6 +7,7 @@
 #include <unistd.h>
 #include <span>
 #include <algorithm>
+#include <memory>
 
 import nt;
 import ucrtbase;
@@ -551,4 +552,52 @@ netent* getnetbyname(const char* /*name*/) {
 extern "C"
 netent* getnetbyaddr(uint32_t /*net*/, int /*type*/) {
     return nullptr;
+}
+
+extern "C"
+int sethostname(const char* name, size_t size) {
+    OBJECT_ATTRIBUTES oa;
+    UNICODE_STRING us;
+    IO_STATUS_BLOCK iosb;
+    HANDLE h;
+    unique_handle netctl;
+    nt_status status;
+    unique_ptr<uint8_t[]> buf;
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(OBJECT_ATTRIBUTES);
+    oa.ObjectName = &us;
+
+    us.Length = us.MaximumLength = (uint16_t)(sizeof(netctl_path) - sizeof(char16_t));
+    us.Buffer = (char16_t*)netctl_path;
+
+    status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                          0, nullptr, 0);
+    if (success(status))
+        netctl.reset(h);
+    else {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    buf.reset(new uint8_t[offsetof(MOXNOX_NETCTL_SETHOSTNAME, name) + size]);
+    if (!buf) {
+        *_errno() = ENOMEM;
+        return -1;
+    }
+
+    auto& p = *(MOXNOX_NETCTL_SETHOSTNAME*)buf.get();
+
+    memcpy(p.name, name, size);
+
+    status = NtDeviceIoControlFile(netctl.get(), 0, nullptr, nullptr, &iosb,
+                                   IOCTL_MOXNOX_NETCTL_SETHOSTNAME, &p,
+                                   (uint32_t)(offsetof(MOXNOX_NETCTL_SETHOSTNAME, name) + size),
+                                   nullptr, 0);
+    if (!success(status)) {
+        *_errno() = nt_status_to_errno(status);
+        return -1;
+    }
+
+    return 0;
 }

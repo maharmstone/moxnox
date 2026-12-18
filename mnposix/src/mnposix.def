@@ -321,3 +321,4 @@ clock_settime
 setgroups
 getgrouplist
 initgroups
+sethostname
