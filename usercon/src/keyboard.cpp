@@ -59,8 +59,7 @@ public:
     keyboard_context(uint32_t id, xkb_keymap* keymap);
 
     span<const char8_t> handle_keyboard_event(const input_event& ev, HANDLE pipe,
-                                              bool& cad, bool decckm,
-                                              span<char8_t> k);
+                                              bool decckm, span<char8_t> k);
     void set_led(HANDLE pipe, evdev_led_code led, int32_t value);
 
     list_entry le;
@@ -85,8 +84,7 @@ keyboard_context::keyboard_context(uint32_t id, xkb_keymap* keymap) : id(id), ke
 }
 
 span<const char8_t> keyboard_context::handle_keyboard_event(const input_event& ev,
-                                                            HANDLE pipe, bool& cad,
-                                                            bool decckm,
+                                                            HANDLE pipe, bool decckm,
                                                             span<char8_t> k) {
     auto code = ev.code + XKB_EVDEV_OFFSET;
 
@@ -120,18 +118,6 @@ span<const char8_t> keyboard_context::handle_keyboard_event(const input_event& e
 
     if (ev.value == 0)
         return {};
-
-    if (xkb_state_key_get_one_sym(state.get(), code) == XKB_KEY_Delete) {
-        bool ctrl = xkb_state_mod_name_is_active(state.get(), XKB_MOD_NAME_CTRL,
-                                                 XKB_STATE_MODS_EFFECTIVE);
-        bool alt = xkb_state_mod_name_is_active(state.get(), XKB_MOD_NAME_ALT,
-                                                XKB_STATE_MODS_EFFECTIVE);
-
-        if (ctrl && alt) {
-            cad = true;
-            return {};
-        }
-    }
 
     auto sym = xkb_state_key_get_one_sym(state.get(), code);
     if (sym == XKB_KEY_NoSymbol)
@@ -313,13 +299,12 @@ void keyboard_context::set_led(HANDLE pipe, evdev_led_code led, int32_t value) {
 
 export span<const char8_t> handle_keyboard_event(const input_event_with_id& ev,
                                                  xkb_keymap* keymap, HANDLE pipe,
-                                                 bool& cad, bool decckm,
-                                                 span<char8_t> k) {
+                                                 bool decckm, span<char8_t> k) {
     for (auto le = contexts.next; le != &contexts; le = le->next) {
         auto& ctx = containing_record<keyboard_context>(le);
 
         if (ctx.id == ev.id)
-            return ctx.handle_keyboard_event(ev.ev, pipe, cad, decckm, k);
+            return ctx.handle_keyboard_event(ev.ev, pipe, decckm, k);
     }
 
     auto ctx = new keyboard_context(ev.id, keymap);
@@ -334,5 +319,5 @@ export span<const char8_t> handle_keyboard_event(const input_event_with_id& ev,
     ctx->set_led(pipe, evdev_led_code::LED_NUML, 0);
     ctx->set_led(pipe, evdev_led_code::LED_SCROLLL, 0);
 
-    return ctx->handle_keyboard_event(ev.ev, pipe, cad, decckm, k);
+    return ctx->handle_keyboard_event(ev.ev, pipe, decckm, k);
 }

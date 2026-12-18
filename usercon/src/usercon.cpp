@@ -2390,17 +2390,6 @@ static nt_status create_process(u16string_view exe, u16string_view cmdline,
     return nt_status::SUCCESS;
 }
 
-static void handle_ctrl_alt_delete(HANDLE client_handle) {
-    nt_status status;
-    unique_handle proc, thread;
-
-    status = create_process(u"/bin/reboot.exe", u"reboot.exe", nullptr,
-                            client_handle, client_handle, client_handle,
-                            false, nullopt, proc, thread, 0);
-    if (!success(status))
-        print_stderr("create_process returned {} for reboot.exe\n", status);
-}
-
 static void thread_start(uint32_t (*func)(void*), void* param) {
     auto ret = func(param);
 
@@ -3198,7 +3187,6 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
 
                 case 1: {
                     input_event_with_id ev;
-                    bool cad = false;
 
                     status = NtReadFile(keyboard_pipe.get(), 0, nullptr, nullptr,
                                         &iosb, &ev, sizeof(ev), nullptr, nullptr);
@@ -3222,11 +3210,8 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
 
                     if (ev.ev.type == evdev_type::EV_KEY) {
                         sp = handle_keyboard_event(ev, keymap.get(), keyboard_pipe.get(),
-                                                cad, decckm, k);
+                                                   decckm, k);
                     }
-
-                    if (cad)
-                        handle_ctrl_alt_delete(client_handle.get());
 
                     if (!sp.empty()) {
                         IO_STATUS_BLOCK iosb;
