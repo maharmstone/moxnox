@@ -239,9 +239,7 @@ add_executable(reboot src/reboot.cpp)
 
 target_compile_options(reboot PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 
-target_link_libraries(reboot print)
-target_link_libraries(reboot format)
-target_link_libraries(reboot moxnox)
+target_link_libraries(reboot moxnox print format servctl unique_fd errno pagesize secctl)
 
 install(TARGETS reboot DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
 
