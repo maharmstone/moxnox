@@ -251,9 +251,7 @@ add_executable(halt src/halt.cpp)
 
 target_compile_options(halt PRIVATE -fno-exceptions ${USERSPACE_CFLAGS})
 
-target_link_libraries(halt print)
-target_link_libraries(halt format)
-target_link_libraries(halt moxnox)
+target_link_libraries(halt moxnox print format servctl unique_fd errno pagesize secctl)
 
 install(TARGETS halt DESTINATION ${CMAKE_INSTALL_PREFIX}/bin COMPONENT core)
 
