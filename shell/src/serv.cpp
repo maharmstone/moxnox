@@ -18,6 +18,7 @@ import pagesize;
 import unique_fd;
 import ucrtbase;
 import secctl;
+import unicode;
 
 #undef errno
 import errno;
@@ -645,19 +646,237 @@ static int restart_service(const char* name) {
     return 0;
 }
 
+static bool add_service_daemon(int sock, string_view name, string_view command,
+                               string_view service_stdin, string_view service_stdout,
+                               string_view service_stderr, vector<LUID>& privs,
+                               bool enabled) {
+    unique_ptr<uint8_t[]> buf;
+    uint8_t reply[PAGE_SIZE];
+
+    if (command.empty()) {
+        print_stderr("command not specified\n");
+        return false;
+    }
+
+    if (!privs.empty()) { // remove duplicate privileges
+        vector<LUID> privs2;
+
+        for (const auto& l : privs) {
+            bool found = false;
+
+            for (const auto& l2 : privs2) {
+                if (l2 == l) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+                privs2.push_back(l);
+        }
+
+        swap(privs2, privs);
+    }
+
+    size_t len = offsetof(add_request_daemon, buf) + name.size() + command.size() +
+                 service_stdin.size() + service_stdout.size() + service_stderr.size() +
+                 (privs.size() * sizeof(LUID));
+
+    buf.reset(new uint8_t[len]);
+    if (!buf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& req = *(add_request_daemon*)buf.get();
+
+    req.type = servctl_type::add_request_daemon;
+    req.enabled = enabled;
+    req.name_len = name.size();
+    req.command_len = command.size();
+    req.stdin_len = service_stdin.size();
+    req.stdout_len = service_stdout.size();
+    req.stderr_len = service_stderr.size();
+    req.num_privileges = privs.size();
+
+    auto ptr = req.buf;
+
+    memcpy(ptr, name.data(), name.size());
+    ptr += name.size();
+    memcpy(ptr, command.data(), command.size());
+    ptr += command.size();
+    memcpy(ptr, service_stdin.data(), service_stdin.size());
+    ptr += service_stdin.size();
+    memcpy(ptr, service_stdout.data(), service_stdout.size());
+    ptr += service_stdout.size();
+    memcpy(ptr, service_stderr.data(), service_stderr.size());
+    ptr += service_stderr.size();
+
+    memcpy(ptr, privs.data(), privs.size() * sizeof(LUID));
+
+    if (auto ret = send(sock, (char*)&req, (int)len, 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    auto bytes = recv(sock, (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    if ((size_t)bytes < sizeof(servctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                    sizeof(servctl_msg));
+        return false;
+    }
+
+    auto& msg = *(servctl_msg*)reply;
+
+    if (msg.type == servctl_type::error) {
+        print_stderr("unspecified error\n");
+        return false;
+    } else if (msg.type != servctl_type::add_reply) {
+        print_stderr("received unexpected reply type\n");
+        return false;
+    }
+
+    return true;
+}
+
+static bool add_service_mount(int sock, string_view name, string_view block_device,
+                              string_view directory, string_view filesystem,
+                              bool enabled) {
+    unique_ptr<uint8_t[]> buf;
+    uint8_t reply[PAGE_SIZE];
+
+    if (block_device.empty()) {
+        print_stderr("block device not specified\n");
+        return false;
+    }
+
+    if (directory.empty()) {
+        print_stderr("directory not specified\n");
+        return false;
+    }
+
+    if (filesystem.empty()) {
+        print_stderr("filesystem not specified\n");
+        return false;
+    }
+
+    {
+        HANDLE h;
+        UNICODE_STRING us;
+        OBJECT_ATTRIBUTES oa;
+        IO_STATUS_BLOCK iosb;
+        nt_status status;
+        unique_ptr<char16_t[]> buf;
+
+        auto len = utf8_to_utf16_len(directory);
+
+        buf.reset(new char16_t[len]);
+        if (!buf)
+            return false;
+
+        utf8_to_utf16(span(buf.get(), len), directory);
+
+        memset(&oa, 0, sizeof(oa));
+        oa.Length = sizeof(oa);
+        oa.ObjectName = &us;
+
+        us.Length = us.MaximumLength = (uint16_t)(len * sizeof(char16_t));
+        us.Buffer = buf.get();
+
+        status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                              FILE_DIRECTORY_FILE, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status,
+                         directory);
+            return false;
+        }
+
+        NtClose(h);
+    }
+
+    size_t len = offsetof(add_request_mount, buf) + name.size() +
+                 block_device.size() + directory.size() + filesystem.size();
+
+    buf.reset(new uint8_t[len]);
+    if (!buf) {
+        print_stderr("new failed\n");
+        return false;
+    }
+
+    auto& req = *(add_request_mount*)buf.get();
+
+    req.type = servctl_type::add_request_mount;
+    req.enabled = enabled;
+    req.name_len = name.size();
+    req.block_device_len = block_device.size();
+    req.directory_len = directory.size();
+    req.filesystem_len = filesystem.size();
+
+    auto ptr = req.buf;
+
+    memcpy(ptr, name.data(), name.size());
+    ptr += name.size();
+    memcpy(ptr, block_device.data(), block_device.size());
+    ptr += block_device.size();
+    memcpy(ptr, directory.data(), directory.size());
+    ptr += directory.size();
+    memcpy(ptr, filesystem.data(), filesystem.size());
+
+    if (auto ret = send(sock, (char*)&req, (int)len, 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    auto bytes = recv(sock, (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+        return false;
+    }
+
+    if ((size_t)bytes < sizeof(servctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                    sizeof(servctl_msg));
+        return false;
+    }
+
+    auto& msg = *(servctl_msg*)reply;
+
+    if (msg.type == servctl_type::error) {
+        print_stderr("unspecified error\n");
+        return false;
+    } else if (msg.type != servctl_type::add_reply) {
+        print_stderr("received unexpected reply type\n");
+        return false;
+    }
+
+    return true;
+}
+
 static int add_service(int argc, char** argv) {
     static const string_view ADD_HELP = R"(Usage serv add [options] <SERVICE>
 
 Options:
-  -t, --type                  type (daemon)
-  -c, --command               command line
+  -t, --type                  type (daemon, mount)
   -e, --enabled               run by default on startup
   -d, --disabled              do not run by default on startup
+  -h, --help                  print this help message
+
+For daemons:
+  -c, --command               command line
   -i, --stdin                 stdin device
   -o, --stdout                stdout device
   -r, --stderr                stderr device
   -p, --privilege             add privilege to service token
-  -h, --help                  print this help message
+
+For mounts:
+  -b, --block-device          block device to mount
+  -m, --directory             directory for the mount point
+  -f, --filesystem            filesystem type
 )";
 
     static const option options[] = {
@@ -670,18 +889,22 @@ Options:
         { "stderr", required_argument, nullptr, 'r' },
         { "privilege", required_argument, nullptr, 'p' },
         { "help", no_argument, nullptr, 'h' },
+        { "block-device", required_argument, nullptr, 'b' },
+        { "directory", required_argument, nullptr, 'm' },
+        { "filesystem", required_argument, nullptr, 'f' },
         { nullptr, 0, nullptr, 0 }
     };
 
     unique_ptr<uint8_t[]> buf;
     optional<bool> enabled;
     string name, type, command, service_stdin, service_stdout, service_stderr;
+    string block_device, directory, filesystem;
     vector<LUID> privs;
     uint8_t reply[PAGE_SIZE];
 
     while (true) {
         int index;
-        auto c = getopt_long(argc, argv, "t:c:edi:o:r:p:h", options, &index);
+        auto c = getopt_long(argc, argv, "t:c:edi:o:r:p:hb:m:f:", options, &index);
 
         if (c == -1)
             break;
@@ -743,6 +966,20 @@ Options:
                 break;
             }
 
+            // FIXME - b, m, f
+
+            case 'b':
+                block_device = optarg;
+                break;
+
+            case 'm':
+                directory = optarg;
+                break;
+
+            case 'f':
+                filesystem = optarg;
+                break;
+
             case '?':
                 return 1;
         }
@@ -761,13 +998,8 @@ Options:
         return 1;
     }
 
-    if (type != "daemon") {
+    if (type != "daemon" && type != "mount") {
         print_stderr("invalid type \"{}\"\n", type);
-        return 1;
-    }
-
-    if (command.empty()) {
-        print_stderr("command not specified\n");
         return 1;
     }
 
@@ -821,7 +1053,7 @@ Options:
         if (msg.type == servctl_type::error) {
             print_stderr("unspecified error\n");
             return 1;
-        } else if (msg.type == servctl_type::query_reply_daemon) {
+        } else if (msg.type == servctl_type::query_reply_daemon || msg.type == servctl_type::query_reply_mount) {
             print_stderr("service already exists\n");
             return 1;
         } else if (msg.type != servctl_type::no_such_service_reply) {
@@ -830,87 +1062,16 @@ Options:
         }
     }
 
-    if (!privs.empty()) { // remove duplicate privileges
-        vector<LUID> privs2;
-
-        for (const auto& l : privs) {
-            bool found = false;
-
-            for (const auto& l2 : privs2) {
-                if (l2 == l) {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
-                privs2.push_back(l);
+    if (type == "daemon") {
+        if (!add_service_daemon(sock.get(), name, command, service_stdin,
+                                service_stdout, service_stderr, privs, *enabled)) {
+            return 1;
         }
-
-        swap(privs2, privs);
-    }
-
-    size_t len = offsetof(add_request_daemon, buf) + name.size() + command.size() +
-                 service_stdin.size() + service_stdout.size() + service_stderr.size() +
-                 (privs.size() * sizeof(LUID));
-
-    buf.reset(new uint8_t[len]);
-    if (!buf) {
-        print_stderr("new failed\n");
-        return 1;
-    }
-
-    auto& req = *(add_request_daemon*)buf.get();
-
-    req.type = servctl_type::add_request_daemon;
-    req.enabled = enabled.value();
-    req.name_len = name.size();
-    req.command_len = command.size();
-    req.stdin_len = service_stdin.size();
-    req.stdout_len = service_stdout.size();
-    req.stderr_len = service_stderr.size();
-    req.num_privileges = privs.size();
-
-    auto ptr = req.buf;
-
-    memcpy(ptr, name.data(), name.size());
-    ptr += name.size();
-    memcpy(ptr, command.data(), command.size());
-    ptr += command.size();
-    memcpy(ptr, service_stdin.data(), service_stdin.size());
-    ptr += service_stdin.size();
-    memcpy(ptr, service_stdout.data(), service_stdout.size());
-    ptr += service_stdout.size();
-    memcpy(ptr, service_stderr.data(), service_stderr.size());
-    ptr += service_stderr.size();
-
-    memcpy(ptr, privs.data(), privs.size() * sizeof(LUID));
-
-    if (auto ret = send(sock.get(), (char*)&req, (int)len, 0); ret < 0) {
-        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
-        return 1;
-    }
-
-    auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
-    if (bytes < 0) {
-        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
-        return 1;
-    }
-
-    if ((size_t)bytes < sizeof(servctl_msg)) {
-        print_stderr("received {} bytes, expected at least {}\n", bytes,
-                     sizeof(servctl_msg));
-        return 1;
-    }
-
-    auto& msg = *(servctl_msg*)reply;
-
-    if (msg.type == servctl_type::error) {
-        print_stderr("unspecified error\n");
-        return 1;
-    } else if (msg.type != servctl_type::add_reply) {
-        print_stderr("received unexpected reply type\n");
-        return 1;
+    } else if (type == "mount") {
+        if (!add_service_mount(sock.get(), name, block_device, directory,
+                               filesystem, *enabled)) {
+            return 1;
+        }
     }
 
     print("Added service {}.\n", name);
