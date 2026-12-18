@@ -1339,6 +1339,68 @@ static bool handle_remove_request(servctl_client& c, span<const uint8_t> buf) {
     return send_remove_reply(c);
 }
 
+static bool send_enable_reply(servctl_client& c) {
+    unique_ptr<uint8_t[]> replybuf;
+
+    replybuf.reset(new uint8_t[sizeof(enable_reply)]);
+    if (!replybuf)
+        return false;
+
+    auto& reply = *(enable_reply*)replybuf.get();
+
+    reply.type = servctl_type::enable_reply;
+
+    c.out.emplace_back(replybuf, sizeof(enable_reply));
+
+    return true;
+}
+
+static bool handle_enable_request(servctl_client& c, span<const uint8_t> buf) {
+    unique_handle caller_token;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < offsetof(enable_request, name))
+        return false;
+
+    auto& req = *(enable_request*)buf.data();
+    auto name = string_view(req.name, buf.size() - offsetof(enable_request, name));
+
+    auto it = services.find(name);
+
+    if (it == services.end())
+        return send_no_such_service_reply(c);
+
+    auto& s = it->second;
+
+    if (!!s.enabled == !!req.enable)
+        return send_enable_reply(c);
+
+    s.enabled = !!req.enable;
+
+    {
+        lock_guard lock(config_lock);
+
+        config_json["services"][name]["enabled"] = !!req.enable;
+
+        if (!flush_config())
+            return false;
+    }
+
+    return send_enable_reply(c);
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1496,6 +1558,10 @@ unsigned int services_thread(void*) {
 
                             case remove_request:
                                 okay = handle_remove_request(c, span(buf, (size_t)ret));
+                                break;
+
+                            case enable_request:
+                                okay = handle_enable_request(c, span(buf, (size_t)ret));
                                 break;
 
                             default:

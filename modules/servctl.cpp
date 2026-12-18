@@ -34,6 +34,8 @@ enum class servctl_type {
     remove_reply,
     query_reply_mount,
     add_request_mount,
+    enable_request,
+    enable_reply,
 };
 
 struct servctl_msg {
@@ -133,6 +135,14 @@ struct add_request_mount : servctl_msg {
     size_t directory_len;
     size_t filesystem_len;
     char buf[];
+};
+
+struct enable_request : servctl_msg {
+    bool enable;
+    char name[];
+};
+
+struct enable_reply : servctl_msg {
 };
 
 span<char> do_format_arg(span<char> sp, string_view, service_status arg) {
