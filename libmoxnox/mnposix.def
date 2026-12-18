@@ -337,3 +337,4 @@ getlocalename_l
 insque
 remque
 tcgetsid
+sethostname

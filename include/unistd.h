@@ -89,6 +89,7 @@ int execl(const char* path, const char* arg, ...);
 int execle(const char* path, const char* arg, ...);
 int getentropy(void *buf, size_t buflen);
 int gethostname(char* name, int namelen); // FIXME - POSIX says size_t, but winsock2.h has int
+int sethostname(const char* name, size_t size);
 int pause(void);
 int pipe(int pipefd[2]);
 int fsync(int fd);

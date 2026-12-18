@@ -444,7 +444,7 @@ build_time_vars = {
     'HAVE_SETEUID': 1,
     'HAVE_SETGID': 1,
     'HAVE_SETGROUPS': 1,
-    'HAVE_SETHOSTNAME': 0,
+    'HAVE_SETHOSTNAME': 1,
     'HAVE_SETITIMER': 0,
     'HAVE_SETJMP_H': 1,
     'HAVE_SETLOCALE': 1,
