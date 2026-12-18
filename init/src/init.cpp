@@ -1441,7 +1441,8 @@ static bool load_secrets() {
         HANDLE h;
 
         status = NtCreateFile(&h, FILE_READ_DATA | FILE_WRITE_DATA | DELETE, &oa,
-                              &iosb, nullptr, 0, 0, FILE_OPEN, 0, nullptr, 0);
+                              &iosb, nullptr, 0, FILE_SHARE_READ, FILE_OPEN, 0,
+                              nullptr, 0);
         if (!success(status)) {
             if (status != nt_status::OBJECT_NAME_NOT_FOUND)
                 print_stderr("NtCreateFile returned {} for {}\n", status, secrets_file);
