@@ -3490,7 +3490,7 @@ static void serial_print(string_view s) {
     }
 }
 
-static int do_serial_console() {
+static int do_serial_console(bool init_mode) {
     HANDLE h;
     unique_handle server_handle, client_handle, proc, ptyctl;
     OBJECT_ATTRIBUTES oa;
@@ -3501,7 +3501,7 @@ static int do_serial_console() {
     auto peb = teb->ProcessEnvironmentBlock;
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_IN ptyparams;
     MOXNOX_IOCTL_PTYCTL_CREATE_PTY_OUT ptyinfo;
-    unique_handle login_thread_uh;
+    unique_handle login_thread_uh, init_pipe;
 
     static const u16string_view ptyctl_fn = u"\\dev\\ptyctl";
 
@@ -3584,6 +3584,27 @@ static int do_serial_console() {
         return true;
     };
 
+    if (init_mode) {
+        HANDLE h;
+
+        static constexpr u16string_view pipe_name = u"/dev/init_pipe";
+
+        us.Buffer = (char16_t*)pipe_name.data();
+        us.Length = us.MaximumLength = pipe_name.size() * sizeof(char16_t);
+
+        memset(&oa, 0, sizeof(oa));
+        oa.Length = sizeof(oa);
+        oa.ObjectName = &us;
+
+        status = NtOpenFile(&h, FILE_READ_DATA | SYNCHRONIZE, &oa, &iosb,
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                            0);
+        if (!success(status))
+            print_stderr("NtOpenFile returned {} for {}\n", status, pipe_name);
+        else
+            init_pipe.reset(h);
+    }
+
     do {
         login_thread_context ctx;
         bool quit = false;
@@ -3597,7 +3618,7 @@ static int do_serial_console() {
         }
 
         do {
-            array<HANDLE, 3> objs;
+            array<HANDLE, 4> objs;
 
             objs[0] = peb->ProcessParameters->StandardInput;
             objs[1] = server_handle.get();
@@ -3607,8 +3628,16 @@ static int do_serial_console() {
             else
                 objs[2] = proc.get();
 
-            status = NtWaitForMultipleObjects(objs.size(), objs.data(), true,
-                                              true, nullptr);
+            if (init_pipe) {
+                objs[3] = init_pipe.get();
+
+                status = NtWaitForMultipleObjects(objs.size(), objs.data(),
+                                                  true, true, nullptr);
+            } else {
+                status = NtWaitForMultipleObjects(objs.size() - 1, objs.data(),
+                                                  true, true, nullptr);
+            }
+
             if (status == nt_status::ALERTED)
                 continue;
 
@@ -3734,6 +3763,36 @@ static int do_serial_console() {
 
                     break;
                 }
+
+                case 3: {
+                    char s[PAGE_SIZE];
+
+                    // print from init pipe
+
+                    status = NtReadFile(init_pipe.get(), 0, nullptr, nullptr,
+                                        &iosb, s, sizeof(s), nullptr, nullptr);
+                    if (status == nt_status::ALERTED)
+                        continue;
+                    else if (status == nt_status::END_OF_FILE) {
+                        init_pipe.reset();
+                        break;
+                    } else if (!success(status)) {
+                        print("NtReadFile returned {}\n", status);
+
+                        if (login_thread_uh) {
+                            NtTerminateThread(login_thread_uh.get(), status);
+                            NtWaitForSingleObject(login_thread_uh.get(), false,
+                                                  nullptr);
+                        }
+
+                        return 1;
+                    }
+
+                    if (iosb.Information != 0)
+                        serial_print(string_view(s, iosb.Information));
+
+                    break;
+                }
             }
         } while (!quit);
     } while (true);
@@ -3742,7 +3801,7 @@ static int do_serial_console() {
 }
 
 int main(int argc, char** argv) {
-    bool serial_mode = false;
+    bool serial_mode = false, init_mode = false;
     int ret;
 
     for (int i = 1; i < argc; i++) {
@@ -3750,6 +3809,8 @@ int main(int argc, char** argv) {
 
         if (arg == "serial")
             serial_mode = true;
+        else if (arg == "init")
+            init_mode = true;
         else {
             print("unhandled command line option \"{}\"\n", arg);
             return 1;
@@ -3757,7 +3818,7 @@ int main(int argc, char** argv) {
     }
 
     if (serial_mode)
-        ret = do_serial_console();
+        ret = do_serial_console(init_mode);
     else
         ret = do_console();
 

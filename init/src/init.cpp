@@ -1971,8 +1971,7 @@ int main(int argc, char** argv) {
         unique_handle proc, thread;
 
         if (serial_mode) {
-            // FIXME - get usercon printing init's messages in serial mode
-            status = create_process(u"/bin/usercon.exe", u"usercon.exe serial",
+            status = create_process(u"/bin/usercon.exe", u"usercon.exe serial init",
                                     environment.data(), nullopt, orig_stdout,
                                     orig_stderr, proc, thread, token);
         } else {
