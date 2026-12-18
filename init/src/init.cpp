@@ -1993,6 +1993,14 @@ int main(int argc, char** argv) {
             print_stderr("create_thread returned {}\n", status);
     }
 
+    {
+        unique_handle h;
+
+        auto status = create_thread(keyboard_thread, nullptr, h);
+        if (!success(status))
+            print_stderr("create_thread returned {}\n", status);
+    }
+
     while (true) {
         array<HANDLE, 3> h;
 

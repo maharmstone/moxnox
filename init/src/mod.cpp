@@ -87,3 +87,6 @@ export unique_handle security_thread_started_event;
 export void start_services(string_view console_device);
 export unsigned int services_thread(void*);
 export unique_handle services_thread_started_event;
+
+// keyboard.cpp
+export unsigned int keyboard_thread(void*);
