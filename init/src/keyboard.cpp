@@ -88,6 +88,43 @@ static void handle_ctrl_alt_delete() {
         print_stderr("received unexpected reply type\n");
 }
 
+static void handle_power_button() {
+    halt_request req;
+    uint8_t reply[PAGE_SIZE];
+
+    auto sock = open_servctl_socket();
+    if (!sock)
+        return;
+
+    req.type = servctl_type::halt_request;
+
+    if (auto ret = send(sock.get(), (char*)&req, (int)sizeof(req), 0); ret < 0) {
+        print_stderr("send failed (errno {})\n", errno_to_string_view(*_errno()));
+        return;
+    }
+
+    // shouldn't return
+
+    auto bytes = recv(sock.get(), (char*)reply, sizeof(reply), 0);
+    if (bytes < 0) {
+        print_stderr("recv failed (errno {})\n", errno_to_string_view(*_errno()));
+        return;
+    }
+
+    if ((size_t)bytes < sizeof(servctl_msg)) {
+        print_stderr("received {} bytes, expected at least {}\n", bytes,
+                     sizeof(servctl_msg));
+        return;
+    }
+
+    auto& msg = *(servctl_msg*)reply;
+
+    if (msg.type == servctl_type::error)
+        print_stderr("unspecified error\n");
+    else
+        print_stderr("received unexpected reply type\n");
+}
+
 unsigned int keyboard_thread(void*) {
     nt_status status;
     OBJECT_ATTRIBUTES oa;
@@ -181,6 +218,14 @@ unsigned int keyboard_thread(void*) {
                 if ((kbd.left_ctrl || kbd.right_ctrl) && (kbd.left_alt || kbd.right_alt))
                     handle_ctrl_alt_delete();
 
+                break;
+            }
+
+            case evdev_key_code::KEY_POWER: {
+                if (ev.ev.value != 1)
+                    break;
+
+                handle_power_button();
                 break;
             }
 

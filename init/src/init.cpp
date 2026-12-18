@@ -548,64 +548,6 @@ static void mount_dev() {
     free(buf);
 }
 
-static unsigned int power_button_thread(void*) {
-    auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
-    OBJECT_ATTRIBUTES oa;
-    UNICODE_STRING us;
-    IO_STATUS_BLOCK iosb;
-    NTSTATUS status;
-    HANDLE h;
-
-    static const u16string_view fn = u"/dev/keyboard";
-
-    us.Length = us.MaximumLength = (uint16_t)(fn.size() * sizeof(char16_t));
-    us.Buffer = (char16_t*)fn.data();
-
-    memset(&oa, 0, sizeof(oa));
-    oa.Length = sizeof(OBJECT_ATTRIBUTES);
-    oa.ObjectName = &us;
-    oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
-
-    status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
-                          FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                          FILE_OPEN, 0, nullptr, 0);
-    if (!success(status)) {
-        print_stderr("NtCreateFile returned {}\n", status);
-        return 1;
-    }
-
-    unique_handle power_button{h};
-
-    while (true) {
-        input_event_with_id ev;
-
-        status = NtReadFile(power_button.get(), 0, nullptr, nullptr,
-                            &iosb, &ev, sizeof(ev), nullptr, nullptr);
-
-        if (status == nt_status::ALERTED)
-            continue;
-        else if (!success(status)) {
-            print_stderr("NtReadFile returned {}\n", status);
-            return 1;
-        }
-
-        if (ev.ev.type != evdev_type::EV_KEY)
-            continue;
-
-        auto code = (evdev_key_code)ev.ev.code;
-
-        if (code == evdev_key_code::KEY_POWER && ev.ev.value == 1) {
-            status = NtShutdownSystem(SHUTDOWN_ACTION::ShutdownPowerOff);
-
-            // shouldn't return
-
-            print_stderr("NtShutdownSystem returned {}\n", status);
-        }
-    }
-
-    return 0;
-}
-
 static void thread_start(uint32_t (*func)(void*), void* param) {
     auto ret = func(param);
 
@@ -1951,14 +1893,6 @@ int main(int argc, char** argv) {
         }
 
         services_thread_started_event.reset(h);
-    }
-
-    {
-        unique_handle h;
-
-        auto status = create_thread(power_button_thread, nullptr, h);
-        if (!success(status))
-            print_stderr("create_thread returned {}\n", status);
     }
 
     // FIXME - try to load from /etc/config.backup if this fails
