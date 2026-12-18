@@ -658,9 +658,72 @@ static bool stop_service(service& s) {
             break;
         }
 
-        case service_type::mount:
-            // FIXME
-            return false;
+        case service_type::mount: {
+            auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
+            nt_status status;
+            OBJECT_ATTRIBUTES oa;
+            UNICODE_STRING us;
+            IO_STATUS_BLOCK iosb;
+            unique_handle vfsctl;
+
+            static constexpr u16string_view vfsctl_path = u"/dev/vfsctl";
+
+            memset(&oa, 0, sizeof(oa));
+            oa.Length = sizeof(OBJECT_ATTRIBUTES);
+            oa.ObjectName = &us;
+            oa.RootDirectory = peb.ProcessParameters->CurrentDirectory.Handle;
+
+            // open /dev/vfsctl
+
+            {
+                HANDLE h;
+
+                us.Length = us.MaximumLength = vfsctl_path.size() * sizeof(char16_t);
+                us.Buffer = (char16_t*)vfsctl_path.data();
+
+                status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                                      0, nullptr, 0);
+                if (!success(status)) {
+                    print_stderr("NtCreateFile returned {} for /dev/vfsctl\n",
+                                 status);
+                    return false;
+                }
+
+                vfsctl.reset(h);
+            }
+
+            {
+                unique_ptr<uint8_t[]> buf;
+
+                auto len = offsetof(MOXNOX_VFSCTL_UNMOUNT, path) + s.mount.directory.size();
+
+                buf.reset(new uint8_t[len]);
+                if (!buf) {
+                    print_stderr("new failed\n");
+                    return false;
+                }
+
+                auto& params = *(MOXNOX_VFSCTL_UNMOUNT*)buf.get();
+
+                params.flags = 0;
+                params.path_len = s.mount.directory.size();
+
+                memcpy(params.path, s.mount.directory.data(),
+                       s.mount.directory.size());
+
+                status = NtDeviceIoControlFile(vfsctl.get(), 0, nullptr, nullptr,
+                                               &iosb, IOCTL_MOXNOX_VFSCTL_UNMOUNT,
+                                               &params, (uint32_t)len, nullptr,
+                                               0);
+                if (!success(status)) {
+                    print_stderr("IOCTL_MOXNOX_VFSCTL_UNMOUNT returned {}\n",
+                                 status);
+                    return false;
+                }
+            }
+
+            break;
+        }
     }
 
     return true;
