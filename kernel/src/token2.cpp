@@ -333,7 +333,7 @@ object_ref create_init_token() {
 
     tk->token_type = TOKEN_TYPE::Primary;
 
-    tk->num_privs = 6;
+    tk->num_privs = 7;
     tk->privs.reset(new LUID[tk->num_privs]);
     if (!tk->privs)
         bsod("failed to allocate privileges in token");
@@ -344,6 +344,7 @@ object_ref create_init_token() {
     tk->privs[3] = shutdown_privilege;
     tk->privs[4] = mount_privilege;
     tk->privs[5] = create_global_privilege;
+    tk->privs[6] = tcb_privilege;
 
     tk->user = ROOT_SID;
 
