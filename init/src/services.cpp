@@ -1093,6 +1093,174 @@ static bool handle_add_request_daemon(servctl_client& c, span<const uint8_t> buf
     return send_add_reply(c);
 }
 
+static bool handle_add_request_mount(servctl_client& c, span<const uint8_t> buf) {
+    unique_handle caller_token, dir;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), tcb_privilege))
+        return false;
+
+    if (buf.size() < offsetof(add_request_mount, buf))
+        return false;
+
+    auto& req = *(add_request_mount*)buf.data();
+
+    if (buf.size() < offsetof(add_request_mount, buf) + req.name_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_mount, buf) + req.name_len + req.block_device_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_mount, buf) + req.name_len + req.block_device_len + req.directory_len)
+        return false;
+
+    if (buf.size() < offsetof(add_request_mount, buf) + req.name_len + req.block_device_len + req.directory_len + req.filesystem_len)
+        return false;
+
+    auto name = string_view(req.buf, req.name_len);
+    auto block_device = string_view(req.buf + req.name_len, req.block_device_len);
+    auto directory = string_view(req.buf + req.name_len + req.block_device_len,
+                                 req.directory_len);
+    auto filesystem = string_view(req.buf + req.name_len + req.block_device_len + req.directory_len,
+                                  req.filesystem_len);
+
+    if (name.empty() || block_device.empty() || directory.empty() || filesystem.empty())
+        return false;
+
+    if (!is_valid_utf8(name))
+        return false;
+
+    if (!is_valid_utf8(block_device))
+        return false;
+
+    if (!is_valid_utf8(directory))
+        return false;
+
+    if (!is_valid_utf8(filesystem))
+        return false;
+
+    // open directory
+
+    {
+        HANDLE h;
+        UNICODE_STRING us;
+        OBJECT_ATTRIBUTES oa;
+        IO_STATUS_BLOCK iosb;
+        nt_status status;
+        unique_ptr<char16_t[]> buf;
+
+        auto len = utf8_to_utf16_len(directory);
+
+        buf.reset(new char16_t[len]);
+        if (!buf)
+            return false;
+
+        utf8_to_utf16(span(buf.get(), len), directory);
+
+        memset(&oa, 0, sizeof(oa));
+        oa.Length = sizeof(oa);
+        oa.ObjectName = &us;
+
+        us.Length = us.MaximumLength = (uint16_t)(len * sizeof(char16_t));
+        us.Buffer = buf.get();
+
+        status = NtCreateFile(&h, 0, &oa, &iosb, nullptr, 0, 0, FILE_OPEN,
+                              FILE_DIRECTORY_FILE, nullptr, 0);
+        if (!success(status))
+            return false;
+
+        dir.reset(h);
+    }
+
+    // rationalize directory name
+
+    unique_ptr<char[]> directory_buf;
+
+    {
+        nt_status status;
+        IO_STATUS_BLOCK iosb;
+        FILE_NAME_INFORMATION fni;
+        unique_ptr<uint8_t[]> buf;
+
+        // get proper name
+
+        status = NtQueryInformationFile(dir.get(), &iosb, &fni, sizeof(fni),
+                                        FILE_INFORMATION_CLASS::NameInformation);
+        if (!success(status) && status != nt_status::BUFFER_OVERFLOW)
+            return false;
+
+        size_t len = offsetof(FILE_NAME_INFORMATION, FileName) + fni.FileNameLength;
+
+        buf.reset(new uint8_t[len]);
+        if (!buf)
+            return false;
+
+        auto& fni2 = *(FILE_NAME_INFORMATION*)buf.get();
+
+        status = NtQueryInformationFile(dir.get(), &iosb, &fni2, (uint32_t)len,
+                                        FILE_INFORMATION_CLASS::NameInformation);
+        if (!success(status))
+            return false;
+
+        auto u16sv = u16string_view(fni2.FileName, fni2.FileNameLength / sizeof(char16_t));
+
+        auto u8len = utf16_to_utf8_len(u16sv);
+
+        directory_buf.reset(new char[u8len]);
+        if (!directory_buf)
+            return false;
+
+        utf16_to_utf8(span(directory_buf.get(), u8len), u16sv);
+
+        directory = string_view(directory_buf.get(), u8len);
+    }
+
+    auto it = services.find(name);
+
+    if (it != services.end())
+        return false;
+
+    service serv;
+
+    serv.enabled = req.enabled;
+    serv.type = service_type::mount;
+    serv.mount.block_device = string{block_device};
+    serv.mount.directory = string{directory};
+    serv.mount.filesystem = string{filesystem};
+
+    services.emplace(name, move(serv));
+
+    // update config_json
+
+    json service_json = {
+        {"type", "mount"},
+        {"block_device", block_device},
+        {"directory", directory},
+        {"filesystem", filesystem},
+        {"enabled", req.enabled},
+    };
+
+    {
+        lock_guard lock(config_lock);
+
+        config_json["services"].emplace(name, service_json);
+
+        if (!flush_config())
+            return false;
+    }
+
+    return send_add_reply(c);
+}
+
 static bool send_remove_reply(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1320,6 +1488,10 @@ unsigned int services_thread(void*) {
 
                             case add_request_daemon:
                                 okay = handle_add_request_daemon(c, span(buf, (size_t)ret));
+                                break;
+
+                            case add_request_mount:
+                                okay = handle_add_request_mount(c, span(buf, (size_t)ret));
                                 break;
 
                             case remove_request:

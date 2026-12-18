@@ -33,6 +33,7 @@ enum class servctl_type {
     remove_request,
     remove_reply,
     query_reply_mount,
+    add_request_mount,
 };
 
 struct servctl_msg {
@@ -119,6 +120,15 @@ struct remove_reply : servctl_msg {
 };
 
 struct query_reply_mount : query_reply_base {
+    size_t block_device_len;
+    size_t directory_len;
+    size_t filesystem_len;
+    char buf[];
+};
+
+struct add_request_mount : servctl_msg {
+    bool enabled;
+    size_t name_len;
     size_t block_device_len;
     size_t directory_len;
     size_t filesystem_len;
