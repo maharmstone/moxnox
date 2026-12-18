@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pwd.h>
+#include <unistd.h>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -1396,6 +1397,22 @@ static bool load_config() {
 
     if (!resolve_group_members(group_members))
         return false;
+
+    {
+        auto hnj = config_json.find("hostname");
+
+        if (hnj != config_json.end()) {
+            if (hnj->type() != json::value_t::string) {
+                print_stderr("config data $.hostname was not a string\n");
+                return false;
+            }
+
+            auto hostname = (string)*hnj;
+
+            if (auto ret = sethostname(hostname.data(), hostname.size()); ret == -1)
+                print_stderr("sethostname failed (errno {})\n", errno_to_string_view(*_errno()));
+        }
+    }
 
     for (const auto& [uid, u] : users) {
         const auto& g = groups.at(u.gid);
