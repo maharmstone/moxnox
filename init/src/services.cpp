@@ -1401,7 +1401,7 @@ static bool handle_enable_request(servctl_client& c, span<const uint8_t> buf) {
     return send_enable_reply(c);
 }
 
-static bool handle_halt_request(servctl_client& c) {
+static bool handle_halt_request(servctl_client& c, bool reboot) {
     unique_handle caller_token;
     nt_status status;
 
@@ -1449,7 +1449,7 @@ static bool handle_halt_request(servctl_client& c) {
         }
     }
 
-    status = NtShutdownSystem(SHUTDOWN_ACTION::ShutdownPowerOff);
+    status = NtShutdownSystem(reboot ? SHUTDOWN_ACTION::ShutdownReboot : SHUTDOWN_ACTION::ShutdownPowerOff);
 
     // shouldn't return
 
@@ -1622,7 +1622,11 @@ unsigned int services_thread(void*) {
                                 break;
 
                             case halt_request:
-                                okay = handle_halt_request(c);
+                                okay = handle_halt_request(c, false);
+                                break;
+
+                            case reboot_request:
+                                okay = handle_halt_request(c, true);
                                 break;
 
                             default:

@@ -37,6 +37,7 @@ enum class servctl_type {
     enable_request,
     enable_reply,
     halt_request,
+    reboot_request,
 };
 
 struct servctl_msg {
@@ -147,6 +148,9 @@ struct enable_reply : servctl_msg {
 };
 
 struct halt_request : servctl_msg {
+};
+
+struct reboot_request : servctl_msg {
 };
 
 span<char> do_format_arg(span<char> sp, string_view, service_status arg) {
