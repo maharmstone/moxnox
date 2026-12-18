@@ -33,6 +33,8 @@ import vfs;
 import rangelock;
 import process;
 import vec;
+import token;
+import secctl;
 
 using namespace std;
 
@@ -3099,6 +3101,25 @@ static nt_status netctl_socketpair(span<const uint8_t> inbuf,
     return nt_status::SUCCESS;
 }
 
+static nt_status netctl_sethostname(span<const uint8_t> inbuf) {
+    auto& p = *(MOXNOX_NETCTL_SETHOSTNAME*)inbuf.data();
+
+    auto name = string_view(p.name, inbuf.size() - offsetof(MOXNOX_NETCTL_SETHOSTNAME, name));
+
+    auto token = get_thread_token();
+    auto& tk = static_cast<::token&>(token.get());
+
+    if (!check_privilege(tk, tcb_privilege))
+        return nt_status::PRIVILEGE_NOT_HELD;
+
+    if (name.size() > sizeof(kernel_time_page.hostname) - 1)
+        return nt_status::INVALID_PARAMETER;
+
+    update_hostname(name);
+
+    return nt_status::SUCCESS;
+}
+
 nt_status netctl::ioctl(uint32_t code, span<const uint8_t> inbuf,
                         span<uint8_t> outbuf, uintptr_t& written,
                         ACCESS_MASK /*access_mask*/) {
@@ -3126,6 +3147,9 @@ nt_status netctl::ioctl(uint32_t code, span<const uint8_t> inbuf,
 
         case IOCTL_MOXNOX_NETCTL_SOCKETPAIR:
             return netctl_socketpair(inbuf, outbuf, written);
+
+        case IOCTL_MOXNOX_NETCTL_SETHOSTNAME:
+            return netctl_sethostname(inbuf);
 
         default:
             return nt_status::NOT_IMPLEMENTED;
