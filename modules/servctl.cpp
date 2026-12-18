@@ -36,6 +36,7 @@ enum class servctl_type {
     add_request_mount,
     enable_request,
     enable_reply,
+    halt_request,
 };
 
 struct servctl_msg {
@@ -143,6 +144,9 @@ struct enable_request : servctl_msg {
 };
 
 struct enable_reply : servctl_msg {
+};
+
+struct halt_request : servctl_msg {
 };
 
 span<char> do_format_arg(span<char> sp, string_view, service_status arg) {

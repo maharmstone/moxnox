@@ -1401,6 +1401,63 @@ static bool handle_enable_request(servctl_client& c, span<const uint8_t> buf) {
     return send_enable_reply(c);
 }
 
+static bool handle_halt_request(servctl_client& c) {
+    unique_handle caller_token;
+    nt_status status;
+
+    {
+        HANDLE h;
+        int len = sizeof(h);
+
+        if (getsockopt(c.fd.get(), SOL_SOCKET, SO_MN_GET_TOKEN, &h, &len))
+            return false;
+
+        caller_token.reset(h);
+    }
+
+    if (!check_privilege(caller_token.get(), shutdown_privilege))
+        return false;
+
+    // FIXME - once we have dependencies, these should be run in reverse order
+
+    for (auto& [name, s] : services) {
+        if (s.type == service_type::daemon && s.status == service_status::running) {
+            PROCESS_BASIC_INFORMATION pbi;
+            uint32_t retlen;
+
+            status = NtQueryInformationProcess(s.daemon.proc.get(), PROCESS_INFORMATION_CLASS::BasicInformation,
+                                               &pbi, sizeof(pbi), &retlen);
+            if (!success(status))
+                print_stderr("NtQueryInformationProcess returned {}\n", status);
+            else {
+                if (pbi.ExitStatus != nt_status::PENDING)
+                    s.status = service_status::crashed;
+            }
+        }
+
+        if (s.status == service_status::running) {
+            if (s.type == service_type::mount)
+                print("Unmounting {}...", s.mount.directory);
+            else
+                print("Stopping {}...", name);
+
+            if (stop_service(s)) {
+                print("\e[9999C\e[8D[ \e[32mokay\e[0m ]\n");
+                s.status = service_status::stopped;
+            } else
+                print("\e[9999C\e[9D[ \e[1;31mfailed\e[0m ]\n");
+        }
+    }
+
+    status = NtShutdownSystem(SHUTDOWN_ACTION::ShutdownPowerOff);
+
+    // shouldn't return
+
+    print_stderr("NtShutdownSystem returned {}\n", status);
+
+    return false;
+}
+
 static void send_error(servctl_client& c) {
     unique_ptr<uint8_t[]> replybuf;
 
@@ -1562,6 +1619,10 @@ unsigned int services_thread(void*) {
 
                             case enable_request:
                                 okay = handle_enable_request(c, span(buf, (size_t)ret));
+                                break;
+
+                            case halt_request:
+                                okay = handle_halt_request(c);
                                 break;
 
                             default:
