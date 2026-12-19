@@ -55,6 +55,7 @@
 
 dwarf_func_asm init_syscalls
 dwarf_func_asm syscall_handler
+dwarf_func_asm apc_trampoline
 
 .macro syscall_stub name
     .text
@@ -274,6 +275,16 @@ Lno_syscall:
     jmp Lafter_syscall
 
 syscall_handler_end:
+
+.global apc_trampoline
+apc_trampoline:
+    sti
+    call setup_apc_on_context_switch
+    cli
+
+    mov eax, STATUS_USER_APC
+    jmp Lafter_syscall
+apc_trampoline_end:
 
 .text_end:
 

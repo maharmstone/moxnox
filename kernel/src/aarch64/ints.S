@@ -542,6 +542,7 @@ blr	x19
 
 msr	DAIFSet, #0xf // disable interrupts
 
+after_syscall:
 mov	x19, x0
 bl	acquire_sync_lock
 
@@ -638,6 +639,19 @@ mov	x1, xzr // don't leak to userspace
 add	sp, sp, #0x10
 eret
 do_syscall_end:
+
+.global apc_trampoline
+apc_trampoline:
+mrs	x18, tpidr_el1
+
+msr	DAIFClr, #0xf // enable interrupts
+bl	setup_apc_on_context_switch
+msr	DAIFSet, #0xf // disable interrupts
+
+sub	sp, sp, #0x10 // because syscall tail increases sp by 0x10
+mov	x0, STATUS_USER_APC
+b	after_syscall
+apc_trampoline_end:
 
 user_exception_entry:
 sub	sp, sp, #0x10

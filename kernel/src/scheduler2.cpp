@@ -58,6 +58,9 @@ extern "C" {
 
 static atomic<uint64_t> sleeping_cpus = 0;
 
+// x86/syscalls.S or aarch64/ints.S
+extern "C" void apc_trampoline();
+
 static ::thread* pick_runnable_thread(::thread* current) {
     list_entry* le;
     auto cb = get_cpu_block();
@@ -123,6 +126,72 @@ static ::thread* pick_runnable_thread(::thread* current) {
         current->release();
 
     return nullptr;
+}
+
+extern "C"
+void setup_apc_on_context_switch() {
+    auto& t = *get_current_thread();
+    pending_apc* p;
+
+    {
+        lock_guard lock(t.apc_lock);
+
+        assert(!is_list_empty(t.pending_apcs));
+
+        p = &containing_record<pending_apc>(t.pending_apcs.next);
+        remove_entry_list(p->le);
+    }
+
+#ifdef __x86_64__
+    uintptr_t us_context = t.syscall_context.Rsp - sizeof(CONTEXT);
+#elifdef __aarch64__
+    uintptr_t us_context = t.syscall_context.Sp - sizeof(CONTEXT);
+#endif
+
+    us_context &= ~(uint64_t)(alignof(CONTEXT) - 1);
+
+    assert(!(us_context & (alignof(CONTEXT) - 1)));
+
+    if (!t.proc->copy_to((void*)us_context, &t.syscall_context, sizeof(CONTEXT))) {
+        print("Unable to copy thread context to stack.\n");
+        t.exit_status = nt_status::INSUFFICIENT_RESOURCES;
+        terminate_thread(t, true);
+        free(p);
+        return;
+    }
+
+#ifdef __x86_64__
+    auto us_arg3 = us_context - sizeof(uint64_t);
+
+    us_arg3 -= sizeof(uint64_t); // add padding so stack is aligned correctly
+
+    if (!t.proc->copy_to((void*)us_arg3, &p->arg3, sizeof(uint64_t))) {
+        print("Unable to copy thread context to stack.\n");
+        t.exit_status = nt_status::INSUFFICIENT_RESOURCES;
+        terminate_thread(t, true);
+        free(p);
+        return;
+    }
+
+    t.syscall_context.Rip = t.proc->ntdll_addr + mn_handle_apc;
+    t.syscall_context.Rsp = us_arg3 - 0x20 - sizeof(uint64_t); // home space, plus (unused) return pointer
+
+    t.syscall_context.Rcx = us_context;
+    t.syscall_context.Rdx = (uintptr_t)p->routine;
+    t.syscall_context.R8 = p->arg1;
+    t.syscall_context.R9 = p->arg2;
+#elifdef __aarch64__
+    t.syscall_context.Pc = t.proc->ntdll_addr + mn_handle_apc;
+    t.syscall_context.Sp = us_context;
+
+    t.syscall_context.X0 = us_context;
+    t.syscall_context.X1 = (uintptr_t)p->routine;
+    t.syscall_context.X2 = p->arg1;
+    t.syscall_context.X3 = p->arg2;
+    t.syscall_context.X4 = p->arg3;
+#endif
+
+    free(p);
 }
 
 extern "C"
@@ -240,9 +309,6 @@ void scheduler() {
 #endif
             cb.time_slice_left = time_slice;
 
-#if 0
-            // FIXME - what about AVX512 registers??
-
             if (t.proc && !t.kernel_mode) {
                 bool has_apcs;
 
@@ -252,18 +318,27 @@ void scheduler() {
                 }
 
                 if (has_apcs) {
-                    memcpy(&t.syscall_context, &cb.thread_context,
-                           sizeof(CONTEXT));
+                    memcpy(&t.syscall_context, &t.context, sizeof(CONTEXT));
+#ifdef __x86_64__
+                    memcpy(&t.syscall_context.FltSave, &t.xsave,
+                           sizeof(t.syscall_context.FltSave));
+#endif
 
-                    enable_interrupts();
-                    setup_user_apc();
-                    disable_interrupts();
+                    t.kernel_mode = true;
 
-                    memcpy(&cb.thread_context, &t.syscall_context,
-                           sizeof(CONTEXT));
+#ifdef __x86_64__
+                    cb.thread_context.Rip = (uintptr_t)apc_trampoline;
+                    cb.thread_context.Rsp = (uintptr_t)t.syscall_stack;
+                    cb.thread_context.SegCs = kernel_CS;
+                    cb.thread_context.SegDs = kernel_DS;
+                    cb.thread_context.SegSs = kernel_DS;
+                    cb.thread_context.EFlags = 0x202;
+#elifdef __aarch64__
+                    t.context.Pc = (uintptr_t)apc_trampoline;
+                    t.context.Cpsr = 0x5; // EL1 with SP_EL1
+#endif
                 }
             }
-#endif
 
 #ifdef __x86_64__
             auto tsc = __rdtsc();

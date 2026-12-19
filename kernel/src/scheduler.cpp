@@ -20,6 +20,11 @@ export const wait_type_t WAIT_TYPE_READING = 1;
 export const wait_type_t WAIT_TYPE_WRITING = 2;
 export const wait_type_t WAIT_TYPE_HANGUP = 4;
 
+#ifdef __x86_64__
+export const uint16_t kernel_CS = 0x8;
+export const uint16_t kernel_DS = 0x10;
+#endif
+
 export list_entry thread_list = { &thread_list, &thread_list };
 
 export atomic<uint64_t> active_cpus = 0;

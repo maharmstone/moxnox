@@ -50,11 +50,6 @@ using std::memory_order;
 using std::numeric_limits;
 using std::optional;
 
-#ifdef __x86_64__
-static const uint16_t kernel_CS = 0x8;
-static const uint16_t kernel_DS = 0x10;
-#endif
-
 static const int LAST_SIG = SIGTTOU;
 
 thread* get_current_thread() {
