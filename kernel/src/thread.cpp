@@ -238,6 +238,8 @@ static_assert(offsetof(AMD64_CONTEXT, SegGs) == CONTEXT_GS);
 static_assert(offsetof(AMD64_CONTEXT, SegSs) == CONTEXT_SS);
 static_assert(offsetof(AMD64_CONTEXT, FltSave) == CONTEXT_FXSAVE); // must be aligned on 16-byte boundary
 
+static_assert(sizeof(AMD64_CONTEXT) == CONTEXT_SIZEOF);
+
 #endif
 
 export atomic<uintptr_t> next_tid = 1;

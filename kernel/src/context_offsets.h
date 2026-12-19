@@ -78,6 +78,7 @@
 #define CONTEXT_R15 0xf0
 #define CONTEXT_RIP 0xf8
 #define CONTEXT_FXSAVE 0x100
+#define CONTEXT_SIZEOF 0x4d0
 
 #define TIMER_LE 0x38
 #define TIMER_TICKS_LEFT 0x48

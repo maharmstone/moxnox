@@ -10,6 +10,7 @@
 .equ CONTEXT_AMD64_INTEGER, CONTEXT_AMD64 | 0x0002
 .equ CONTEXT_AMD64_SEGMENTS, CONTEXT_AMD64 | 0x0004
 .equ CONTEXT_AMD64_FLOATING_POINT, CONTEXT_AMD64 | 0x0008
+.equ CONTEXT_AMD64_XSTATE, CONTEXT_AMD64 | 0x0040
 
 .section .debug_abbrev, "dr"
 
@@ -86,8 +87,26 @@ NtContinue:
     mov es, WORD PTR [rcx + CONTEXT_DS]
     mov fs, WORD PTR [rcx + CONTEXT_DS]
 
-    fxrstor [rcx + CONTEXT_FXSAVE]
+    mov eax, [rcx + CONTEXT_CONTEXT_FLAGS]
+    test eax, CONTEXT_AMD64_XSTATE & ~CONTEXT_AMD64
+    jnz 1f
 
+    fxrstor [rcx + CONTEXT_FXSAVE]
+    jmp 2f
+
+1:
+    # read XState.Offset in CONTEXT_EX following CONTEXT
+    movsx rbx, DWORD PTR [rcx + CONTEXT_SIZEOF + 0x10]
+
+    # add address of CONTEXT_EX to offset
+    add rbx, rcx
+    add rbx, CONTEXT_SIZEOF
+
+    mov eax, 0xffffffff
+    mov edx, 0xffffffff
+    xrstor [rbx]
+
+2:
     mov rdx, QWORD PTR [rcx + CONTEXT_RDX]
     mov rbx, QWORD PTR [rcx + CONTEXT_RBX]
     mov rbp, QWORD PTR [rcx + CONTEXT_RBP]
