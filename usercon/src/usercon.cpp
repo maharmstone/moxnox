@@ -206,6 +206,7 @@ static uint32_t bg_colour = DEFAULT_BG_COLOUR, fg_colour = DEFAULT_FG_COLOUR;
 static bool reverse_video = false;
 
 static string keymap = "us";
+static u16string tz = u"GMT";
 
 struct login_thread_context {
     HANDLE console;
@@ -2848,7 +2849,7 @@ static void prepare_environment(unique_ptr<char16_t[]>& buf, u16string_view home
         { u"LANG", u"C.UTF-8" },
         { u"PATH", u"/bin" },
         { u"LD_LIBRARY_PATH", u"/lib:." },
-        { u"TZ", u"GB" },
+        { u"TZ", tz },
         { u"CONFIG_SITE", u"/share/config.site" },
     };
 
@@ -3804,6 +3805,17 @@ static int do_serial_console(bool init_mode) {
     return 0;
 }
 
+static u16string utf8_to_utf16_string(string_view sv) {
+    u16string ret;
+    auto len = utf8_to_utf16_len(sv);
+
+    ret.resize(len);
+
+    utf8_to_utf16(span(ret.data(), len), sv);
+
+    return ret;
+}
+
 static void load_config() {
     nt_status status;
     UNICODE_STRING us;
@@ -3900,6 +3912,17 @@ static void load_config() {
                 print_stderr("config data $.keymap was not a string\n");
             else
                 keymap = (string)*j2;
+        }
+    }
+
+    {
+        auto j2 = config_json.find("timezone");
+
+        if (j2 != config_json.end()) {
+            if (j2->type() != json::value_t::string)
+                print_stderr("config data $.timezone was not a string\n");
+            else
+                tz = utf8_to_utf16_string((string)*j2);
         }
     }
 }
