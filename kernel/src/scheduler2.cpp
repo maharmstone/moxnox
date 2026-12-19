@@ -128,10 +128,13 @@ static ::thread* pick_runnable_thread(::thread* current) {
     return nullptr;
 }
 
+#ifdef __x86_64__
+
 extern "C"
 void setup_apc_on_context_switch() {
     auto& t = *get_current_thread();
     pending_apc* p;
+    CONTEXT_EX ex;
 
     {
         lock_guard lock(t.apc_lock);
@@ -142,13 +145,21 @@ void setup_apc_on_context_switch() {
         remove_entry_list(p->le);
     }
 
-#ifdef __x86_64__
-    uintptr_t us_context = t.syscall_context.Rsp - sizeof(CONTEXT);
-#elifdef __aarch64__
-    uintptr_t us_context = t.syscall_context.Sp - sizeof(CONTEXT);
-#endif
+    t.syscall_context.ContextFlags |= CONTEXT_XSTATE;
+
+    uintptr_t us_xstate = t.syscall_context.Rsp - XSAVE_SIZE;
+
+    us_xstate &= ~0x3f; // align to 64 bytes
+
+    uintptr_t us_context_ex = us_xstate - sizeof(CONTEXT_EX);
+
+    us_context_ex &= ~(uint64_t)(alignof(CONTEXT_EX) - 1);
+
+    uintptr_t us_context = us_context_ex - sizeof(CONTEXT);
 
     us_context &= ~(uint64_t)(alignof(CONTEXT) - 1);
+
+    // copy CONTEXT
 
     assert(!(us_context & (alignof(CONTEXT) - 1)));
 
@@ -160,7 +171,37 @@ void setup_apc_on_context_switch() {
         return;
     }
 
-#ifdef __x86_64__
+    // then CONTEXT_EX
+
+    memset(&ex, 0, sizeof(ex));
+
+    ex.All.Offset = (int32_t)(us_context - us_context_ex);
+    ex.All.Length = (uint32_t)(us_xstate + XSAVE_SIZE - us_context);
+    ex.Legacy.Offset = (int32_t)(us_context - us_context_ex);
+    ex.Legacy.Length = sizeof(CONTEXT);
+    ex.XState.Offset = (int32_t)(us_xstate - us_context_ex);
+    ex.XState.Length = (uint32_t)XSAVE_SIZE;
+
+    if (!t.proc->copy_to((void*)us_context_ex, &ex, sizeof(CONTEXT_EX))) {
+        print("Unable to copy thread context extension to stack.\n");
+        t.exit_status = nt_status::INSUFFICIENT_RESOURCES;
+        terminate_thread(t, true);
+        free(p);
+        return;
+    }
+
+    // then xstate
+
+    if (!t.proc->copy_to((void*)us_xstate, &t.xsave, XSAVE_SIZE)) {
+        print("Unable to copy thread xstate to stack.\n");
+        t.exit_status = nt_status::INSUFFICIENT_RESOURCES;
+        terminate_thread(t, true);
+        free(p);
+        return;
+    }
+
+    // then APC parameter
+
     auto us_arg3 = us_context - sizeof(uint64_t);
 
     us_arg3 -= sizeof(uint64_t); // add padding so stack is aligned correctly
@@ -180,7 +221,40 @@ void setup_apc_on_context_switch() {
     t.syscall_context.Rdx = (uintptr_t)p->routine;
     t.syscall_context.R8 = p->arg1;
     t.syscall_context.R9 = p->arg2;
+
+    free(p);
+}
+
 #elifdef __aarch64__
+
+extern "C"
+void setup_apc_on_context_switch() {
+    auto& t = *get_current_thread();
+    pending_apc* p;
+
+    {
+        lock_guard lock(t.apc_lock);
+
+        assert(!is_list_empty(t.pending_apcs));
+
+        p = &containing_record<pending_apc>(t.pending_apcs.next);
+        remove_entry_list(p->le);
+    }
+
+    uintptr_t us_context = t.syscall_context.Sp - sizeof(CONTEXT);
+
+    us_context &= ~(uint64_t)(alignof(CONTEXT) - 1);
+
+    assert(!(us_context & (alignof(CONTEXT) - 1)));
+
+    if (!t.proc->copy_to((void*)us_context, &t.syscall_context, sizeof(CONTEXT))) {
+        print("Unable to copy thread context to stack.\n");
+        t.exit_status = nt_status::INSUFFICIENT_RESOURCES;
+        terminate_thread(t, true);
+        free(p);
+        return;
+    }
+
     t.syscall_context.Pc = t.proc->ntdll_addr + mn_handle_apc;
     t.syscall_context.Sp = us_context;
 
@@ -189,10 +263,11 @@ void setup_apc_on_context_switch() {
     t.syscall_context.X2 = p->arg1;
     t.syscall_context.X3 = p->arg2;
     t.syscall_context.X4 = p->arg3;
-#endif
 
     free(p);
 }
+
+#endif
 
 extern "C"
 void scheduler() {
