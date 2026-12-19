@@ -1281,16 +1281,114 @@ bool init_interrupts() {
 }
 #endif
 
+#ifdef __x86_64__
+
+static bool send_signal(const EXCEPTION_RECORD& er, CONTEXT& ctx,
+                        const xsave_area& xstate, nt_status exit_status) {
+    auto& current_thread = *get_current_thread();
+    auto& p = *current_thread.proc;
+    CONTEXT_EX ex;
+
+    ctx.ContextFlags |= CONTEXT_XSTATE;
+    memcpy(&ctx.FltSave, &xstate, sizeof(ctx.FltSave));
+
+    uintptr_t us_xstate = ctx.Rsp - XSAVE_SIZE;
+
+    us_xstate &= ~0x3f; // align to 64 bytes
+
+    uintptr_t us_context_ex = us_xstate - sizeof(CONTEXT_EX);
+
+    us_context_ex &= ~(uint64_t)(alignof(CONTEXT_EX) - 1);
+
+    uintptr_t us_context = us_context_ex - sizeof(CONTEXT);
+
+    us_context &= ~(uint64_t)(alignof(CONTEXT) - 1);
+
+    // copy CONTEXT
+
+    assert(!(us_context & (alignof(CONTEXT) - 1)));
+
+    if (!p.copy_to((void*)us_context, &ctx, sizeof(CONTEXT))) {
+        print("Unable to copy thread context to stack.\n");
+        current_thread.exit_status = exit_status;
+        terminate_thread(current_thread, true);
+        return false;
+    }
+
+    // then CONTEXT_EX
+
+    memset(&ex, 0, sizeof(ex));
+
+    ex.All.Offset = (int32_t)(us_context - us_context_ex);
+    ex.All.Length = (uint32_t)(us_xstate + XSAVE_SIZE - us_context);
+    ex.Legacy.Offset = (int32_t)(us_context - us_context_ex);
+    ex.Legacy.Length = sizeof(CONTEXT);
+    ex.XState.Offset = (int32_t)(us_xstate - us_context_ex);
+    ex.XState.Length = (uint32_t)XSAVE_SIZE;
+
+    if (!p.copy_to((void*)us_context_ex, &ex, sizeof(CONTEXT_EX))) {
+        print("Unable to copy thread context extension to stack.\n");
+        current_thread.exit_status = exit_status;
+        terminate_thread(current_thread, true);
+        return false;
+    }
+
+    // then xstate
+
+    if (!p.copy_to((void*)us_xstate, &xstate, XSAVE_SIZE)) {
+        print("Unable to copy thread xstate to stack.\n");
+        current_thread.exit_status = exit_status;
+        terminate_thread(current_thread, true);
+        return false;
+    }
+
+    // then EXCEPTION_RECORD
+
+    size_t er_size = offsetof(EXCEPTION_RECORD, ExceptionInformation) + (sizeof(uintptr_t) * er.NumberParameters);
+    uintptr_t us_er = us_context - er_size;
+
+    us_er &= ~(uint64_t)0xf;
+
+    assert(!(us_er & 0xf));
+
+    if (!p.copy_to((void*)us_er, &er, er_size)) {
+        print("Unable to copy exception record to stack.\n");
+        current_thread.exit_status = exit_status;
+        terminate_thread(current_thread, true);
+        return false;
+    }
+
+    disable_interrupts();
+
+    auto& cb = *get_cpu_block();
+
+    memcpy(&cb.thread_context, &ctx, sizeof(CONTEXT));
+
+    cb.thread_context.Rip = p.ntdll_addr + mn_signal;
+    cb.thread_context.Rcx = us_er;
+    cb.thread_context.Rdx = us_context;
+    cb.thread_context.Rsp = us_er - 0x20 - sizeof(uint64_t); // home space, plus (unused) return pointer
+
+    // align stack pointer for the sake of AVX2 / AVX512
+    cb.thread_context.Rsp &= ~(uint64_t)0x3f;
+    cb.thread_context.Rsp += sizeof(uint64_t);
+
+    if (exit_status == nt_status::SINGLE_STEP) {
+        // clear TF flag when we return
+        cb.thread_context.EFlags &= ~(uint32_t)0x100;
+    }
+
+    return true;
+}
+
+#elifdef __aarch64__
+
 static bool send_signal(const EXCEPTION_RECORD& er, CONTEXT& ctx,
                         nt_status exit_status) {
     auto& current_thread = *get_current_thread();
     auto& p = *current_thread.proc;
 
-#ifdef __aarch64__
     uintptr_t us_context = ctx.Sp - sizeof(CONTEXT) - 0x10;
-#elifdef __x86_64__
-    uintptr_t us_context = ctx.Rsp - sizeof(CONTEXT);
-#endif
 
     us_context &= ~(uint64_t)(alignof(CONTEXT) - 1);
 
@@ -1317,35 +1415,15 @@ static bool send_signal(const EXCEPTION_RECORD& er, CONTEXT& ctx,
         return false;
     }
 
-#ifdef __aarch64__
     ctx.Pc = p.ntdll_addr + mn_signal;
     ctx.X0 = us_er;
     ctx.X1 = us_context;
     ctx.Sp = us_er;
-#elifdef __x86_64__
-    disable_interrupts();
-
-    auto& cb = *get_cpu_block();
-
-    memcpy(&cb.thread_context, &ctx, sizeof(CONTEXT));
-
-    cb.thread_context.Rip = p.ntdll_addr + mn_signal;
-    cb.thread_context.Rcx = us_er;
-    cb.thread_context.Rdx = us_context;
-    cb.thread_context.Rsp = us_er - 0x20 - sizeof(uint64_t); // home space, plus (unused) return pointer
-
-    // align stack pointer for the sake of AVX2 / AVX512
-    cb.thread_context.Rsp &= ~(uint64_t)0x3f;
-    cb.thread_context.Rsp += sizeof(uint64_t);
-
-    if (exit_status == nt_status::SINGLE_STEP) {
-        // clear TF flag when we return
-        cb.thread_context.EFlags &= ~(uint32_t)0x100;
-    }
-#endif
 
     return true;
 }
+
+#endif
 
 #ifdef __x86_64__
 extern "C"
@@ -1354,7 +1432,7 @@ bool page_fault_user(uintptr_t address, uint64_t error_code) {
     CONTEXT ctx;
 
     memcpy(&ctx, &get_cpu_block()->thread_context, sizeof(CONTEXT));
-    memcpy(&ctx.FltSave, &get_cpu_block()->xsave, sizeof(ctx.FltSave));
+    memcpy(&current_thread.xsave, &get_cpu_block()->xsave, XSAVE_SIZE);
 
     enable_interrupts();
 
@@ -1379,7 +1457,8 @@ bool page_fault_user(uintptr_t address, uint64_t error_code) {
     er.ExceptionInformation[0] = (error_code & 0x12) >> 1;
     er.ExceptionInformation[1] = address;
 
-    auto ret = send_signal(er, ctx, nt_status::ACCESS_VIOLATION);
+    auto ret = send_signal(er, ctx, current_thread.xsave,
+                           nt_status::ACCESS_VIOLATION);
 
     disable_interrupts();
 
@@ -1484,9 +1563,10 @@ void general_protection_fault_kernel(uint64_t error_code) {
 extern "C"
 void general_protection_fault_user() {
     CONTEXT ctx;
+    auto& t = *get_cpu_block()->current_thread;
 
     memcpy(&ctx, &get_cpu_block()->thread_context, sizeof(CONTEXT));
-    memcpy(&ctx.FltSave, &get_cpu_block()->xsave, sizeof(ctx.FltSave));
+    memcpy(&t.xsave, &get_cpu_block()->xsave, XSAVE_SIZE);
 
     enable_interrupts();
 
@@ -1500,7 +1580,7 @@ void general_protection_fault_user() {
     er.ExceptionInformation[0] = 0;
     er.ExceptionInformation[1] = 0xffffffffffffffff;
 
-    send_signal(er, ctx, nt_status::ACCESS_VIOLATION);
+    send_signal(er, ctx, t.xsave, nt_status::ACCESS_VIOLATION);
 }
 
 extern "C"
@@ -1528,9 +1608,10 @@ void invalid_opcode_kernel() {
 extern "C"
 void invalid_opcode_user() {
     CONTEXT ctx;
+    auto& t = *get_cpu_block()->current_thread;
 
     memcpy(&ctx, &get_cpu_block()->thread_context, sizeof(CONTEXT));
-    memcpy(&ctx.FltSave, &get_cpu_block()->xsave, sizeof(ctx.FltSave));
+    memcpy(&t.xsave, &get_cpu_block()->xsave, XSAVE_SIZE);
 
     enable_interrupts();
 
@@ -1542,7 +1623,7 @@ void invalid_opcode_user() {
     er.ExceptionAddress = (void*)ctx.Rip;
     er.NumberParameters = 0;
 
-    send_signal(er, ctx, nt_status::ILLEGAL_INSTRUCTION);
+    send_signal(er, ctx, t.xsave, nt_status::ILLEGAL_INSTRUCTION);
 }
 
 extern "C"
@@ -1570,9 +1651,10 @@ void divide_by_zero_kernel() {
 extern "C"
 void divide_by_zero_user() {
     CONTEXT ctx;
+    auto& t = *get_cpu_block()->current_thread;
 
     memcpy(&ctx, &get_cpu_block()->thread_context, sizeof(CONTEXT));
-    memcpy(&ctx.FltSave, &get_cpu_block()->xsave, sizeof(ctx.FltSave));
+    memcpy(&t.xsave, &get_cpu_block()->xsave, XSAVE_SIZE);
 
     enable_interrupts();
 
@@ -1584,7 +1666,7 @@ void divide_by_zero_user() {
     er.ExceptionAddress = (void*)ctx.Rip;
     er.NumberParameters = 0;
 
-    send_signal(er, ctx, nt_status::INTEGER_DIVIDE_BY_ZERO);
+    send_signal(er, ctx, t.xsave, nt_status::INTEGER_DIVIDE_BY_ZERO);
 }
 
 extern "C"
@@ -1617,9 +1699,10 @@ void breakpoint_kernel() {
 extern "C"
 void breakpoint_user() {
     CONTEXT ctx;
+    auto& t = *get_cpu_block()->current_thread;
 
     memcpy(&ctx, &get_cpu_block()->thread_context, sizeof(CONTEXT));
-    memcpy(&ctx.FltSave, &get_cpu_block()->xsave, sizeof(ctx.FltSave));
+    memcpy(&t.xsave, &get_cpu_block()->xsave, XSAVE_SIZE);
 
     enable_interrupts();
 
@@ -1631,7 +1714,7 @@ void breakpoint_user() {
     er.ExceptionAddress = (void*)ctx.Rip;
     er.NumberParameters = 0;
 
-    send_signal(er, ctx, nt_status::BREAKPOINT);
+    send_signal(er, ctx, t.xsave, nt_status::BREAKPOINT);
 }
 
 extern "C"
@@ -1659,9 +1742,10 @@ void single_step_kernel() {
 extern "C"
 void single_step_user() {
     CONTEXT ctx;
+    auto& t = *get_cpu_block()->current_thread;
 
     memcpy(&ctx, &get_cpu_block()->thread_context, sizeof(CONTEXT));
-    memcpy(&ctx.FltSave, &get_cpu_block()->xsave, sizeof(ctx.FltSave));
+    memcpy(&t.xsave, &get_cpu_block()->xsave, XSAVE_SIZE);
 
     enable_interrupts();
 
@@ -1673,7 +1757,7 @@ void single_step_user() {
     er.ExceptionAddress = (void*)ctx.Rip;
     er.NumberParameters = 0;
 
-    send_signal(er, ctx, nt_status::SINGLE_STEP);
+    send_signal(er, ctx, t.xsave, nt_status::SINGLE_STEP);
 }
 
 extern "C"
@@ -1702,11 +1786,13 @@ extern "C"
 void simd_exception_user() {
     CONTEXT ctx;
     nt_status code;
+    auto& t = *get_cpu_block()->current_thread;
 
     memcpy(&ctx, &get_cpu_block()->thread_context, sizeof(CONTEXT));
-    memcpy(&ctx.FltSave, &get_cpu_block()->xsave, sizeof(ctx.FltSave));
+    memcpy(&t.xsave, &get_cpu_block()->xsave, XSAVE_SIZE);
 
-    auto flags = (ctx.FltSave.MxCsr & 0x3f) & ~((ctx.FltSave.MxCsr >> 7) & 0x3f);
+    auto mxcsr = ((XSAVE_FORMAT*)&t.xsave)->MxCsr;
+    auto flags = (mxcsr & 0x3f) & ~((mxcsr >> 7) & 0x3f);
 
     if (flags & 0x7) // IE, DE, ZE
         code = nt_status::FLOAT_MULTIPLE_FAULTS;
@@ -1723,7 +1809,7 @@ void simd_exception_user() {
     er.ExceptionAddress = (void*)ctx.Rip;
     er.NumberParameters = 0;
 
-    send_signal(er, ctx, code);
+    send_signal(er, ctx, t.xsave, code);
 }
 
 #elifdef __aarch64__

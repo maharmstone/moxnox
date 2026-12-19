@@ -694,6 +694,18 @@ struct AMD64_CONTEXT {
     uint64_t LastExceptionFromRip;
 } __attribute__ ((aligned (16)));
 
+struct CONTEXT_CHUNK {
+    int32_t Offset;
+    uint32_t Length;
+};
+
+struct CONTEXT_EX {
+    CONTEXT_CHUNK All;
+    CONTEXT_CHUNK Legacy;
+    CONTEXT_CHUNK XState;
+    uint64_t align;
+};
+
 union ARM64_NT_NEON128 {
     struct {
         uint64_t Low;
@@ -770,6 +782,7 @@ inline constexpr uint32_t CONTEXT_INTEGER = CONTEXT_AMD64 | 0x00000002;
 inline constexpr uint32_t CONTEXT_SEGMENTS = CONTEXT_AMD64 | 0x00000004;
 inline constexpr uint32_t CONTEXT_FLOATING_POINT = CONTEXT_AMD64 | 0x00000008;
 inline constexpr uint32_t CONTEXT_DEBUG_REGISTERS = CONTEXT_AMD64 | 0x00000010;
+inline constexpr uint32_t CONTEXT_XSTATE = CONTEXT_AMD64 | 0x00000040;
 
 inline constexpr unsigned int EXCEPTION_MAXIMUM_PARAMETERS = 15;
 
