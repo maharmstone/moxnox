@@ -5,7 +5,7 @@ project(usercon)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-add_compile_definitions(_GLIBCXX_NO_ASSERTIONS)
+add_compile_definitions(_GLIBCXX_NO_ASSERTIONS JSON_NO_IO)
 
 add_executable(usercon src/usercon.cpp)
 
@@ -21,6 +21,7 @@ target_link_libraries(usercon moxnox format rbtree unique_handle list vt100 unic
 target_link_libraries(usercon harfbuzz)
 target_link_libraries(usercon freetype_module)
 target_link_libraries(usercon xkbcommon)
+target_link_libraries(usercon nlohmann_json::nlohmann_json)
 
 install(TARGETS usercon DESTINATION ${CMAKE_INSTALL_PREFIX}/bin
     COMPONENT core

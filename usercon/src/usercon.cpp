@@ -17,6 +17,7 @@
 #include <xkbcommon/xkbcommon.h>
 #include <sys/un.h>
 #include <termios.h>
+#include <nlohmann/json.hpp>
 
 import nt;
 import ntdll;
@@ -44,6 +45,7 @@ import ucrtbase;
 import errno;
 
 using namespace std;
+using nlohmann::json;
 
 static const char32_t TEXT_PRESENTATION = 0xfe0e;
 static const char32_t EMOJI_PRESENTATION = 0xfe0f;
@@ -202,6 +204,8 @@ static uint32_t bg_colour_index = 0, fg_colour_index = 7;
 static bool bg_bright = false, fg_bright = false, bold = false, italic = false;
 static uint32_t bg_colour = DEFAULT_BG_COLOUR, fg_colour = DEFAULT_FG_COLOUR;
 static bool reverse_video = false;
+
+static string keymap = "us";
 
 struct login_thread_context {
     HANDLE console;
@@ -2946,7 +2950,7 @@ static void run_shell(void (*recv_func)(string_view), void (*flush_func)(),
     xkb_rule_names xkb_rules = {
         .rules = "evdev",
         .model = nullptr,
-        .layout = "gb", // FIXME - allow setting
+        .layout = keymap.c_str(),
         .variant = nullptr,
         .options = nullptr
     };
@@ -3800,6 +3804,106 @@ static int do_serial_console(bool init_mode) {
     return 0;
 }
 
+static void load_config() {
+    nt_status status;
+    UNICODE_STRING us;
+    OBJECT_ATTRIBUTES oa;
+    IO_STATUS_BLOCK iosb;
+    FILE_STANDARD_INFORMATION fsi;
+    unique_handle file, section;
+    void* addr;
+    size_t size;
+
+    static const u16string_view config_file = u"/etc/config";
+
+    us.Length = us.MaximumLength = (uint16_t)(config_file.size() * sizeof(char16_t));
+    us.Buffer = (char16_t*)config_file.data();
+
+    memset(&oa, 0, sizeof(oa));
+    oa.Length = sizeof(OBJECT_ATTRIBUTES);
+    oa.ObjectName = &us;
+
+    {
+        HANDLE h;
+
+        status = NtCreateFile(&h, FILE_READ_DATA, &oa, &iosb, nullptr, 0,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              FILE_OPEN, 0, nullptr, 0);
+        if (!success(status)) {
+            print_stderr("NtCreateFile returned {} for {}\n", status, config_file);
+            return;
+        }
+
+        file.reset(h);
+    }
+
+    status = NtQueryInformationFile(file.get(), &iosb, &fsi, sizeof(fsi),
+                                    FILE_INFORMATION_CLASS::StandardInformation);
+    if (!success(status)) {
+        print_stderr("NtQueryInformationFile returned {}\n", status);
+        return;
+    }
+
+    {
+        HANDLE h;
+
+        status = NtCreateSection(&h, SECTION_MAP_READ, nullptr, nullptr,
+                                 PAGE_READONLY, SEC_COMMIT, file.get());
+        if (!success(status)) {
+            print_stderr("NtCreateSection returned {}\n", status);
+            return;
+        }
+
+        section.reset(h);
+    }
+
+    addr = nullptr;
+    size = 0;
+
+    status = NtMapViewOfSection(section.get(), NtCurrentProcess(), &addr, 0, 0,
+                                nullptr, &size, SECTION_INHERIT::ViewUnmap,
+                                0, PAGE_READONLY);
+
+    if (!success(status)) {
+        print_stderr("NtMapViewOfSection returned {}\n", status);
+        return;
+    }
+
+    string_view config_data((char*)addr, fsi.EndOfFile.QuadPart);
+
+    auto config_json = json::parse(config_data, nullptr, false);
+
+    if (config_json.is_discarded()) {
+        print_stderr("json::parse failed for config file\n");
+
+        status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
+        if (!success(status))
+            print_stderr("NtUnmapViewOfSection returned {}\n", status);
+
+        return;
+    }
+
+    status = NtUnmapViewOfSection(NtCurrentProcess(), addr);
+    if (!success(status))
+        print_stderr("NtUnmapViewOfSection returned {}\n", status);
+
+    if (config_json.type() != json::value_t::object) {
+        print_stderr("config data $ was not an object\n");
+        return;
+    }
+
+    {
+        auto j2 = config_json.find("keymap");
+
+        if (j2 != config_json.end()) {
+            if (j2->type() != json::value_t::string)
+                print_stderr("config data $.keymap was not a string\n");
+            else
+                keymap = (string)*j2;
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     bool serial_mode = false, init_mode = false;
     int ret;
@@ -3816,6 +3920,8 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+
+    load_config();
 
     if (serial_mode)
         ret = do_serial_console(init_mode);
