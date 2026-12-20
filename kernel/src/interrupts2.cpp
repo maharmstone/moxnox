@@ -1198,12 +1198,14 @@ uint64_t find_cpu_gicr(uint64_t mpidr) {
     // FIXME - in theory could have multiple GICR regions
 
     while (true) {
-        auto& GICR_TYPER = *(volatile uint64_t*)(cpu_gicr + 0x8);
+        ARM64_GICR_TYPER typer;
 
-        if (GICR_TYPER >> 32 == mpidr2)
+        typer.value = *(volatile uint64_t*)(cpu_gicr + 0x8);
+
+        if (typer.AffinityValue == mpidr2)
             return cpu_gicr;
 
-        if (GICR_TYPER & 0x10) // Last
+        if (typer.Last)
             break;
 
         cpu_gicr += 0x20000;

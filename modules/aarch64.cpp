@@ -385,6 +385,27 @@ export union ARM64_CNTKCTL {
 
 static_assert(sizeof(ARM64_CNTKCTL) == 8);
 
+export union ARM64_GICR_TYPER {
+    struct {
+        uint64_t PLPIS : 1;
+        uint64_t VLPIS : 1;
+        uint64_t Dirty : 1;
+        uint64_t DirectLPI : 1;
+        uint64_t Last : 1;
+        uint64_t DPGS : 1;
+        uint64_t MPAM : 1;
+        uint64_t RVPEID : 1;
+        uint64_t ProcessorNumber : 16;
+        uint64_t CommonLPIAff : 2;
+        uint64_t VSGI : 1;
+        uint64_t PPInum : 5;
+        uint64_t AffinityValue : 32;
+    };
+    uint64_t value;
+} __attribute((packed));
+
+static_assert(sizeof(ARM64_GICR_TYPER) == 8);
+
 export template<>
 consteval bool format_spec_valid<ARM64_SCTLR_EL1>(string_view fmt) {
     return fmt.empty();
