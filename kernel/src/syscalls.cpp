@@ -1720,32 +1720,89 @@ NTSTATUS user_NtQueueApcThread(HANDLE thread_handle, PS_APC_ROUTINE apc_routine,
                             apc_arg3);
 }
 
+#ifdef __x86_64__
+
+static uint64_t get_xcr0() {
+    uint32_t high, low;
+
+    __asm__ __volatile__ (
+        "xgetbv"
+        : "=d" (high), "=a" (low)
+        : "c" (0)
+    );
+
+    return ((uint64_t)high << 32) | low;
+}
+
 extern "C"
 NTSTATUS user_NtContinue(const CONTEXT* thread_context, bool /*raise_alert*/) {
     auto& t = *get_current_thread();
     CONTEXT ctx;
+    CONTEXT_EX ex;
+    unique_ptr<uint8_t[]> xstate;
 
     if (!copy_from_process(&ctx, thread_context, sizeof(CONTEXT)))
         return nt_status::ACCESS_VIOLATION;
 
-#ifdef __x86_64__
     if (ctx.Rip & 0xffff800000000000)
         return nt_status::INVALID_PARAMETER;
 
-    ctx.FltSave.MxCsr &= MXCSR_MASK;
+    if ((ctx.ContextFlags & CONTEXT_XSTATE) == CONTEXT_XSTATE) {
+        if (!copy_from_process(&ex, (uint8_t*)thread_context + sizeof(CONTEXT),
+                               sizeof(CONTEXT_EX))) {
+            return nt_status::ACCESS_VIOLATION;
+        }
+
+        if (ex.XState.Length != XSAVE_SIZE)
+            return nt_status::INVALID_PARAMETER;
+
+        xstate.reset(new uint8_t[ex.XState.Length]);
+        if (!xstate) {
+            print("new failed\n");
+            return nt_status::INSUFFICIENT_RESOURCES;
+        }
+
+        if (!copy_from_process(xstate.get(), (uint8_t*)thread_context + sizeof(CONTEXT) + ex.XState.Offset,
+                               ex.XState.Length)) {
+            return nt_status::ACCESS_VIOLATION;
+        }
+
+        auto* xsave_header = xstate.get() + 512;
+        auto& xstate_bv = *(uint64_t*)xsave_header;
+        auto& xcomp_bv = *(uint64_t*)(xsave_header + sizeof(uint64_t));
+
+        if (xcomp_bv & (uint64_t)1 << 63) {
+            // don't allow compacted form
+            return nt_status::INVALID_PARAMETER;
+        }
+
+        ((XSAVE_FORMAT*)xstate.get())->MxCsr &= MXCSR_MASK;
+
+        // avoid GPF
+        memset(xsave_header + sizeof(uint64_t), 0, 2 * sizeof(uint64_t));
+
+        xstate_bv &= get_xcr0();
+
+        memcpy(&ctx.FltSave, xstate.get(), sizeof(ctx.FltSave));
+    } else
+        ctx.FltSave.MxCsr &= MXCSR_MASK;
 
     ctx.EFlags |= 0x200; // force interrupts on
     ctx.EFlags &= ~(uint32_t)0x3000; // force IOPL to 0
-#elifdef __aarch64__
-    ctx.Cpsr &= 0xf0000000;
-#endif
 
     memcpy(&t.syscall_context, &ctx, sizeof(CONTEXT));
 
-#ifdef __x86_64__
     disable_preempt();
 
-    memcpy(&t.xsave, &ctx.FltSave, sizeof(ctx.FltSave));
+    if (xstate)
+        memcpy(&t.xsave, xstate.get(), XSAVE_SIZE);
+    else {
+        memcpy(&t.xsave, &ctx.FltSave, sizeof(ctx.FltSave));
+
+        auto& xstate_bv = *(uint64_t*)((uint8_t*)&t.xsave + 512);
+
+        xstate_bv |= 3; // enable x87 and SSE
+    }
 
     // because otherwise it would get clobbered when we sleep
     __asm __volatile (
@@ -1758,12 +1815,32 @@ NTSTATUS user_NtContinue(const CONTEXT* thread_context, bool /*raise_alert*/) {
     );
 
     enable_preempt();
-#endif
+
+    // raise_alert ignored, APCs always get run
+
+    return nt_status::USER_APC; // means rax will get taken from syscall_context instead
+}
+
+#elifdef __aarch64__
+
+extern "C"
+NTSTATUS user_NtContinue(const CONTEXT* thread_context, bool /*raise_alert*/) {
+    auto& t = *get_current_thread();
+    CONTEXT ctx;
+
+    if (!copy_from_process(&ctx, thread_context, sizeof(CONTEXT)))
+        return nt_status::ACCESS_VIOLATION;
+
+    ctx.Cpsr &= 0xf0000000;
+
+    memcpy(&t.syscall_context, &ctx, sizeof(CONTEXT));
 
     // raise_alert ignored, APCs always get run
 
     return nt_status::USER_APC; // means rax/x0 will get taken from syscall_context instead
 }
+
+#endif
 
 extern "C"
 NTSTATUS user_NtSetInformationThread(HANDLE thread_handle, THREAD_INFORMATION_CLASS info_class,
