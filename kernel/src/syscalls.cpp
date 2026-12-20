@@ -1742,6 +1742,24 @@ NTSTATUS user_NtContinue(const CONTEXT* thread_context, bool /*raise_alert*/) {
 
     memcpy(&t.syscall_context, &ctx, sizeof(CONTEXT));
 
+#ifdef __x86_64__
+    disable_preempt();
+
+    memcpy(&t.xsave, &ctx.FltSave, sizeof(ctx.FltSave));
+
+    // because otherwise it would get clobbered when we sleep
+    __asm __volatile (
+        "mov eax, 0xffffffff"
+        "\n\tmov edx, 0xffffffff"
+        "\n\txrstor [%0]"
+        :
+        : "m" (t.xsave)
+        : "eax", "edx"
+    );
+
+    enable_preempt();
+#endif
+
     // raise_alert ignored, APCs always get run
 
     return nt_status::USER_APC; // means rax/x0 will get taken from syscall_context instead

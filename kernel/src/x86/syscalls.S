@@ -236,23 +236,26 @@ Lafter_syscall:
     cmp eax, STATUS_USER_APC
     jne 0f
 
-    fxrstor [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_FXSAVE]
+    mov rcx, rdx
+    mov eax, 0xffffffff
+    mov edx, 0xffffffff
+    xrstor [rcx + THREAD_XSAVE]
 
-    mov rax, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_RAX]
-    mov rcx, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_RCX]
-    mov rbx, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_RBX]
-    mov rbp, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_RBP]
-    mov rsi, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_RSI]
-    mov rdi, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_RDI]
-    mov r8, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R8]
-    mov r9, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R9]
-    mov r10, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R10]
-    mov r11, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R11]
-    mov r12, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R12]
-    mov r13, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R13]
-    mov r14, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R14]
-    mov r15, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_R15]
-    mov rdx, [rdx + THREAD_SYSCALL_CONTEXT + CONTEXT_RDX]
+    mov rax, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_RAX]
+    mov rdx, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_RDX]
+    mov rbx, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_RBX]
+    mov rbp, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_RBP]
+    mov rsi, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_RSI]
+    mov rdi, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_RDI]
+    mov r8, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R8]
+    mov r9, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R9]
+    mov r10, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R10]
+    mov r11, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R11]
+    mov r12, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R12]
+    mov r13, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R13]
+    mov r14, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R14]
+    mov r15, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_R15]
+    mov rcx, [rcx + THREAD_SYSCALL_CONTEXT + CONTEXT_RCX]
 
     jmp 1f
 
