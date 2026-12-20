@@ -1052,7 +1052,9 @@ static bool init_interrupts_global(uint64_t mpidr) {
 
     gic_ver = gicd_pair->second;
 
-    if (gic_ver != 2 && gic_ver != 3)
+    // FIXME - gic_ver of 0 means tell from the hardware?
+
+    if (gic_ver != 2 && gic_ver != 3 && gic_ver != 4)
         bsod_format("unexpected GIC version {}", gic_ver);
 
     auto va = allocate_va<true>(1);
@@ -1193,8 +1195,8 @@ static bool init_interrupts_global(uint64_t mpidr) {
 uint64_t find_cpu_gicr(uint64_t mpidr) {
     uint64_t mpidr2 = (mpidr & 0xffffff) | ((mpidr >> 8) & 0xff000000);
     uint64_t cpu_gicr = gicr;
+    bool first = true, vlpis;
 
-    // FIXME - different for GICv4
     // FIXME - in theory could have multiple GICR regions
 
     while (true) {
@@ -1205,10 +1207,15 @@ uint64_t find_cpu_gicr(uint64_t mpidr) {
         if (typer.AffinityValue == mpidr2)
             return cpu_gicr;
 
+        if (first) {
+            vlpis = typer.VLPIS;
+            first = false;
+        }
+
         if (typer.Last)
             break;
 
-        cpu_gicr += 0x20000;
+        cpu_gicr += vlpis ? 0x40000 : 0x20000;
     }
 
     return 0;
