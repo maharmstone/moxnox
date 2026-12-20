@@ -37,7 +37,7 @@ using namespace std;
 export constexpr uint16_t user_CS = 0x3b;
 export constexpr uint16_t user_DS = 0x33;
 
-export constexpr uint32_t MXCSR_MASK = 0x2ffff;
+export uint32_t MXCSR_MASK;
 #endif
 
 export class session {

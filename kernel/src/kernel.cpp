@@ -345,9 +345,22 @@ static void find_xsave_size() {
     else
         XSAVE_SIZE = ebx;
 }
-#endif
 
-#ifdef __x86_64__
+static void find_mxcsr_mask() {
+    XSAVE_FORMAT f;
+
+    __asm __volatile__ (
+        "fxsave %0"
+        : "=m" (f)
+    );
+
+    MXCSR_MASK = f.MxCsr_Mask;
+
+    if (MXCSR_MASK == 0)
+        MXCSR_MASK = 0xffbf;
+
+}
+
 static void check_cpu_features() {
     uint32_t ebx;
 
@@ -427,6 +440,7 @@ void startup(loader_block* lb) {
 
 #ifdef __x86_64__
     find_xsave_size();
+    find_mxcsr_mask();
 #endif
 
     if (!init_cpu_block(0))
