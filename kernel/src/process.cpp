@@ -36,6 +36,8 @@ using namespace std;
 #ifdef __x86_64__
 export constexpr uint16_t user_CS = 0x3b;
 export constexpr uint16_t user_DS = 0x33;
+
+export constexpr uint32_t MXCSR_MASK = 0x2ffff;
 #endif
 
 export class session {

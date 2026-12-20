@@ -4511,7 +4511,7 @@ NTSTATUS process::create_thread(optional<reference_wrapper<handle_t>> thread_han
         memset(&start_context.FltSave, 0, sizeof(start_context.FltSave));
 
         start_context.FltSave.MxCsr = 0x1f80;
-        start_context.FltSave.MxCsr_Mask = 0x2ffff;
+        start_context.FltSave.MxCsr_Mask = MXCSR_MASK;
 #endif
 
         start_context.ContextFlags |= CONTEXT_FLOATING_POINT;
@@ -4598,7 +4598,7 @@ NTSTATUS process::create_thread(optional<reference_wrapper<handle_t>> thread_han
     memset(&t.xsave, 0, XSAVE_SIZE);
 
     t.context.MxCsr = t.context.FltSave.MxCsr = 0x1f80;
-    t.context.FltSave.MxCsr_Mask = 0x2ffff;
+    t.context.FltSave.MxCsr_Mask = MXCSR_MASK;
     ((XSAVE_FORMAT*)&t.xsave)->MxCsr = t.context.MxCsr;
     ((XSAVE_FORMAT*)&t.xsave)->MxCsr_Mask = t.context.FltSave.MxCsr_Mask;
 
