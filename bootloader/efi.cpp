@@ -1866,6 +1866,17 @@ static EFI_STATUS finish_setting_up(EFI_HANDLE image_handle, uint64_t rsdp_pa,
         return status;
     }
 
+#ifdef __aarch64__
+    /* enable the FPU - this is supposed to be done already, but some buggy
+       firmware (e.g. for the Orange Pi 6) doesn't do this */
+
+    ARM64_CPACR_EL1 cpacr;
+
+    cpacr.value = cpacr_el1_load();
+    cpacr.FPEN = 3;
+    cpacr_el1_store(cpacr.value);
+#endif
+
     // FIXME - SetVirtualAddressMap
 
     return EFI_SUCCESS;
