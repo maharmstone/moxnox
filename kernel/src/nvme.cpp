@@ -210,11 +210,17 @@ nvme_controller::nvme_controller(const pci_device& dev) {
     if (!admin_sq_phys)
         return;
 
+    memset(phys_address(admin_sq_phys), 0, PAGE_SIZE);
+    flush_cache(span((uint8_t*)phys_address(admin_sq_phys), PAGE_SIZE), false);
+
     auto admin_cq_phys = allocate_page();
     if (!admin_cq_phys) {
         free_folio(admin_sq_phys);
         return;
     }
+
+    memset(phys_address(admin_cq_phys), 0, PAGE_SIZE);
+    flush_cache(span((uint8_t*)phys_address(admin_cq_phys), PAGE_SIZE), false);
 
     bool msi = msi_supported && dev.msix;
 
