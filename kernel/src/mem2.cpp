@@ -916,8 +916,18 @@ void mark_lower_half_writable() {
     auto ttbr0 = ttbr0_el1_load();
     auto pte0 = span((ARM64_HARDWARE_PTE*)phys_address(ttbr0), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
 
+    auto check_pfn = [](uint64_t pfn) -> bool {
+        if (pfn >= total_pages)
+            return false;
+
+        if (pages[pfn].state != page_state::boot)
+            return false;
+
+        return true;
+    };
+
     for (auto& p1 : pte0) {
-        if (!p1.valid)
+        if (!p1.valid || !check_pfn(p1.pfn))
             continue;
 
         auto pte1 = span((ARM64_HARDWARE_PTE*)phys_address((uint64_t)p1.pfn << PAGE_SHIFT), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
@@ -931,6 +941,9 @@ void mark_lower_half_writable() {
                 continue;
             }
 
+            if (!check_pfn(p2.pfn))
+                continue;
+
             auto pte2 = span((ARM64_HARDWARE_PTE*)phys_address((uint64_t)p2.pfn << PAGE_SHIFT), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
 
             for (auto& p3 : pte2) {
@@ -941,6 +954,9 @@ void mark_lower_half_writable() {
                     p3.AP = ARM64_PTE_AP_EL1RW;
                     continue;
                 }
+
+                if (!check_pfn(p3.pfn))
+                    continue;
 
                 auto pte3 = span((ARM64_HARDWARE_PTE*)phys_address((uint64_t)p3.pfn << PAGE_SHIFT), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
 
