@@ -874,20 +874,30 @@ void free_lower_half_mappings() {
     auto ttbr0 = ttbr0_el1_load();
     auto pte0 = span((ARM64_HARDWARE_PTE*)phys_address(ttbr0), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
 
+    auto check_pfn = [](uint64_t pfn) -> bool {
+        if (pfn >= total_pages)
+            return false;
+
+        if (pages[pfn].state != page_state::boot)
+            return false;
+
+        return true;
+    };
+
     for (auto& p1 : pte0) {
-        if (!p1.valid)
+        if (!p1.valid || !check_pfn(p1.pfn))
             continue;
 
         auto pte1 = span((ARM64_HARDWARE_PTE*)phys_address((uint64_t)p1.pfn << PAGE_SHIFT), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
 
         for (auto& p2 : pte1) {
-            if (!p2.valid || !p2.table_entry)
+            if (!p2.valid || !p2.table_entry || !check_pfn(p2.pfn))
                 continue;
 
             auto pte2 = span((ARM64_HARDWARE_PTE*)phys_address((uint64_t)p2.pfn << PAGE_SHIFT), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
 
             for (auto& p3 : pte2) {
-                if (!p3.valid || !p3.table_entry)
+                if (!p3.valid || !p3.table_entry || !check_pfn(p3.pfn))
                     continue;
 
                 mark_mem_as_free((uint64_t)p3.pfn << PAGE_SHIFT, PAGE_SIZE, false);
