@@ -741,7 +741,7 @@ export span<char> do_format_arg(span<char> sp, string_view, acpi_status arg) {
 }
 
 export constexpr uint64_t pci_pa(const ACPI_MCFG_ALLOCATION& item, uint8_t bus, uint8_t device, uint8_t function) {
-    return item.Address + ((uint64_t)((bus - item.StartBusNumber) << 20) | (uint64_t)(device << 15) | (uint64_t)(function << 12));
+    return item.Address + ((uint64_t)(bus << 20) | (uint64_t)(device << 15) | (uint64_t)(function << 12));
 }
 
 export void init_acpi_early();
