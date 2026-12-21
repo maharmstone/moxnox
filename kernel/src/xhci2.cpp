@@ -1388,11 +1388,24 @@ xhci_queue* usb_device::configure_endpoint(const usb_endpoint_descriptor& ep_des
                     break;
             }
 
-            // FIXME - max_burst_size?
-            // FIXME - max_esit_payload?
-
             ep.interval = find_interval(ep_desc, speed_class);
-            ep.max_packet_size = ep_desc.wMaxPacketSize;
+
+            uint16_t max_packet = ep_desc.wMaxPacketSize & 0x7ff;
+            ep.max_packet_size = max_packet;
+
+            // FIXME - high bits of wMaxPacketSize for HS interrupt or isochronous, parse from descriptor for SS
+            uint8_t max_burst = 0;
+            ep.max_burst_size = max_burst;
+
+            if (ep_desc.transfer_type == USB_ENDPOINT_TRANSFER_TYPE_INTERRUPT || ep_desc.transfer_type == USB_ENDPOINT_TRANSFER_TYPE_ISOCHRONOUS) {
+                uint32_t esit = max_packet * (max_burst + 1);
+                ep.max_esit_payload_low = esit & 0xffff;
+                ep.max_esit_payload_high = (uint8_t)(esit >> 16);
+            } else {
+                ep.max_esit_payload_low = 0;
+                ep.max_esit_payload_high = 0;
+            }
+
             ep.tr_dequeue_pointer = va_to_pa_phys(dep->queue.ring) | XHCI_EP_DCS;
             ep.cerr = 3;
 
