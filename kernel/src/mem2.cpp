@@ -1134,6 +1134,158 @@ static bool map_physical_giga_page(uint64_t addr) {
     return true;
 }
 
+static bool map_physical_huge_page(uint64_t addr) {
+    static const size_t PTES_PER_PAGE = PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE);
+
+    uint64_t va = PHYS_MEMORY + addr;
+    auto pte0 = span((ARM64_HARDWARE_PTE*)ttbr1_el1_load(), PTES_PER_PAGE);
+    auto& p0 = pte0[(va & 0xff8000000000) >> 39];
+
+    if (!p0.valid) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+        p0.valid = 1;
+        p0.table_entry = 1;
+        p0.AttrIndex = 0;
+        p0.AP = ARM64_PTE_AP_EL1RW;
+        p0.SH = 3; // inner shareable
+        p0.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        p0.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+        memset((void*)(p0.pfn << PAGE_SHIFT), 0, PAGE_SIZE);
+    }
+
+    auto pte1 = span((ARM64_HARDWARE_PTE*)(p0.pfn << PAGE_SHIFT), PTES_PER_PAGE);
+    auto& p1 = pte1[(va & 0x7fc0000000) >> 30];
+
+    if (!p1.value) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+        p1.valid = 1;
+        p1.table_entry = 1;
+        p1.AttrIndex = 0;
+        p1.AP = ARM64_PTE_AP_EL1RW;
+        p1.SH = 3; // inner shareable
+        p1.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        p1.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+        memset((void*)(p1.pfn << PAGE_SHIFT), 0, PAGE_SIZE);
+    }
+
+    auto pte2 = span((ARM64_HARDWARE_PTE*)(p1.pfn << PAGE_SHIFT), PTES_PER_PAGE);
+    auto& p2 = pte2[(va & 0x3fe00000) >> 21];
+
+    p2.valid = 1;
+    p2.table_entry = 0;
+    p2.AttrIndex = attr_index_normal;
+    p2.AP = ARM64_PTE_AP_EL1RW;
+    p2.SH = 3; // inner shareable
+    p2.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+    p2.pfn = addr >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+    return true;
+}
+
+static bool map_physical_page(uint64_t addr) {
+    static const size_t PTES_PER_PAGE = PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE);
+
+    uint64_t va = PHYS_MEMORY + addr;
+    auto pte0 = span((ARM64_HARDWARE_PTE*)ttbr1_el1_load(), PTES_PER_PAGE);
+    auto& p0 = pte0[(va & 0xff8000000000) >> 39];
+
+    if (!p0.valid) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+        p0.valid = 1;
+        p0.table_entry = 1;
+        p0.AttrIndex = 0;
+        p0.AP = ARM64_PTE_AP_EL1RW;
+        p0.SH = 3; // inner shareable
+        p0.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        p0.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+        memset((void*)(p0.pfn << PAGE_SHIFT), 0, PAGE_SIZE);
+    }
+
+    auto pte1 = span((ARM64_HARDWARE_PTE*)(p0.pfn << PAGE_SHIFT), PTES_PER_PAGE);
+    auto& p1 = pte1[(va & 0x7fc0000000) >> 30];
+
+    if (!p1.value) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+        p1.valid = 1;
+        p1.table_entry = 1;
+        p1.AttrIndex = 0;
+        p1.AP = ARM64_PTE_AP_EL1RW;
+        p1.SH = 3; // inner shareable
+        p1.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        p1.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+        memset((void*)(p1.pfn << PAGE_SHIFT), 0, PAGE_SIZE);
+    }
+
+    auto pte2 = span((ARM64_HARDWARE_PTE*)(p1.pfn << PAGE_SHIFT), PTES_PER_PAGE);
+    auto& p2 = pte2[(va & 0x3fe00000) >> 21];
+
+    if (!p2.value) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+        p2.valid = 1;
+        p2.table_entry = 1;
+        p2.AttrIndex = 0;
+        p2.AP = ARM64_PTE_AP_EL1RW;
+        p2.SH = 3; // inner shareable
+        p2.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        p2.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+        memset((void*)(p2.pfn << PAGE_SHIFT), 0, PAGE_SIZE);
+    }
+
+    auto pte3 = span((ARM64_HARDWARE_PTE*)(p2.pfn << PAGE_SHIFT), PTES_PER_PAGE);
+    auto& p3 = pte3[(va & 0x1ff000) >> 12];
+
+    p3.valid = 1;
+    p3.table_entry = 1;
+    p3.AttrIndex = attr_index_normal;
+    p3.AP = ARM64_PTE_AP_EL1RW;
+    p3.SH = 3; // inner shareable
+    p3.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+    p3.pfn = addr >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+    return true;
+}
+
 #elifdef __x86_64__
 
 static bool map_physical_giga_page(uint64_t addr) {
@@ -1142,7 +1294,7 @@ static bool map_physical_giga_page(uint64_t addr) {
     uint64_t va = PHYS_MEMORY + addr;
     auto pml4 = span((HARDWARE_PTE*)SELFMAP_PML4, PTES_PER_PAGE);
     auto& pml4_entry = pml4[(va & 0xff8000000000) >> 39];
-    auto pdpt = span((HARDWARE_PTE*)(SELFMAP_PDPT | (((va & 0xff8000000000) >> 39) << PAGE_SHIFT)), 512);
+    auto pdpt = span((HARDWARE_PTE*)(SELFMAP_PDPT | (((va & 0xff8000000000) >> 39) << PAGE_SHIFT)), PTES_PER_PAGE);
 
     if (!pml4_entry.p) {
         auto pa = allocate_folio<true>(0, page_state::used);
@@ -1172,6 +1324,131 @@ static bool map_physical_giga_page(uint64_t addr) {
     return true;
 }
 
+static bool map_physical_huge_page(uint64_t addr) {
+    static const size_t PTES_PER_PAGE = PAGE_SIZE / sizeof(HARDWARE_PTE);
+
+    uint64_t va = PHYS_MEMORY + addr;
+    auto pml4 = span((HARDWARE_PTE*)SELFMAP_PML4, PTES_PER_PAGE);
+    auto& pml4_entry = pml4[(va & 0xff8000000000) >> 39];
+    auto pdpt = span((HARDWARE_PTE*)(SELFMAP_PDPT | (((va & 0xff8000000000) >> 39) << PAGE_SHIFT)), PTES_PER_PAGE);
+    auto pdt = span((HARDWARE_PTE*)(SELFMAP_PDT | (((va & 0xffffc0000000) >> 30) << PAGE_SHIFT)), PTES_PER_PAGE);
+
+    if (!pml4_entry.p) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        pml4_entry.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+        pml4_entry.p = 1;
+        pml4_entry.w = 1;
+
+        memset(pdpt.data(), 0, pdpt.size_bytes());
+    }
+
+    auto& pdpt_entry = pdpt[(va & 0x7fc0000000) >> 30];
+
+    if (!pdpt_entry.p) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        pdpt_entry.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+        pdpt_entry.p = 1;
+        pdpt_entry.w = 1;
+
+        memset(pdt.data(), 0, pdt.size_bytes());
+    }
+
+    auto& pdt_entry = pdt[(va & 0x3fe00000) >> 21];
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+    pdt_entry.pfn = addr >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+    pdt_entry.p = 1;
+    pdt_entry.w = 1;
+    pdt_entry.ps = 1;
+
+    return true;
+}
+
+static bool map_physical_page(uint64_t addr) {
+    static const size_t PTES_PER_PAGE = PAGE_SIZE / sizeof(HARDWARE_PTE);
+
+    uint64_t va = PHYS_MEMORY + addr;
+    auto pml4 = span((HARDWARE_PTE*)SELFMAP_PML4, PTES_PER_PAGE);
+    auto& pml4_entry = pml4[(va & 0xff8000000000) >> 39];
+    auto pdpt = span((HARDWARE_PTE*)(SELFMAP_PDPT | (((va & 0xff8000000000) >> 39) << PAGE_SHIFT)), PTES_PER_PAGE);
+    auto pdt = span((HARDWARE_PTE*)(SELFMAP_PDT | (((va & 0xffffc0000000) >> 30) << PAGE_SHIFT)), PTES_PER_PAGE);
+    auto pt = span((HARDWARE_PTE*)(SELFMAP | (((va & 0xffffffe00000) >> 21) << PAGE_SHIFT)), PTES_PER_PAGE);
+
+    if (!pml4_entry.p) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        pml4_entry.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+        pml4_entry.p = 1;
+        pml4_entry.w = 1;
+
+        memset(pdpt.data(), 0, pdpt.size_bytes());
+    }
+
+    auto& pdpt_entry = pdpt[(va & 0x7fc0000000) >> 30];
+
+    if (!pdpt_entry.p) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        pdpt_entry.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+        pdpt_entry.p = 1;
+        pdpt_entry.w = 1;
+
+        memset(pdt.data(), 0, pdt.size_bytes());
+    }
+
+    auto& pdt_entry = pdt[(va & 0x3fe00000) >> 21];
+
+    if (!pdt_entry.p) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        pdt_entry.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+        pdt_entry.p = 1;
+        pdt_entry.w = 1;
+
+        memset(pt.data(), 0, pt.size_bytes());
+    }
+
+    auto& pt_entry = pt[(va & 0x1ff000) >> 12];
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+    pt_entry.pfn = addr >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+    pt_entry.p = 1;
+    pt_entry.w = 1;
+
+    return true;
+}
+
 #endif
 
 static bool map_physical_memory(span<const map_entry> map_entries) {
@@ -1179,6 +1456,7 @@ static bool map_physical_memory(span<const map_entry> map_entries) {
     size_t num_map = 0;
 
     static const size_t GIGA_PAGE = 0x40000000;
+    static const size_t HUGE_PAGE = 0x200000;
 
     for (const auto& m : map_entries) {
         if (m.type == mem_type::reserved || m.type == mem_type::framebuffer || m.type == mem_type::mmio)
@@ -1197,14 +1475,40 @@ static bool map_physical_memory(span<const map_entry> map_entries) {
         num_map++;
     }
 
-    uint64_t bottom_gb = map[0].first / GIGA_PAGE;
-    uint64_t top_gb = (map[num_map - 1].first + map[num_map - 1].second + GIGA_PAGE - 1) / GIGA_PAGE;
+    for (size_t i = 0; i < num_map; i++) {
+        auto& m = map[i];
 
-    for (size_t i = 0; i < top_gb - bottom_gb; i++) {
-        auto addr = (bottom_gb + i) * GIGA_PAGE;
+        while (true) {
+            if (m.first == (m.first & ~(GIGA_PAGE - 1)) && m.second >= GIGA_PAGE) {
+                if (!map_physical_giga_page(m.first))
+                    return false;
 
-        if (!map_physical_giga_page(addr))
-            return false;
+                if (m.second == GIGA_PAGE)
+                    break;
+
+                m.first += GIGA_PAGE;
+                m.second -= GIGA_PAGE;
+            } else if (m.first == (m.first & ~(HUGE_PAGE - 1)) && m.second >= HUGE_PAGE) {
+                if (!map_physical_huge_page(m.first))
+                    return false;
+
+                if (m.second == HUGE_PAGE)
+                    break;
+
+                m.first += HUGE_PAGE;
+                m.second -= HUGE_PAGE;
+                continue;
+            } else {
+                if (!map_physical_page(m.first))
+                    return false;
+
+                if (m.second == PAGE_SIZE)
+                    break;
+
+                m.first += PAGE_SIZE;
+                m.second -= PAGE_SIZE;
+            }
+        }
     }
 
     return true;
