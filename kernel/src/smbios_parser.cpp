@@ -12,6 +12,7 @@ import loaderblock;
 import print;
 import smbios;
 import mem;
+import config;
 
 using namespace std;
 
@@ -73,7 +74,33 @@ export void init_smbios(const loader_block& lb) {
         return;
     }
 
-    smbios_data = span((uint8_t*)phys_address(lb.smbios_address), lb.smbios_length);
+    uint64_t first_pfn = lb.smbios_address >> PAGE_SHIFT;
+    uint64_t last_pfn = (lb.smbios_address + lb.smbios_length - 1) >> PAGE_SHIFT;
+    uint64_t num_pages = last_pfn - first_pfn + 1;
+
+    auto va = allocate_va((uint32_t)num_pages);
+    if (!va) {
+        print("allocate_va failed\n");
+        return;
+    }
+
+    for (uint64_t i = 0; i < num_pages; i++) {
+        if (!map_page((first_pfn + i) << PAGE_SHIFT, va + (i << PAGE_SHIFT),
+                      mapping_type::read_only)) {
+            print("map_page failed\n");
+
+            for (uint64_t j = 0; j < i; j++) {
+                unmap_page(va + (j << PAGE_SHIFT));
+            }
+
+            free_va(va, (uint32_t)num_pages);
+
+            return;
+        }
+    }
+
+    smbios_data = span((uint8_t*)va + (lb.smbios_address & (PAGE_SIZE - 1)),
+                       lb.smbios_length);
 
     auto d = smbios_data;
 
