@@ -1090,99 +1090,125 @@ void setup_folios() {
 }
 
 #ifdef __aarch64__
-static bool map_physical_memory(uint64_t num_pages) {
+
+static bool map_physical_giga_page(uint64_t addr) {
     static const size_t PTES_PER_PAGE = PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE);
-    static const uint64_t PAGES_PER_GIGABYTE = 1024 * 1024 * 1024 / PAGE_SIZE;
 
+    uint64_t va = PHYS_MEMORY + addr;
     auto pte0 = span((ARM64_HARDWARE_PTE*)ttbr1_el1_load(), PTES_PER_PAGE);
-    uint64_t gigabytes = (num_pages + PAGES_PER_GIGABYTE - 1) / PAGES_PER_GIGABYTE;
+    auto& p0 = pte0[(va & 0xff8000000000) >> 39];
 
-    ARM64_HARDWARE_PTE* p1;
+    if (!p0.valid) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
 
-    for (unsigned int i = 0; i < gigabytes; i++) {
-        if ((i % PTES_PER_PAGE) == 0) {
-            auto& p0 = pte0[((PHYS_MEMORY & 0xff8000000000) >> 39) + (i / PTES_PER_PAGE)];
-
-            auto pa = allocate_folio<true>(0, page_state::used);
-            if (!pa)
-                return false;
-
-            p0.valid = 1;
-            p0.table_entry = 1;
-            p0.AttrIndex = 0;
-            p0.AP = ARM64_PTE_AP_EL1RW;
-            p0.SH = 3; // inner shareable
-            p0.AF = 1;
+        p0.valid = 1;
+        p0.table_entry = 1;
+        p0.AttrIndex = 0;
+        p0.AP = ARM64_PTE_AP_EL1RW;
+        p0.SH = 3; // inner shareable
+        p0.AF = 1;
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
-            p0.pfn = pa >> PAGE_SHIFT;
+        p0.pfn = pa >> PAGE_SHIFT;
 #pragma GCC diagnostic pop
 
-            memset((void*)(p0.pfn << PAGE_SHIFT), 0, PAGE_SIZE);
+        memset((void*)(p0.pfn << PAGE_SHIFT), 0, PAGE_SIZE);
+    }
 
-            auto pte1 = span((ARM64_HARDWARE_PTE*)(p0.pfn << PAGE_SHIFT), PTES_PER_PAGE);
+    auto pte1 = span((ARM64_HARDWARE_PTE*)(p0.pfn << PAGE_SHIFT), PTES_PER_PAGE);
+    auto& p1 = pte1[(va & 0x7fc0000000) >> 30];
 
-            // because PHYS_MEMORY is aligned to 512GB
-            p1 = &pte1[0];
+    p1.valid = 1;
+    p1.table_entry = 0;
+    p1.AttrIndex = attr_index_normal;
+    p1.AP = ARM64_PTE_AP_EL1RW;
+    p1.SH = 3; // inner shareable
+    p1.AF = 1;
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+    p1.pfn = addr >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+
+    return true;
+}
+
+#elifdef __x86_64__
+
+static bool map_physical_giga_page(uint64_t addr) {
+    static const size_t PTES_PER_PAGE = PAGE_SIZE / sizeof(HARDWARE_PTE);
+
+    uint64_t va = PHYS_MEMORY + addr;
+    auto pml4 = span((HARDWARE_PTE*)SELFMAP_PML4, PTES_PER_PAGE);
+    auto& pml4_entry = pml4[(va & 0xff8000000000) >> 39];
+    auto pdpt = span((HARDWARE_PTE*)(SELFMAP_PDPT | (((va & 0xff8000000000) >> 39) << PAGE_SHIFT)), 512);
+
+    if (!pml4_entry.p) {
+        auto pa = allocate_folio<true>(0, page_state::used);
+        if (!pa)
+            return false;
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+        pml4_entry.pfn = pa >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+        pml4_entry.p = 1;
+        pml4_entry.w = 1;
+
+        memset(pdpt.data(), 0, pdpt.size_bytes());
+    }
+
+    auto& pdpt_entry = pdpt[(va & 0x7fc0000000) >> 30];
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+    pdpt_entry.pfn = addr >> PAGE_SHIFT;
+#pragma GCC diagnostic pop
+    pdpt_entry.p = 1;
+    pdpt_entry.w = 1;
+    pdpt_entry.ps = 1;
+
+    return true;
+}
+
+#endif
+
+static bool map_physical_memory(span<const map_entry> map_entries) {
+    array<pair<uint64_t, uint64_t>, 256> map;
+    size_t num_map = 0;
+
+    static const size_t GIGA_PAGE = 0x40000000;
+
+    for (const auto& m : map_entries) {
+        if (m.type == mem_type::reserved || m.type == mem_type::framebuffer || m.type == mem_type::mmio)
+            continue;
+
+        if (num_map != 0 && map[num_map - 1].first + map[num_map - 1].second == m.addr) {
+            map[num_map - 1].second += m.len;
+            continue;
         }
 
-        p1->valid = 1;
-        p1->table_entry = 0;
-        p1->AttrIndex = attr_index_normal;
-        p1->AP = ARM64_PTE_AP_EL1RW;
-        p1->SH = 3; // inner shareable
-        p1->AF = 1;
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-        p1->pfn = i * PAGES_PER_GIGABYTE;
-#pragma GCC diagnostic pop
+        if (num_map == map.size())
+            return false;
 
-        p1++;
+        map[num_map].first = m.addr;
+        map[num_map].second = m.len;
+        num_map++;
+    }
+
+    uint64_t bottom_gb = map[0].first / GIGA_PAGE;
+    uint64_t top_gb = (map[num_map - 1].first + map[num_map - 1].second + GIGA_PAGE - 1) / GIGA_PAGE;
+
+    for (size_t i = 0; i < top_gb - bottom_gb; i++) {
+        auto addr = (bottom_gb + i) * GIGA_PAGE;
+
+        if (!map_physical_giga_page(addr))
+            return false;
     }
 
     return true;
 }
-#elifdef __x86_64__
-static bool map_physical_memory(uint64_t num_pages) {
-    auto pml4 = span((HARDWARE_PTE*)SELFMAP_PML4, 512);
-    auto& pml4_entry = pml4[(PHYS_MEMORY & 0xff8000000000) >> 39];
-    auto pdpt = span((HARDWARE_PTE*)(SELFMAP_PDPT | (((PHYS_MEMORY & 0xff8000000000) >> 39) << PAGE_SHIFT)), 512);
-
-    auto pa = allocate_page();
-    if (!pa)
-        return false;
-
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-    pml4_entry.pfn = pa >> PAGE_SHIFT;
-#pragma GCC diagnostic pop
-    pml4_entry.p = 1;
-    pml4_entry.w = 1;
-
-    memset(pdpt.data(), 0, pdpt.size_bytes());
-
-    static const uint64_t PAGES_PER_GIGABYTE = 1024 * 1024 * 1024 / 4096;
-
-    // FIXME - if more than 512GB, will need to allocate second pml4 entry
-
-    uint64_t gigabytes = (num_pages + PAGES_PER_GIGABYTE - 1) / PAGES_PER_GIGABYTE;
-    auto* pdpt_entry = &pdpt[(PHYS_MEMORY & 0x7fc0000000) >> 30];
-
-    for (unsigned int i = 0; i < gigabytes; i++) {
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-        pdpt_entry->pfn = i * PAGES_PER_GIGABYTE;
-#pragma GCC diagnostic pop
-        pdpt_entry->p = 1;
-        pdpt_entry->w = 1;
-        pdpt_entry->ps = 1;
-
-        pdpt_entry++;
-    }
-
-    return true;
-}
-#endif
 
 static bool load_initrd(void* data, uintptr_t size) {
     auto num_pages = bytes_to_pages(size);
@@ -1549,11 +1575,12 @@ bool init_memory(const loader_block& lb) {
 
     // FIXME - probably should double-check that framebuffer memory is marked used
 
-    // make sure that at least the first 4GB of physical memory are mapped,
-    // because the ACPI tables live there (is this guaranteed?)
     // FIXME - non-EFI bootloader should walk the ACPI tables and mark the memory
     //         as mem_type::acpi (Seabios E820 reports it as reserved)
-    map_physical_memory(max(total_pages, (uint64_t)(1 << (32 - PAGE_SHIFT))));
+    if (!map_physical_memory(map_entries)) {
+        print("map_physical_memory failed\n");
+        return false;
+    }
 
     if (lb.initrd_size != 0) {
         load_initrd((void*)lb.initrd_data, lb.initrd_size);
