@@ -749,3 +749,15 @@ export void init_acpi();
 export void find_acpi_devices();
 export ACPI_STATUS acpi_evaluate_integer(ACPI_HANDLE handle, ACPI_STRING path,
                                          uint64_t& val);
+
+#ifdef __x86_64__
+
+export struct ioapic {
+    list_entry le;
+    uint32_t global_irq_base;
+    void* address;
+};
+
+export list_entry ioapics = { &ioapics, &ioapics };
+
+#endif

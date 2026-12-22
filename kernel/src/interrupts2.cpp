@@ -39,6 +39,7 @@ import cmdline;
 import acpica;
 import trace;
 import urandom;
+import acpi;
 
 using namespace std;
 
@@ -182,34 +183,26 @@ static pair<uint32_t, uint16_t> get_irq_gsi(span<const uint8_t> madt, uint32_t i
     return { irq, 0 };
 }
 
-static ACPI_MADT_IO_APIC* find_ioapic(span<const uint8_t> madt, uint32_t gsi) {
-    auto data = madt;
+static ioapic* find_ioapic(uint32_t gsi) {
+    for (auto le = ioapics.next; le != &ioapics; le = le->next) {
+        auto& i = containing_record<ioapic>(le);
 
-    while (data.size() > sizeof(ACPI_SUBTABLE_HEADER)) {
-        auto& h = *(ACPI_SUBTABLE_HEADER*)data.data();
+        if (gsi >= i.global_irq_base) {
+            volatile uint32_t* IOREGSEL = (uint32_t*)i.address;
+            volatile uint32_t* IOREGWIN = (uint32_t*)((uint8_t*)i.address + 0x10);
 
-        if (h.Type == ACPI_MADT_TYPE_IO_APIC && h.Length >= sizeof(ACPI_MADT_IO_APIC)) {
-            auto& ent = *(ACPI_MADT_IO_APIC*)data.data();
+            auto read_reg = [&](uint32_t reg) -> uint32_t {
+                *IOREGSEL = reg;
 
-            if (gsi >= ent.GlobalIrqBase) {
-                volatile uint32_t* IOREGSEL = (uint32_t*)phys_address(ent.Address);
-                volatile uint32_t* IOREGWIN = (uint32_t*)phys_address(ent.Address + 0x10);
+                return *IOREGWIN;
+            };
 
-                auto read_reg = [&](uint32_t reg) -> uint32_t {
-                    *IOREGSEL = reg;
+            auto IOAPICVER = read_reg(1);
+            auto max_entry = (IOAPICVER & 0xff0000) >> 16;
 
-                    return *IOREGWIN;
-                };
-
-                auto IOAPICVER = read_reg(1);
-                auto max_entry = (IOAPICVER & 0xff0000) >> 16;
-
-                if (gsi <= ent.GlobalIrqBase + max_entry)
-                    return &ent;
-            }
+            if (gsi <= i.global_irq_base + max_entry)
+                return &i;
         }
-
-        data = data.subspan(h.Length);
     }
 
     return nullptr;
@@ -305,7 +298,7 @@ static irq* find_irq(uint32_t number, uint32_t apic_id, bool level) {
               tbl->Length - sizeof(ACPI_TABLE_MADT));
 
     auto [gsi, inti_flags] = get_irq_gsi(madt, number);
-    ACPI_MADT_IO_APIC* ioapic = nullptr;
+    ioapic* ioapic = nullptr;
     uint8_t vec = 0;
 
     // FIXME - double-dipping on spinlock
@@ -326,15 +319,13 @@ static irq* find_irq(uint32_t number, uint32_t apic_id, bool level) {
         if (vec == 0)
             break;
 
-        ioapic = find_ioapic(madt, gsi);
+        ioapic = find_ioapic(gsi);
 
         if (!ioapic)
             break;
 
-        auto ioapic_address = phys_address(ioapic->Address);
-
-        volatile uint32_t* IOREGSEL = (uint32_t*)ioapic_address;
-        volatile uint32_t* IOREGWIN = (uint32_t*)((uint8_t*)ioapic_address + 0x10);
+        volatile uint32_t* IOREGSEL = (uint32_t*)ioapic->address;
+        volatile uint32_t* IOREGWIN = (uint32_t*)((uint8_t*)ioapic->address + 0x10);
 
         auto write_reg = [&](uint32_t reg, uint32_t val) {
             *IOREGSEL = reg;
@@ -352,8 +343,8 @@ static irq* find_irq(uint32_t number, uint32_t apic_id, bool level) {
         if (inti_flags == 0 && level) // fallback if no override entry
             redir |= 0x8000;
 
-        write_reg(0x10 + ((gsi - ioapic->GlobalIrqBase) * 2), redir);
-        write_reg(0x11 + ((gsi - ioapic->GlobalIrqBase) * 2), apic_id);
+        write_reg(0x10 + ((gsi - ioapic->global_irq_base) * 2), redir);
+        write_reg(0x11 + ((gsi - ioapic->global_irq_base) * 2), apic_id);
 
         insert_tail_list(irqs, i->le);
     } while (false);

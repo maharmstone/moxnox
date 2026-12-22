@@ -91,6 +91,69 @@ static bool acpi_isr_func(void* ctx) {
     return false;
 }
 
+#ifdef __x86_64__
+static bool find_ioapics() {
+    ACPI_TABLE_HEADER* tbl;
+    auto status = AcpiGetTable((char*)ACPI_SIG_MADT, 1, &tbl);
+    if (ACPI_FAILURE(status)) {
+        print("AcpiGetTable returned {} for MADT\n", status);
+        return false;
+    }
+
+    if (tbl->Length < sizeof(ACPI_TABLE_MADT)) {
+        print("MADT table was {:x} bytes, expected at least {:x}\n",
+              tbl->Length, sizeof(ACPI_TABLE_MADT));
+        return false;
+    }
+
+    span madt((const uint8_t*)tbl + sizeof(ACPI_TABLE_MADT),
+              tbl->Length - sizeof(ACPI_TABLE_MADT));
+
+    auto data = madt;
+
+    while (data.size() > sizeof(ACPI_SUBTABLE_HEADER)) {
+        auto& h = *(ACPI_SUBTABLE_HEADER*)data.data();
+
+        if (h.Type == ACPI_MADT_TYPE_IO_APIC && h.Length >= sizeof(ACPI_MADT_IO_APIC)) {
+            auto& ent = *(ACPI_MADT_IO_APIC*)data.data();
+
+            // FIXME - what if it straddles two pages?
+
+            auto i = new ioapic;
+            if (!i) {
+                print("new failed\n");
+                return false;
+            }
+
+            i->global_irq_base = ent.GlobalIrqBase;
+
+            auto va = allocate_va(1);
+
+            if (!va) {
+                print("allocate_va failed\n");
+                delete i;
+                return false;
+            }
+
+            if (!map_page(ent.Address & ~(PAGE_SIZE - 1), va, mapping_type::no_cache)) {
+                print("map_page failed\n");
+                free_va(va, 1);
+                delete i;
+                return false;
+            }
+
+            i->address = (void*)(va | (ent.Address & (PAGE_SIZE - 1)));
+
+            insert_tail_list(ioapics, i->le);
+        }
+
+        data = data.subspan(h.Length);
+    }
+
+    return true;
+}
+#endif
+
 void init_acpi_early() {
     ACPI_STATUS Status;
 
@@ -111,6 +174,13 @@ void init_acpi_early() {
         print("AcpiLoadTables returned {}\n", (acpi_status)Status);
         return;
     }
+
+#ifdef __x86_64__
+    if (!find_ioapics()) {
+        print("find_ioapics failed\n");
+        return;
+    }
+#endif
 }
 
 static void power_button_pressed_thread() {
