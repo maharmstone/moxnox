@@ -1349,6 +1349,40 @@ static bool create_kmsg() {
 }
 
 #ifdef __x86_64__
+static bool map_text_console(const loader_block_text_console& tc) {
+    uint64_t first_pfn = tc.phys_address >> PAGE_SHIFT;
+    uint64_t last_pfn = (tc.phys_address + (console_text_inst.console_cols * console_text_inst.console_rows * sizeof(uint16_t)) - 1) >> PAGE_SHIFT;
+    uint64_t num_pages = last_pfn - first_pfn + 1;
+
+    auto va = allocate_va((uint32_t)num_pages);
+    if (!va) {
+        print("allocate_va failed\n");
+        return false;
+    }
+
+    for (uint64_t i = 0; i < num_pages; i++) {
+        if (!map_page((first_pfn + i) << PAGE_SHIFT, va + (i << PAGE_SHIFT),
+                      mapping_type::read_write)) {
+            print("map_page failed\n");
+
+            for (uint64_t j = 0; j < i; j++) {
+                unmap_page(va + (j << PAGE_SHIFT));
+            }
+
+            free_va(va, (uint32_t)num_pages);
+
+            return false;
+        }
+    }
+
+    text_console = span((uint16_t*)((uint8_t*)va + (tc.phys_address & (PAGE_SIZE - 1))),
+                       console_text_inst.console_cols * console_text_inst.console_rows);
+
+    return true;
+}
+#endif
+
+#ifdef __x86_64__
 bool init_console(const loader_block_framebuffer& fb,
                   const loader_block_text_console& tc)
 #else
@@ -1437,8 +1471,8 @@ bool init_console(const loader_block_framebuffer& fb)
         console_text_inst.scroll_bottom = console_text_inst.console_rows - 1;
         console_cols = console_text_inst.console_cols;
 
-        text_console = span((uint16_t*)phys_address(tc.phys_address),
-                            console_text_inst.console_cols * console_text_inst.console_rows);
+        if (!map_text_console(tc))
+            return false;
 
         // clear console (foreground colour needs to be initialized for cursor to show up)
         for (uint8_t y = 0; y < console_text_inst.console_rows; y++) {
