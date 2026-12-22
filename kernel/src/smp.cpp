@@ -650,13 +650,27 @@ export bool init_smp() {
         }
     }
 
-    auto trampoline = phys_address(0);
+    auto va = allocate_va(1);
+    if (!va) {
+        print("allocate_va failed\n");
+        return false;
+    }
+
+    if (!map_page(0, va, mapping_type::read_write)) {
+        print("map_page failed\n");
+        free_va(va, 1);
+        return false;
+    }
 
     // we already reserved page 0 in the bootloader
     if (!map_page(0, 0, mapping_type::read_write_execute)) {
         print("map_page failed\n");
+        unmap_page(va);
+        free_va(va, 1);
         return false;
     }
+
+    auto trampoline = (uint8_t*)va;
 
     memcpy(trampoline, &ap_trampoline, (size_t)(&ap_trampoline_end - &ap_trampoline));
 
@@ -699,6 +713,9 @@ export bool init_smp() {
     while (ap_left.load(memory_order_acquire) > 0) {
         __asm("pause");
     }
+
+    unmap_page(va);
+    free_va(va, 1);
 
     unmap_page(0);
 
