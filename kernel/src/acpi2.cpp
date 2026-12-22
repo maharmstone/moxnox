@@ -72,6 +72,16 @@ static list_entry acpi_devices = { &acpi_devices, &acpi_devices };
 
 static object_ref power_button;
 
+struct pci_segment {
+    list_entry le;
+    uint16_t segment;
+    uint8_t start_bus_number;
+    uint8_t end_bus_number;
+    void* address;
+};
+
+static list_entry pci_segments = { &pci_segments, &pci_segments };
+
 static void acpi_notify_handler(ACPI_HANDLE device, uint32_t value, void*) {
     print("FIXME - acpi_notify_handler({}, {})\n", (uintptr_t)device, value);
 }
@@ -154,6 +164,79 @@ static bool find_ioapics() {
 }
 #endif
 
+static bool map_pci() {
+    ACPI_TABLE_HEADER* tbl;
+
+    static const size_t BUS_SIZE = 0x100000; // 1 MB
+
+    auto status = AcpiGetTable((char*)ACPI_SIG_MCFG, 1, &tbl);
+
+    if (status == AE_NOT_FOUND)
+        return true;
+    else if (ACPI_FAILURE(status)) {
+        print("AcpiGetTable returned {} for MCFG\n", status);
+        return false;
+    }
+
+    if (tbl->Length < sizeof(ACPI_TABLE_MCFG)) {
+        print("MCFG table was {} bytes, expected at least {}\n", tbl->Length,
+              sizeof(ACPI_TABLE_MCFG));
+        return false;
+    }
+
+    auto items = span((ACPI_MCFG_ALLOCATION*)((uint8_t*)tbl + sizeof(ACPI_TABLE_MCFG)),
+                      (tbl->Length - sizeof(ACPI_TABLE_MCFG)) / sizeof(ACPI_MCFG_ALLOCATION));
+
+    if (items.empty())
+        return true;
+
+    for (auto& it : items) {
+        auto p = new pci_segment;
+        if (!p) {
+            print("new failed\n");
+            return false;
+        }
+
+        p->segment = it.PciSegment;
+        p->start_bus_number = it.StartBusNumber;
+        p->end_bus_number = it.EndBusNumber;
+
+        auto num_buses = it.EndBusNumber - it.StartBusNumber + 1;
+        auto num_pages = num_buses * (BUS_SIZE >> PAGE_SHIFT);
+
+        auto va = allocate_va((uint32_t)num_pages);
+        if (!va) {
+            print("allocate_va failed\n");
+            delete p;
+            return false;
+        }
+
+        auto pa = pci_pa(it, it.StartBusNumber, 0, 0);
+
+        for (size_t i = 0; i < num_pages; i++) {
+            if (!map_page(pa + (i << PAGE_SHIFT), va + (i << PAGE_SHIFT),
+                          mapping_type::no_cache)) {
+                print("map_page failed\n");
+
+                for (size_t j = 0; j < i; j++) {
+                    unmap_page(va + (j << PAGE_SHIFT));
+                }
+
+                free_va(va, (uint32_t)num_pages);
+                delete p;
+
+                return false;
+            }
+        }
+
+        p->address = (void*)va;
+
+        insert_tail_list(pci_segments, p->le);
+    }
+
+    return true;
+}
+
 void init_acpi_early() {
     ACPI_STATUS Status;
 
@@ -166,6 +249,11 @@ void init_acpi_early() {
     Status = AcpiInitializeTables(nullptr, 16, false);
     if (ACPI_FAILURE(Status)) {
         print("AcpiInitializeTables returned {}\n", (acpi_status)Status);
+        return;
+    }
+
+    if (!map_pci()) {
+        print("map_pci failed\n");
         return;
     }
 
@@ -1206,30 +1294,16 @@ ACPI_STATUS AcpiOsWriteMemory(ACPI_PHYSICAL_ADDRESS Address, UINT64 Value,
 extern "C"
 ACPI_STATUS AcpiOsReadPciConfiguration(ACPI_PCI_ID* PciId, UINT32 Reg,
                                        UINT64* Value, UINT32 Width) {
-    ACPI_TABLE_HEADER* tbl;
+    for (auto le = pci_segments.next; le != &pci_segments; le = le->next) {
+        auto& p = containing_record<pci_segment>(le);
 
-    auto status = AcpiGetTable((char*)ACPI_SIG_MCFG, 1, &tbl);
-    if (ACPI_FAILURE(status))
-        return status;
-
-    if (tbl->Length < sizeof(ACPI_TABLE_MCFG))
-        return AE_ERROR;
-
-    auto items = span((ACPI_MCFG_ALLOCATION*)((uint8_t*)tbl + sizeof(ACPI_TABLE_MCFG)),
-                      (tbl->Length - sizeof(ACPI_TABLE_MCFG)) / sizeof(ACPI_MCFG_ALLOCATION));
-
-    if (items.empty())
-        return AE_NOT_FOUND;
-
-    for (auto& it : items) {
-        if (it.PciSegment != PciId->Segment)
+        if (p.segment != PciId->Segment)
             continue;
 
-        if (PciId->Bus < it.StartBusNumber || PciId->Bus > it.EndBusNumber)
+        if (PciId->Bus < p.start_bus_number || PciId->Bus > p.end_bus_number)
             continue;
 
-        auto pa = pci_pa(it, (uint8_t)PciId->Bus, (uint8_t)PciId->Device, (uint8_t)PciId->Function) + Reg;
-        auto va = phys_address(pa);
+        auto va = (uint8_t*)p.address + ((PciId->Bus - p.start_bus_number) << 20 | (uint64_t)(PciId->Device << 15) | (uint64_t)(PciId->Function << 12)) + Reg;
 
         if (Width == 8) {
             *Value = *(volatile uint8_t*)va;
@@ -1253,30 +1327,16 @@ ACPI_STATUS AcpiOsReadPciConfiguration(ACPI_PCI_ID* PciId, UINT32 Reg,
 extern "C"
 ACPI_STATUS AcpiOsWritePciConfiguration(ACPI_PCI_ID* PciId, UINT32 Reg,
                                         UINT64 Value, UINT32 Width) {
-    ACPI_TABLE_HEADER* tbl;
+    for (auto le = pci_segments.next; le != &pci_segments; le = le->next) {
+        auto& p = containing_record<pci_segment>(le);
 
-    auto status = AcpiGetTable((char*)ACPI_SIG_MCFG, 1, &tbl);
-    if (ACPI_FAILURE(status))
-        return status;
-
-    if (tbl->Length < sizeof(ACPI_TABLE_MCFG))
-        return AE_ERROR;
-
-    auto items = span((ACPI_MCFG_ALLOCATION*)((uint8_t*)tbl + sizeof(ACPI_TABLE_MCFG)),
-                      (tbl->Length - sizeof(ACPI_TABLE_MCFG)) / sizeof(ACPI_MCFG_ALLOCATION));
-
-    if (items.empty())
-        return AE_NOT_FOUND;
-
-    for (auto& it : items) {
-        if (it.PciSegment != PciId->Segment)
+        if (p.segment != PciId->Segment)
             continue;
 
-        if (PciId->Bus < it.StartBusNumber || PciId->Bus > it.EndBusNumber)
+        if (PciId->Bus < p.start_bus_number || PciId->Bus > p.end_bus_number)
             continue;
 
-        auto pa = pci_pa(it, (uint8_t)PciId->Bus, (uint8_t)PciId->Device, (uint8_t)PciId->Function) + Reg;
-        auto va = phys_address(pa);
+        auto va = (uint8_t*)p.address + ((PciId->Bus - p.start_bus_number) << 20 | (uint64_t)(PciId->Device << 15) | (uint64_t)(PciId->Function << 12)) + Reg;
 
         if (Width == 8) {
             *(volatile uint8_t*)va = (uint8_t)Value;
