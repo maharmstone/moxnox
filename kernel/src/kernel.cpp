@@ -237,7 +237,12 @@ void main_thread(void* ctx) {
     memcpy(os_hash_buf, lb.hash, sizeof(lb.hash));
     os_hash = string_view(os_hash_buf);
 
+#ifdef __aarch64__
+    free_lower_half_mappings(lb.tcr);
+#else
     free_lower_half_mappings();
+#endif
+
     free_bootloader_memory();
 
     // assume we'll always have an RTC on x86 (FIXME?)

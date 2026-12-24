@@ -164,7 +164,13 @@ export extern "C++" void operator delete[](void* ptr) noexcept;
 export extern "C++" void operator delete[](void* ptr, size_t) noexcept;
 
 export uint64_t allocate_page(enum page_state state = page_state::used);
+
+#ifdef __aarch64__
+export void free_lower_half_mappings(uint64_t tcr);
+#else
 export void free_lower_half_mappings();
+#endif
+
 export void setup_folios();
 export bool copy_map_ptr(const loader_block& lb);
 export bool init_memory(const loader_block& lb);
