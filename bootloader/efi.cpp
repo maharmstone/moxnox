@@ -1584,9 +1584,10 @@ static EFI_STATUS find_initrd_file(EFI_LOADED_IMAGE_PROTOCOL* image) {
 #ifdef __aarch64__
 
 static void start_kernel(uint64_t entry_point, loader_block* lb) {
+    auto current_el = get_current_el();
+
     // disable interrupts
     __asm __volatile ("msr DAIFSet, #0xf");
-
 
     // FPU already enabled as per spec
 
@@ -1594,6 +1595,9 @@ static void start_kernel(uint64_t entry_point, loader_block* lb) {
         ARM64_TCR_EL1 tcr;
 
         tcr.value = tcr_el1_load();
+
+        if (current_el == 1)
+            lb->tcr = tcr.value;
 
         tcr.T0SZ = 16; // 48-bit memory size
         tcr.IRGN0 = 1; // normal memory, inner WB RA WA cacheable
@@ -1650,7 +1654,12 @@ static void start_kernel(uint64_t entry_point, loader_block* lb) {
         : "r" (ttbr1)
     );
 
-    if (get_current_el() == 2) {
+    if (current_el == 2) {
+        __asm __volatile (
+            "mrs %0, tcr_el2\n"
+            : "=r" (lb->tcr)
+        );
+
         __asm __volatile (
             "mrs x0, ttbr0_el2\n"
             "msr ttbr0_el1, x0\n"
@@ -1670,7 +1679,7 @@ static void start_kernel(uint64_t entry_point, loader_block* lb) {
             "eret\n"
             :
             : "r" (lb), "r" (startup)
-            : "x0"
+            : "x0", "memory"
         );
     } else {
         __asm __volatile (
@@ -1678,7 +1687,7 @@ static void start_kernel(uint64_t entry_point, loader_block* lb) {
             "br %1"
             :
             : "r" (lb), "r" (startup)
-            : "x0"
+            : "x0", "memory"
         );
     }
 

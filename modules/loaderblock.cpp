@@ -143,6 +143,9 @@ struct loader_block {
     EFI_RESET_SYSTEM ResetSystem;
     EFI_SET_VARIABLE SetVariable;
 #endif
+#ifdef __aarch64__
+    uint64_t tcr;
+#endif
 } __attribute__((packed));
 
 const uint64_t SELFMAP = 0xfffff68000000000;
