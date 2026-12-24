@@ -912,9 +912,15 @@ void free_lower_half_mappings() {
     mark_mem_as_free(ttbr0, PAGE_SIZE, false);
 }
 
-void mark_lower_half_writable() {
+void mark_lower_half_writable(uint64_t tcr) {
     auto ttbr0 = ttbr0_el1_load();
-    auto pte0 = span((ARM64_HARDWARE_PTE*)phys_address(ttbr0), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
+    auto pte0 = (ARM64_HARDWARE_PTE*)phys_address(ttbr0);
+    ARM64_TCR_EL1 t;
+    size_t num_top_entries;
+
+    t.value = tcr;
+
+    num_top_entries = 1 << (25 - t.T0SZ);
 
     auto check_pfn = [](uint64_t pfn) -> bool {
         if (pfn < first_pfn || pfn >= total_pages)
@@ -926,7 +932,9 @@ void mark_lower_half_writable() {
         return true;
     };
 
-    for (auto& p1 : pte0) {
+    for (size_t i = 0; i < num_top_entries; i++) {
+        auto& p1 = pte0[i];
+
         if (!p1.valid || !check_pfn(p1.pfn))
             continue;
 

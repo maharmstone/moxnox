@@ -204,7 +204,7 @@ bool map_page(uint64_t pa, uint64_t va, enum mapping_type type);
 
 #ifdef __aarch64__
 export ARM64_HARDWARE_PTE* find_pte(uint64_t va);
-export void mark_lower_half_writable();
+export void mark_lower_half_writable(uint64_t tcr);
 #endif
 
 export void inline __attribute__((always_inline)) barrier() {

@@ -45,7 +45,7 @@ export bool map_uefi(const loader_block& lb) {
 
 #ifdef __aarch64__
     // work round buggy firmware trying to fixup non-writable code
-    mark_lower_half_writable();
+    mark_lower_half_writable(lb.tcr);
 #endif
 
     auto d = (EFI_MEMORY_DESCRIPTOR*)lb.runtime_map_ptr;
