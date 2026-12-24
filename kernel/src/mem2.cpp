@@ -917,7 +917,7 @@ void mark_lower_half_writable() {
     auto pte0 = span((ARM64_HARDWARE_PTE*)phys_address(ttbr0), PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
 
     auto check_pfn = [](uint64_t pfn) -> bool {
-        if (pfn >= total_pages)
+        if (pfn < first_pfn || pfn >= total_pages)
             return false;
 
         if (pages[pfn].state != page_state::boot)
