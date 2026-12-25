@@ -1179,6 +1179,7 @@ static bool map_physical_giga_page(uint64_t addr) {
 #pragma GCC diagnostic ignored "-Wconversion"
     p1.pfn = addr >> PAGE_SHIFT;
 #pragma GCC diagnostic pop
+    p1.PXN = 1;
 
     return true;
 }
@@ -1244,6 +1245,7 @@ static bool map_physical_huge_page(uint64_t addr) {
 #pragma GCC diagnostic ignored "-Wconversion"
     p2.pfn = addr >> PAGE_SHIFT;
 #pragma GCC diagnostic pop
+    p2.PXN = 1;
 
     return true;
 }
@@ -1331,6 +1333,7 @@ static bool map_physical_page(uint64_t addr) {
 #pragma GCC diagnostic ignored "-Wconversion"
     p3.pfn = addr >> PAGE_SHIFT;
 #pragma GCC diagnostic pop
+    p3.PXN = 1;
 
     return true;
 }
