@@ -622,6 +622,9 @@ bool map_page(uint64_t pa, uint64_t va, enum mapping_type type) {
             memset(phys_address(page), 0, PAGE_SIZE);
         }
 
+        if (type == mapping_type::reserved || type == mapping_type::no_access)
+            return false;
+
         auto& p3 = *(ARM64_HARDWARE_PTE*)phys_address((p2.pfn << PAGE_SHIFT) | (((va & 0x1ff000) >> 12) << 3));
 
         memset(&p3, 0, sizeof(p3));
@@ -629,14 +632,6 @@ bool map_page(uint64_t pa, uint64_t va, enum mapping_type type) {
         p3.valid = 1;
         p3.table_entry = 1;
 
-        if (type == mapping_type::no_cache)
-            p3.AttrIndex = attr_index_uncached; // nGnRnE device memory
-        else if (type == mapping_type::write_combine)
-            p3.AttrIndex = attr_index_write_combine;
-        else
-            p3.AttrIndex = attr_index_normal; // normal memory
-
-        p3.AP = ARM64_PTE_AP_EL1RW;
         p3.SH = 3; // inner shareable
         p3.AF = 1;
 #pragma GCC diagnostic push
@@ -644,7 +639,45 @@ bool map_page(uint64_t pa, uint64_t va, enum mapping_type type) {
         p3.pfn = pa >> PAGE_SHIFT;
 #pragma GCC diagnostic pop
 
-        // FIXME - type
+        switch (type) {
+            case mapping_type::read_write:
+                p3.AP = ARM64_PTE_AP_EL1RW;
+                p3.PXN = 1;
+                p3.AttrIndex = attr_index_normal;
+            break;
+
+            case mapping_type::read_only:
+                p3.AP = ARM64_PTE_AP_EL1RO;
+                p3.PXN = 1;
+                p3.AttrIndex = attr_index_normal;
+            break;
+
+            case mapping_type::read_execute:
+                p3.AP = ARM64_PTE_AP_EL1RO;
+                p3.AttrIndex = attr_index_normal;
+            break;
+
+            case mapping_type::read_write_execute:
+                p3.AP = ARM64_PTE_AP_EL1RW;
+                p3.AttrIndex = attr_index_normal;
+            break;
+
+            case mapping_type::no_cache:
+                p3.AP = ARM64_PTE_AP_EL1RW;
+                p3.PXN = 1;
+                p3.AttrIndex = attr_index_uncached; // nGnRnE device memory
+            break;
+
+            case mapping_type::write_combine:
+                p3.AP = ARM64_PTE_AP_EL1RW;
+                p3.PXN = 1;
+                p3.AttrIndex = attr_index_write_combine;
+            break;
+
+            case mapping_type::reserved:
+            case mapping_type::no_access:
+                unreachable();
+        }
 
         __asm __volatile (
             "tlbi vae1, %x[res]\n"
