@@ -2368,8 +2368,6 @@ void unmap_page(uint64_t va) {
 ARM64_HARDWARE_PTE* find_pte(uint64_t va) {
     bool lower_half = !(va & 0x8000000000000000);
 
-    // FIXME - huge pages
-
     auto pte0 = span((ARM64_HARDWARE_PTE*)phys_address(lower_half ? ttbr0_el1_load() : ttbr1_el1_load()),
                      PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
     auto& p0 = pte0[(va & 0xff8000000000) >> 39];
@@ -2384,12 +2382,18 @@ ARM64_HARDWARE_PTE* find_pte(uint64_t va) {
     if (!p1.valid)
         return nullptr;
 
+    if (!p1.table_entry)
+        return &p1;
+
     auto pte2 = span((ARM64_HARDWARE_PTE*)phys_address(p1.pfn << PAGE_SHIFT),
                      PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
     auto& p2 = pte2[(va & 0x3fe00000) >> 21];
 
     if (!p2.valid)
         return nullptr;
+
+    if (!p2.table_entry)
+        return &p2;
 
     auto pte3 = span((ARM64_HARDWARE_PTE*)phys_address(p2.pfn << PAGE_SHIFT),
                      PAGE_SIZE / sizeof(ARM64_HARDWARE_PTE));
