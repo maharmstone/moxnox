@@ -378,11 +378,17 @@ void enable_irq(uint32_t number) {
 
         auto& cb = *get_cpu_block();
 
+        auto& GICR_IPRIORITYR = *(volatile uint8_t*)(cb.cpu_gicr + 0x10400 + number);
+        GICR_IPRIORITYR = 0xa0;
+
         auto& GICR_ISENABLER0 = *(volatile uint32_t*)(cb.cpu_gicr + 0x10100);
         GICR_ISENABLER0 = (uint32_t)1 << number;
 
         enable_preempt();
     } else {
+        auto& GICD_IPRIORITYR = *(volatile uint8_t*)(gicd + 0x400 + number);
+        GICD_IPRIORITYR = 0xa0;
+
         auto& GICD_ISENABLER = *(volatile uint32_t*)(gicd + 0x100 + ((number / 32) * 4));
         GICD_ISENABLER = (uint32_t)1 << (number % 32);
     }
