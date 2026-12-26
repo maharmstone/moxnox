@@ -680,11 +680,13 @@ bool map_page(uint64_t pa, uint64_t va, enum mapping_type type) {
         }
 
         __asm __volatile (
-            "tlbi vae1, %x[res]\n"
+            "dsb ishst\n"
+            "tlbi vae1is, %x[res]\n"
             "dsb ish\n"
             "isb\n"
             :
-            : [res] "r" (va >> PAGE_SHIFT)
+            : [res] "r" ((va >> PAGE_SHIFT) & 0xfffffffffff)
+            : "memory"
         );
 
         return true;
