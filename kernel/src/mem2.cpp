@@ -2340,11 +2340,13 @@ void unmap_page(uint64_t va) {
     pt_entry.valid = 0;
 
     __asm __volatile (
-        "tlbi vae1, %x[res]\n"
+        "dsb ishst\n"
+        "tlbi vae1is, %x[res]\n"
         "dsb ish\n"
         "isb\n"
         :
-        : [res] "r" (va >> PAGE_SHIFT)
+        : [res] "r" ((va >> PAGE_SHIFT) & 0xfffffffffff)
+        : "memory"
     );
 }
 #elifdef __x86_64__
