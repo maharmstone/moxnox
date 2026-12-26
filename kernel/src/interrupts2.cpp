@@ -2209,9 +2209,6 @@ void handle_user_exception(uint64_t esr_value) {
 
     memcpy(&get_cpu_block()->thread_context, &ctx, sizeof(CONTEXT));
     t.user_stack = ctx.Sp;
-
-    t.kernel_mode = false;
-    t.last_userspace_transition = cntvct_el0_load();
 }
 
 void __attribute__((noreturn)) halt_isr() {

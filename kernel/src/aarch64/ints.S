@@ -669,12 +669,23 @@ save_exception_context 1
 
 mrs	x18, tpidr_el1
 mrs	x0, esr_el1
-bl	handle_user_exception
+bl	handle_user_exception // leaves interrupts disabled
 
-msr	DAIFSet, #0xf // disable interrupts
 bl	acquire_sync_lock
 bl	maybe_yield_after_interrupt
 bl	release_sync_lock
+
+add	x19, x18, #GS_CURRENT_THREAD
+ldr	x19, [x19]
+add	x19, x19, #THREAD_KERNEL_MODE
+strb	wzr, [x19]
+
+// update last_userspace_transition
+add	x19, x18, #GS_CURRENT_THREAD
+ldr	x19, [x19]
+add	x19, x19, #THREAD_LAST_USERSPACE_TRANSITION
+mrs	x1, cntvct_el0
+str	x1, [x19]
 
 1:
 restore_user_context
