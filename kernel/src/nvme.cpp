@@ -48,7 +48,7 @@ static bool nvme_msix_isr_func(void* ctx);
 class nvme_queue {
 public:
     nvme_queue(nvme_controller& controller, unsigned int queue_id) : controller(controller), queue_id(queue_id) {
-        sem = create_semaphore(QUEUE_SIZE);
+        sem = create_semaphore(QUEUE_SIZE - 1);
 
         for (unsigned int i = 0; i < QUEUE_SIZE; i++) {
             reqs[i] = nullptr;
