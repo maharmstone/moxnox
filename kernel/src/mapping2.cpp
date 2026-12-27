@@ -409,11 +409,12 @@ bool mapping::copy_to(uint32_t offset, const void* ks_addr, uint32_t size) {
                 }
 
                 __asm __volatile (
-                    "tlbi vae1, %x[res]\n"
+                    "dsb ishst\n"
+                    "tlbi vae1is, %x[res]\n"
                     "dsb ish\n"
                     "isb\n"
                     :
-                    : [res] "r" (va >> PAGE_SHIFT)
+                    : [res] "r" ((va >> PAGE_SHIFT) & 0xfffffffffff)
                     : "memory"
                 );
 #elifdef __x86_64__
@@ -429,10 +430,10 @@ bool mapping::copy_to(uint32_t offset, const void* ks_addr, uint32_t size) {
                     : "r" (va)
                     : "memory"
                 );
-#endif
 
                 if (pte_valid)
                     send_page_tlb_ipi(proc, va, 1);
+#endif
             } else {
                 uint64_t sect_page_num = page_num + i + (this->offset >> PAGE_SHIFT);
                 page_cache_entry* p;
@@ -458,7 +459,9 @@ bool mapping::copy_to(uint32_t offset, const void* ks_addr, uint32_t size) {
                         p = cache.find_page_cache_entry(sect_page_num);
                     }
 
+#ifdef __x86_64__
                     bool send_ipi = false;
+#endif
 
                     {
                         rangelock_req rlr(cache.base.rl, sect_page_num, 1, rangelock_mode::exclusive);
@@ -481,7 +484,10 @@ bool mapping::copy_to(uint32_t offset, const void* ks_addr, uint32_t size) {
                                 return false;
                             }
 
+#ifdef __x86_64__
                             send_ipi = p->pfn != pfn;
+#endif
+
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wconversion"
                             p->pfn = pfn;
@@ -509,11 +515,12 @@ bool mapping::copy_to(uint32_t offset, const void* ks_addr, uint32_t size) {
                     pte.valid = 1;
 
                     __asm __volatile (
-                        "tlbi vae1, %x[res]\n"
+                        "dsb ishst\n"
+                        "tlbi vae1is, %x[res]\n"
                         "dsb ish\n"
                         "isb\n"
                         :
-                        : [res] "r" (va >> PAGE_SHIFT)
+                        : [res] "r" ((va >> PAGE_SHIFT) & 0xfffffffffff)
                         : "memory"
                     );
 #elifdef __x86_64__
@@ -526,10 +533,10 @@ bool mapping::copy_to(uint32_t offset, const void* ks_addr, uint32_t size) {
                         : "r" (va)
                         : "memory"
                     );
-#endif
 
                     if (send_ipi)
                         send_page_tlb_ipi(proc, va, 1);
+#endif
 
                     cache.unpin(sect_page_num, 1);
 
