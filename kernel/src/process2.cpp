@@ -1556,7 +1556,7 @@ static bool handle_page_fault2(process& p, uintptr_t address) {
             "dsb ish\n"
             "isb\n"
             :
-            : [res] "r" (address >> PAGE_SHIFT)
+            : [res] "r" ((address >> PAGE_SHIFT) & 0xfffffffffff)
         );
 
         return true;
