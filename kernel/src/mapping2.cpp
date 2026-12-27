@@ -684,7 +684,11 @@ bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
                        process& proc) {
     uint64_t page_num = (address - m.tree.key) >> PAGE_SHIFT;
     uint64_t sect_page_num = page_num + (m.offset >> PAGE_SHIFT);
+#ifndef __aarch64__
     bool send_ipi = false;
+#endif
+
+    (void)proc;
 
     if (pte.cow) {
         uint64_t pfn;
@@ -696,7 +700,9 @@ bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
                 return false;
             }
 
+#ifndef __aarch64__
             send_ipi = pfn != pte.pfn;
+#endif
         } else {
             pfn = allocate_folio(0, page_state::process_memory) >> PAGE_SHIFT;
             if (pfn == 0)
@@ -705,7 +711,9 @@ bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
             memcpy(phys_address(pfn << PAGE_SHIFT),
                    phys_address(pte.pfn << PAGE_SHIFT), PAGE_SIZE);
 
+#ifndef __aarch64__
             send_ipi = true;
+#endif
         }
 
 #pragma GCC diagnostic push
@@ -752,7 +760,9 @@ bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
                     p->pfn = new_pfn;
 #pragma GCC diagnostic pop
 
+#ifndef __aarch64__
                     send_ipi = true;
+#endif
                 }
 
                 p->dirty = 1;
@@ -779,8 +789,20 @@ bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
     pte.w = 1;
 #endif
 
+#ifdef __aarch64__
+    __asm __volatile (
+        "dsb ishst\n"
+        "tlbi vae1is, %x[res]\n"
+        "dsb ish\n"
+        "isb\n"
+        :
+        : [res] "r" ((address >> PAGE_SHIFT) & 0xfffffffffff)
+        : "memory"
+    );
+#elifdef __x86_64__
     if (send_ipi)
         send_page_tlb_ipi(proc, address, 1);
+#endif
 
     return true;
 };
