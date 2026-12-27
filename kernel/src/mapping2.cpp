@@ -800,6 +800,13 @@ bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
         : "memory"
     );
 #elifdef __x86_64__
+    __asm __volatile (
+        "invlpg [%0]\n"
+        :
+        : "r" (address)
+        : "memory"
+    );
+
     if (send_ipi)
         send_page_tlb_ipi(proc, address, 1);
 #endif

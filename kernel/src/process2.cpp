@@ -1587,24 +1587,6 @@ static bool handle_page_fault2(process& p, uintptr_t address) {
 
     m->release();
 
-#ifdef __aarch64__
-    __asm __volatile (
-        "dsb ishst\n"
-        "tlbi vae1is, %x[res]\n"
-        "dsb ish\n"
-        "isb\n"
-        :
-        : [res] "r" ((address >> PAGE_SHIFT) & 0xfffffffffff)
-        : "memory"
-    );
-#elifdef __x86_64__
-    __asm __volatile (
-        "invlpg [%0]\n"
-        :
-        : "r" (address)
-    );
-#endif
-
     return true;
 }
 
