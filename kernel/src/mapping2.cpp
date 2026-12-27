@@ -619,11 +619,13 @@ void mapping::clear_write_bit(uint64_t page_num, uint64_t num_pages) {
         pte.AP = ARM64_PTE_AP_EL0RO;
 
         __asm __volatile (
-            "tlbi vae1, %x[res]\n"
+            "dsb ishst\n"
+            "tlbi vae1is, %x[res]\n"
             "dsb ish\n"
             "isb\n"
             :
-            : [res] "r" ((va >> PAGE_SHIFT) + i)
+            : [res] "r" (((va >> PAGE_SHIFT) + i) & 0xfffffffffff)
+            : "memory"
         );
 #elifdef __x86_64__
         pte.w = 0;
@@ -636,8 +638,10 @@ void mapping::clear_write_bit(uint64_t page_num, uint64_t num_pages) {
 #endif
     }
 
+#ifdef __x86_64__
     // send IPIs to invalidate TLBs on other processors
     send_page_tlb_ipi(proc, va, num_pages);
+#endif
 }
 
 bool mapping::try_acquire() {
