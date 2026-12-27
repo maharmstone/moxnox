@@ -2713,14 +2713,12 @@ uint64_t maybe_yield_after_syscall(uint64_t syscall_ret) {
         if (t.proc) {
             lock_guard lock(t.proc->threads_lock);
 
-            if (!t.proc->dying) {
-                if (!t.detached) {
-                    remove_entry_list(t.process_le);
-                    t.detached = true;
-                }
-
-                terminate_proc = is_list_empty(t.proc->threads);
+            if (!t.detached) {
+                remove_entry_list(t.process_le);
+                t.detached = true;
             }
+
+            terminate_proc = is_list_empty(t.proc->threads);
         }
 
         release_sync_lock();
@@ -2786,14 +2784,12 @@ void maybe_yield_after_interrupt() {
         if (t.proc) {
             lock_guard lock(t.proc->threads_lock);
 
-            if (!t.proc->dying) {
-                if (!t.detached) {
-                    remove_entry_list(t.process_le);
-                    t.detached = true;
-                }
-
-                terminate_proc = is_list_empty(t.proc->threads);
+            if (!t.detached) {
+                remove_entry_list(t.process_le);
+                t.detached = true;
             }
+
+            terminate_proc = is_list_empty(t.proc->threads);
         }
 
         release_sync_lock();

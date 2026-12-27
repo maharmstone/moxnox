@@ -17,10 +17,6 @@ module;
 #include "timer-asm.h"
 #include "trace.h"
 
-#ifdef __x86_64__
-#include <x86intrin.h>
-#endif
-
 module process;
 
 import print;
@@ -2031,45 +2027,32 @@ static nt_status terminate_other_threads(nt_status exit_status) {
     auto& p = *this_thread.proc;
 
     {
-        lock_guard lg(p.terminating_lock);
+        sync_lock sl;
+        lock_guard lock1(sl);
+        lock_guard lock2(p.threads_lock);
 
         if (this_thread.status == thread_status::dying || this_thread.status == thread_status::dead)
             return nt_status::SUCCESS;
 
-        while (true) {
-            ::thread* t;
+        for (auto le = p.threads.next; le != &p.threads; ) {
+            auto& t = *(::thread*)((uint8_t*)le - offsetof(::thread, process_le));
+            auto le2 = le->next;
 
-            {
-                lock_guard lock(p.threads_lock);
+            if (&t != &this_thread) {
+                t.exit_status = exit_status;
 
-                if (is_list_empty(p.threads))
-                    break;
+                terminate_thread2(t, nullptr, false);
 
-                t = (::thread*)((uint8_t*)p.threads.next - offsetof(::thread, process_le));
+                if (t.status == thread_status::dead) {
+                    p.dead_threads_time_running += t.time_running;
+                    p.dead_threads_time_running_in_userspace += t.time_running_in_userspace;
 
-                if (t == &this_thread) {
-                    if (t->process_le.next == &p.threads)
-                        break;
-
-                    t = (::thread*)((uint8_t*)p.threads.next->next - offsetof(::thread, process_le));
-                }
-
-                t->exit_status = exit_status;
-                t->acquire();
-            }
-
-            terminate_thread(*t, false);
-
-            {
-                lock_guard lock(p.threads_lock);
-
-                if (!t->detached) {
-                    remove_entry_list(t->process_le);
-                    t->detached = true;
+                    remove_entry_list(t.process_le);
+                    t.detached = true;
                 }
             }
 
-            t->release();
+            le = le2;
         }
     }
 
@@ -2077,6 +2060,8 @@ static nt_status terminate_other_threads(nt_status exit_status) {
 }
 
 static void do_terminate(process& p, nt_status exit_status) {
+    bool all_threads_dead = true;
+
     {
         lock_guard lock(p.threads_lock);
 
@@ -2086,80 +2071,36 @@ static void do_terminate(process& p, nt_status exit_status) {
         p.dying = true;
     }
 
-    while (true) {
-        bool thread_is_dead, last_thread = false;
-        ::thread* t;
+    {
+        sync_lock sl;
+        lock_guard lock1(sl);
+        lock_guard lock2(p.threads_lock);
 
-        {
-            lock_guard lock(p.threads_lock);
+        for (auto le = p.threads.next; le != &p.threads; ) {
+            auto& t = *(::thread*)((uint8_t*)le - offsetof(::thread, process_le));
+            auto le2 = le->next;
 
-            if (is_list_empty(p.threads))
-                break;
+            t.exit_status = exit_status;
 
-            t = (::thread*)((uint8_t*)p.threads.next - offsetof(::thread, process_le));
+            terminate_thread2(t, nullptr, false);
 
-            t->exit_status = exit_status;
-            t->acquire();
+            if (t.status == thread_status::dead) {
+                p.dead_threads_time_running += t.time_running;
+                p.dead_threads_time_running_in_userspace += t.time_running_in_userspace;
+
+                remove_entry_list(t.process_le);
+                t.detached = true;
+            } else
+                all_threads_dead = false;
+
+            le = le2;
         }
-
-        disable_interrupts();
-        acquire_sync_lock();
-
-        terminate_thread2(*t, &last_thread, false);
-
-        thread_is_dead = t->status == thread_status::dead;
-
-        release_sync_lock();
-        enable_interrupts();
-
-        if (thread_is_dead) {
-            auto this_thread = get_current_thread();
-
-            if (t == this_thread) {
-#ifdef __x86_64__
-                auto tsc = __rdtsc();
-#elifdef __aarch64__
-                auto tsc = cntvct_el0_load();
-#endif
-
-                t->time_running += tsc - t->last_scheduled_tsc;
-            }
-
-            p.dead_threads_time_running += t->time_running;
-            p.dead_threads_time_running_in_userspace += t->time_running_in_userspace;
-
-            if (last_thread) {
-                p.exit_status = t->exit_status;
-                p.terminate();
-            } else {
-                size_t region_size;
-
-                if (t->user_stack_base) {
-                    region_size = 0;
-
-                    p.free_vm(&t->user_stack_base, &region_size, MEM_RELEASE);
-                }
-
-                region_size = 0;
-
-                p.free_vm((void**)&t->teb, &region_size, MEM_RELEASE);
-            }
-        }
-
-        {
-            lock_guard lock(p.threads_lock);
-
-            if (!t->detached) {
-                remove_entry_list(t->process_le);
-                t->detached = true;
-            }
-        }
-
-        t->release();
     }
 
-    p.exit_status = exit_status;
-    p.terminate();
+    if (all_threads_dead) {
+        p.exit_status = exit_status;
+        p.terminate();
+    }
 }
 
 extern "C"
