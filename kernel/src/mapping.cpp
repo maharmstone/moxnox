@@ -61,4 +61,4 @@ using pte_type = HARDWARE_PTE;
 export void unmap_proc_pages(process& proc, uint64_t va, uint64_t num_pages);
 export mapping* find_mapping(process& proc, uint64_t address);
 export bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
-                              bool& send_ipi);
+                              process& proc);

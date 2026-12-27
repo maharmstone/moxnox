@@ -681,9 +681,10 @@ mapping* find_mapping(process& proc, uint64_t address) {
 }
 
 bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
-                       bool& send_ipi) {
+                       process& proc) {
     uint64_t page_num = (address - m.tree.key) >> PAGE_SHIFT;
     uint64_t sect_page_num = page_num + (m.offset >> PAGE_SHIFT);
+    bool send_ipi = false;
 
     if (pte.cow) {
         uint64_t pfn;
@@ -777,6 +778,9 @@ bool make_pte_writable(uintptr_t address, mapping& m, pte_type& pte,
 #elifdef __x86_64__
     pte.w = 1;
 #endif
+
+    if (send_ipi)
+        send_page_tlb_ipi(proc, address, 1);
 
     return true;
 };

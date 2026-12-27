@@ -1580,9 +1580,7 @@ static bool handle_page_fault2(process& p, uintptr_t address) {
     if (!m)
         return false;
 
-    bool send_ipi = false;
-
-    if (!make_pte_writable(address, *m, *pte, send_ipi)) {
+    if (!make_pte_writable(address, *m, *pte, p)) {
         m->release();
         return false;
     }
@@ -1605,9 +1603,6 @@ static bool handle_page_fault2(process& p, uintptr_t address) {
         :
         : "r" (address)
     );
-
-    if (send_ipi)
-        send_page_tlb_ipi(p, address, 1);
 #endif
 
     return true;
@@ -6372,15 +6367,10 @@ static nt_status make_userspace_range_writable(process& proc, uintptr_t addr,
                 }
 
                 if (!pte_writable) {
-                    bool send_ipi = false;
-
-                    if (!make_pte_writable(va, *m, *pte, send_ipi)) {
+                    if (!make_pte_writable(va, *m, *pte, proc)) {
                         m->release();
                         return nt_status::ACCESS_VIOLATION;
                     }
-
-                    if (send_ipi)
-                        send_page_tlb_ipi(proc, va, 1);
                 }
             }
         }
@@ -6462,15 +6452,10 @@ nt_status pin_userspace_buffer_for_writing(process& proc, span<uint8_t> us_buf,
                     }
 
                     if (!pte_writable) {
-                        bool send_ipi = false;
-
-                        if (!make_pte_writable(va, *m, *pte, send_ipi)) {
+                        if (!make_pte_writable(va, *m, *pte, proc)) {
                             m->release();
                             return nt_status::ACCESS_VIOLATION;
                         }
-
-                        if (send_ipi)
-                            send_page_tlb_ipi(proc, va, 1);
                     }
                 }
 
@@ -6844,15 +6829,10 @@ static nt_status pin_userspace_buffers_for_read_and_write(process& proc,
                     }
 
                     if (!pte_writable) {
-                        bool send_ipi = false;
-
-                        if (!make_pte_writable(va, *m, *pte, send_ipi)) {
+                        if (!make_pte_writable(va, *m, *pte, proc)) {
                             m->release();
                             return nt_status::ACCESS_VIOLATION;
                         }
-
-                        if (send_ipi)
-                            send_page_tlb_ipi(proc, va, 1);
                     }
                 }
 
@@ -7082,15 +7062,10 @@ nt_status pin_iovecs_for_writing(process& proc, span<const iovec> vecs,
                         }
 
                         if (!pte_writable) {
-                            bool send_ipi = false;
-
-                            if (!make_pte_writable(va, *m, *pte, send_ipi)) {
+                            if (!make_pte_writable(va, *m, *pte, proc)) {
                                 m->release();
                                 return nt_status::ACCESS_VIOLATION;
                             }
-
-                            if (send_ipi)
-                                send_page_tlb_ipi(proc, va, 1);
                         }
                     }
 
