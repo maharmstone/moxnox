@@ -34,6 +34,7 @@ import evdev;
 import handle;
 import vec;
 import timer;
+import bsod;
 
 using namespace std;
 
@@ -191,9 +192,10 @@ static bool map_pci() {
         return true;
 
     for (auto& it : items) {
-        auto p = new pci_segment;
+        // too early for spinlocks
+        auto p = (pci_segment*)malloc_aligned<true>(sizeof(pci_segment), 1);
         if (!p) {
-            print("new failed\n");
+            print("malloc failed\n");
             return false;
         }
 
@@ -204,28 +206,16 @@ static bool map_pci() {
         auto num_buses = it.EndBusNumber - it.StartBusNumber + 1;
         auto num_pages = num_buses * (BUS_SIZE >> PAGE_SHIFT);
 
-        auto va = allocate_va((uint32_t)num_pages);
-        if (!va) {
-            print("allocate_va failed\n");
-            delete p;
-            return false;
-        }
+        auto va = allocate_va<true>((uint32_t)num_pages);
+        if (!va)
+            bsod("allocate_va failed in map_pci");
 
         auto pa = pci_pa(it, it.StartBusNumber, 0, 0);
 
         for (size_t i = 0; i < num_pages; i++) {
-            if (!map_page(pa + (i << PAGE_SHIFT), va + (i << PAGE_SHIFT),
-                          mapping_type::no_cache)) {
-                print("map_page failed\n");
-
-                for (size_t j = 0; j < i; j++) {
-                    unmap_page(va + (j << PAGE_SHIFT));
-                }
-
-                free_va(va, (uint32_t)num_pages);
-                delete p;
-
-                return false;
+            if (!map_page<true>(pa + (i << PAGE_SHIFT), va + (i << PAGE_SHIFT),
+                                mapping_type::no_cache)) {
+                bsod("map_page failed in map_pci");
             }
         }
 
