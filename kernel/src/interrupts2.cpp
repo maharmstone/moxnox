@@ -1183,6 +1183,8 @@ static bool init_interrupts_global(uint64_t mpidr) {
 
                 if (num_spis != 0)
                     *ptr = (uint8_t)((1 << num_spis) - 1);
+
+                msi_supported = true;
             }
         }
     }
