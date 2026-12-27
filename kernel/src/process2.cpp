@@ -17,6 +17,10 @@ module;
 #include "timer-asm.h"
 #include "trace.h"
 
+#ifdef __x86_64__
+#include <x86intrin.h>
+#endif
+
 module process;
 
 import print;
@@ -2083,6 +2087,7 @@ static void do_terminate(process& p, nt_status exit_status) {
     }
 
     while (true) {
+        bool thread_is_dead, last_thread = false;
         ::thread* t;
 
         {
@@ -2097,7 +2102,49 @@ static void do_terminate(process& p, nt_status exit_status) {
             t->acquire();
         }
 
-        terminate_thread(*t, false);
+        disable_interrupts();
+        acquire_sync_lock();
+
+        terminate_thread2(*t, &last_thread, false);
+
+        thread_is_dead = t->status == thread_status::dead;
+
+        release_sync_lock();
+        enable_interrupts();
+
+        if (thread_is_dead) {
+            auto this_thread = get_current_thread();
+
+            if (t == this_thread) {
+#ifdef __x86_64__
+                auto tsc = __rdtsc();
+#elifdef __aarch64__
+                auto tsc = cntvct_el0_load();
+#endif
+
+                t->time_running += tsc - t->last_scheduled_tsc;
+            }
+
+            p.dead_threads_time_running += t->time_running;
+            p.dead_threads_time_running_in_userspace += t->time_running_in_userspace;
+
+            if (last_thread) {
+                p.exit_status = t->exit_status;
+                p.terminate();
+            } else {
+                size_t region_size;
+
+                if (t->user_stack_base) {
+                    region_size = 0;
+
+                    p.free_vm(&t->user_stack_base, &region_size, MEM_RELEASE);
+                }
+
+                region_size = 0;
+
+                p.free_vm((void**)&t->teb, &region_size, MEM_RELEASE);
+            }
+        }
 
         {
             lock_guard lock(p.threads_lock);

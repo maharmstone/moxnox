@@ -268,6 +268,8 @@ export object_ref add_kernel_thread(void (*func)()) {
 }
 
 export void print_thread_access_mask(ACCESS_MASK access_mask);
+export void terminate_thread2(thread& t, bool* last_thread,
+                              bool remove_from_proc);
 
 export class waiter_object_multiple : public waiter_object {
 public:

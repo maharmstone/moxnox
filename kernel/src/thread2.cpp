@@ -85,8 +85,7 @@ void thread_died(thread& t, bool* last_thread, bool remove_from_proc) {
     t.release();
 }
 
-static void terminate_thread2(thread& t, bool* last_thread,
-                              bool remove_from_proc) {
+void terminate_thread2(thread& t, bool* last_thread, bool remove_from_proc) {
     if (t.status == thread_status::dying || t.status == thread_status::dead)
         return;
 
