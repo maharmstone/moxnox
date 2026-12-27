@@ -89,11 +89,11 @@ export bool map_uefi(const loader_block& lb) {
         d = (EFI_MEMORY_DESCRIPTOR*)((uint8_t*)d + lb.runtime_map_entry_size);
     }
 
-    auto ret = lb.SetVirtualAddressMap(lb.num_runtime_map_entries * lb.runtime_map_entry_size,
-                                       lb.runtime_map_entry_size,
-                                       EFI_MEMORY_DESCRIPTOR_VERSION,
-                                       (EFI_MEMORY_DESCRIPTOR*)lb.runtime_map_ptr);
-    if (ret != EFI_SUCCESS) { // FIXME - enum
+    auto ret = (efi_status)lb.SetVirtualAddressMap(lb.num_runtime_map_entries * lb.runtime_map_entry_size,
+                                                   lb.runtime_map_entry_size,
+                                                   EFI_MEMORY_DESCRIPTOR_VERSION,
+                                                   (EFI_MEMORY_DESCRIPTOR*)lb.runtime_map_ptr);
+    if (ret != efi_status::SUCCESS) {
         do_print("SetVirtualAddressMap returned {}\n", ret);
         return false;
     }
@@ -117,9 +117,9 @@ export constexpr int64_t ymd_to_num(const chrono::year_month_day& d) noexcept {
 export void get_time_from_efi() {
     EFI_TIME now;
 
-    auto ret = GetTime(&now, nullptr);
-    if (ret != EFI_SUCCESS) { // FIXME - enum
-        print("GetTime returned {:x}\n", ret);
+    auto ret = (efi_status)GetTime(&now, nullptr);
+    if (ret != efi_status::SUCCESS) {
+        print("GetTime returned {}\n", ret);
         return;
     }
 

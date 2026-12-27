@@ -764,9 +764,9 @@ static void hwclock_thread() {
 
         t.TimeZone = EFI_UNSPECIFIED_TIMEZONE;
 
-        auto ret = SetTime(&t);
-        if (ret != EFI_SUCCESS)
-            print("EFI SetTime returned {:x}\n", ret);
+        auto ret = (efi_status)SetTime(&t);
+        if (ret != efi_status::SUCCESS)
+            print("EFI SetTime returned {}\n", ret);
     } else {
 #ifdef __x86_64__
         if (rtc_port.has_value())

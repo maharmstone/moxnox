@@ -1,8 +1,14 @@
 module;
 
 #include <efi.h>
+#include <span>
+#include <string_view>
 
 export module gnu_efi;
+
+import format;
+
+using namespace std;
 
 export using ::UINTN;
 export using ::CHAR16;
@@ -169,6 +175,146 @@ export constexpr EFI_STATUS EFI_WARN_BUFFER_TOO_SMALL = _EFI_WARN_BUFFER_TOO_SMA
 export constexpr EFI_STATUS EFI_WARN_STALE_DATA = _EFI_WARN_STALE_DATA;
 export constexpr EFI_STATUS EFI_WARN_FILE_SYSTEM = _EFI_WARN_FILE_SYSTEM;
 export constexpr EFI_STATUS EFI_WARN_RESET_REQUIRED = _EFI_WARN_RESET_REQUIRED;
+
+export enum class efi_status : EFI_STATUS {
+    SUCCESS = _EFI_SUCCESS,
+    LOAD_ERROR = _EFI_LOAD_ERROR,
+    INVALID_PARAMETER = _EFI_INVALID_PARAMETER,
+    UNSUPPORTED = _EFI_UNSUPPORTED,
+    BAD_BUFFER_SIZE = _EFI_BAD_BUFFER_SIZE,
+    BUFFER_TOO_SMALL = _EFI_BUFFER_TOO_SMALL,
+    NOT_READY = _EFI_NOT_READY,
+    DEVICE_ERROR = _EFI_DEVICE_ERROR,
+    WRITE_PROTECTED = _EFI_WRITE_PROTECTED,
+    OUT_OF_RESOURCES = _EFI_OUT_OF_RESOURCES,
+    VOLUME_CORRUPTED = _EFI_VOLUME_CORRUPTED,
+    VOLUME_FULL = _EFI_VOLUME_FULL,
+    NO_MEDIA = _EFI_NO_MEDIA,
+    MEDIA_CHANGED = _EFI_MEDIA_CHANGED,
+    NOT_FOUND = _EFI_NOT_FOUND,
+    ACCESS_DENIED = _EFI_ACCESS_DENIED,
+    NO_RESPONSE = _EFI_NO_RESPONSE,
+    NO_MAPPING = _EFI_NO_MAPPING,
+    TIMEOUT = _EFI_TIMEOUT,
+    NOT_STARTED = _EFI_NOT_STARTED,
+    ALREADY_STARTED = _EFI_ALREADY_STARTED,
+    ABORTED = _EFI_ABORTED,
+    ICMP_ERROR = _EFI_ICMP_ERROR,
+    TFTP_ERROR = _EFI_TFTP_ERROR,
+    PROTOCOL_ERROR = _EFI_PROTOCOL_ERROR,
+    INCOMPATIBLE_VERSION = _EFI_INCOMPATIBLE_VERSION,
+    SECURITY_VIOLATION = _EFI_SECURITY_VIOLATION,
+    CRC_ERROR = _EFI_CRC_ERROR,
+    END_OF_MEDIA = _EFI_END_OF_MEDIA,
+    END_OF_FILE = _EFI_END_OF_FILE,
+    INVALID_LANGUAGE = _EFI_INVALID_LANGUAGE,
+    COMPROMISED_DATA = _EFI_COMPROMISED_DATA,
+    IP_ADDRESS_CONFLICT = _EFI_IP_ADDRESS_CONFLICT,
+    HTTP_ERROR = _EFI_HTTP_ERROR,
+    WARN_UNKNOWN_GLYPH = _EFI_WARN_UNKNOWN_GLYPH,
+    WARN_DELETE_FAILURE = _EFI_WARN_DELETE_FAILURE,
+    WARN_WRITE_FAILURE = _EFI_WARN_WRITE_FAILURE,
+    WARN_BUFFER_TOO_SMALL = _EFI_WARN_BUFFER_TOO_SMALL,
+    WARN_STALE_DATA = _EFI_WARN_STALE_DATA,
+    WARN_FILE_SYSTEM = _EFI_WARN_FILE_SYSTEM,
+    WARN_RESET_REQUIRED = _EFI_WARN_RESET_REQUIRED,
+};
+
+export span<char> do_format_arg(span<char> sp, string_view, efi_status arg) {
+    switch (arg) {
+        using enum efi_status;
+
+        case SUCCESS:
+            return do_format_arg(sp, "", "EFI_SUCCESS");
+        case LOAD_ERROR:
+            return do_format_arg(sp, "", "EFI_LOAD_ERROR");
+        case INVALID_PARAMETER:
+            return do_format_arg(sp, "", "EFI_INVALID_PARAMETER");
+        case UNSUPPORTED:
+            return do_format_arg(sp, "", "EFI_UNSUPPORTED");
+        case BAD_BUFFER_SIZE:
+            return do_format_arg(sp, "", "EFI_BAD_BUFFER_SIZE");
+        case BUFFER_TOO_SMALL:
+            return do_format_arg(sp, "", "EFI_BUFFER_TOO_SMALL");
+        case NOT_READY:
+            return do_format_arg(sp, "", "EFI_NOT_READY");
+        case DEVICE_ERROR:
+            return do_format_arg(sp, "", "EFI_DEVICE_ERROR");
+        case WRITE_PROTECTED:
+            return do_format_arg(sp, "", "EFI_WRITE_PROTECTED");
+        case OUT_OF_RESOURCES:
+            return do_format_arg(sp, "", "EFI_OUT_OF_RESOURCES");
+        case VOLUME_CORRUPTED:
+            return do_format_arg(sp, "", "EFI_VOLUME_CORRUPTED");
+        case VOLUME_FULL:
+            return do_format_arg(sp, "", "EFI_VOLUME_FULL");
+        case NO_MEDIA:
+            return do_format_arg(sp, "", "EFI_NO_MEDIA");
+        case MEDIA_CHANGED:
+            return do_format_arg(sp, "", "EFI_MEDIA_CHANGED");
+        case NOT_FOUND:
+            return do_format_arg(sp, "", "EFI_NOT_FOUND");
+        case ACCESS_DENIED:
+            return do_format_arg(sp, "", "EFI_ACCESS_DENIED");
+        case NO_RESPONSE:
+            return do_format_arg(sp, "", "EFI_NO_RESPONSE");
+        case NO_MAPPING:
+            return do_format_arg(sp, "", "EFI_NO_MAPPING");
+        case TIMEOUT:
+            return do_format_arg(sp, "", "EFI_TIMEOUT");
+        case NOT_STARTED:
+            return do_format_arg(sp, "", "EFI_NOT_STARTED");
+        case ALREADY_STARTED:
+            return do_format_arg(sp, "", "EFI_ALREADY_STARTED");
+        case ABORTED:
+            return do_format_arg(sp, "", "EFI_ABORTED");
+        case ICMP_ERROR:
+            return do_format_arg(sp, "", "EFI_ICMP_ERROR");
+        case TFTP_ERROR:
+            return do_format_arg(sp, "", "EFI_TFTP_ERROR");
+        case PROTOCOL_ERROR:
+            return do_format_arg(sp, "", "EFI_PROTOCOL_ERROR");
+        case INCOMPATIBLE_VERSION:
+            return do_format_arg(sp, "", "EFI_INCOMPATIBLE_VERSION");
+        case SECURITY_VIOLATION:
+            return do_format_arg(sp, "", "EFI_SECURITY_VIOLATION");
+        case CRC_ERROR:
+            return do_format_arg(sp, "", "EFI_CRC_ERROR");
+        case END_OF_MEDIA:
+            return do_format_arg(sp, "", "EFI_END_OF_MEDIA");
+        case END_OF_FILE:
+            return do_format_arg(sp, "", "EFI_END_OF_FILE");
+        case INVALID_LANGUAGE:
+            return do_format_arg(sp, "", "EFI_INVALID_LANGUAGE");
+        case COMPROMISED_DATA:
+            return do_format_arg(sp, "", "EFI_COMPROMISED_DATA");
+        case IP_ADDRESS_CONFLICT:
+            return do_format_arg(sp, "", "EFI_IP_ADDRESS_CONFLICT");
+        case HTTP_ERROR:
+            return do_format_arg(sp, "", "EFI_HTTP_ERROR");
+        case WARN_UNKNOWN_GLYPH:
+            return do_format_arg(sp, "", "EFI_WARN_UNKNOWN_GLYPH");
+        case WARN_DELETE_FAILURE:
+            return do_format_arg(sp, "", "EFI_WARN_DELETE_FAILURE");
+        case WARN_WRITE_FAILURE:
+            return do_format_arg(sp, "", "EFI_WARN_WRITE_FAILURE");
+        case WARN_BUFFER_TOO_SMALL:
+            return do_format_arg(sp, "", "EFI_WARN_BUFFER_TOO_SMALL");
+        case WARN_STALE_DATA:
+            return do_format_arg(sp, "", "EFI_WARN_STALE_DATA");
+        case WARN_FILE_SYSTEM:
+            return do_format_arg(sp, "", "EFI_WARN_FILE_SYSTEM");
+        case WARN_RESET_REQUIRED:
+            return do_format_arg(sp, "", "EFI_WARN_RESET_REQUIRED");
+        default:
+            return do_format_arg(sp, ":08x", (underlying_type_t<decltype(arg)>)arg);
+    }
+}
+
+template<>
+consteval bool format_spec_valid<efi_status>(string_view fmt) {
+    return fmt.empty();
+}
 
 #undef EFI_ERROR
 export constexpr bool EFI_ERROR(EFI_STATUS a) {

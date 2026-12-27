@@ -9,3 +9,5 @@ elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
 endif()
 
 target_compile_options(gnu-efi PRIVATE ${KERNEL_CFLAGS})
+
+target_link_libraries(gnu-efi PRIVATE format_kernel)
