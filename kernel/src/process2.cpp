@@ -1444,45 +1444,6 @@ static void send_tlb_ipi(uint8_t cpu_no) {
         );
     }
 }
-
-static void send_all_tlb_ipi(uint8_t cpu_no) {
-    auto& cb = *get_cpu_block();
-
-    // FIXME - sending to multiple CPUs at once?
-
-    all_tlb_cpus_left++;
-
-    if (cb.gicc) { // GICv2
-        auto& GICD_SGIR = *(volatile uint32_t*)(gicd + 0xf00);
-        ARM64_GICD_SGIR sgir;
-
-        sgir.value = 0;
-        sgir.TargetListFilter = 0; // send IPI to specified CPU
-        sgir.CPUTargetList = 1 << cpu_ids[cpu_no];
-        sgir.SGIINTID = ALL_TLB_SGI;
-
-        GICD_SGIR = sgir.value;
-    } else {
-        ARM64_ICC_SGI1R sgir;
-        ARM64_MPIDR mpidr;
-
-        mpidr.value = cpu_ids[cpu_no];
-
-        sgir.value = 0;
-        sgir.IRM = 0; // only specified CPU
-        sgir.INTID = ALL_TLB_SGI;
-        sgir.Aff3 = mpidr.Aff3;
-        sgir.Aff2 = mpidr.Aff2;
-        sgir.Aff1 = mpidr.Aff1;
-        sgir.TargetList = 1 << mpidr.Aff0;
-
-        __asm __volatile (
-            "msr icc_sgi1r_el1, %x[res]"
-            :
-            : [res] "r" (sgir.value)
-        );
-    }
-}
 #endif
 
 void send_page_tlb_ipi(process& proc, uint64_t va, uint64_t num_pages) {
@@ -1531,6 +1492,7 @@ void send_page_tlb_ipi(process& proc, uint64_t va, uint64_t num_pages) {
     }
 }
 
+#ifndef __aarch64__
 static void send_proc_all_tlb_ipi(process& proc) {
     disable_preempt();
 
@@ -1565,14 +1527,12 @@ static void send_proc_all_tlb_ipi(process& proc) {
         all_tlb_cpus_left--;
 
         while (all_tlb_cpus_left.load(memory_order_acquire) > 0) {
-#ifdef __aarch64__
-            __asm("yield");
-#endif
         }
 
         enable_preempt();
     }
 }
+#endif
 
 static bool handle_page_fault2(process& p, uintptr_t address) {
     auto pte = find_pte(p, address);
@@ -7880,7 +7840,18 @@ nt_status process::do_fork(span<const uint8_t> buf) {
             return status;
     }
 
+#ifdef __aarch64__
+    __asm __volatile (
+        "dsb ishst\n"
+        "tlbi vmalle1is\n"
+        "dsb ish\n"
+        :
+        :
+        : "memory"
+    );
+#else
     send_proc_all_tlb_ipi(*this);
+#endif
 
     // create new thread
 

@@ -1139,7 +1139,6 @@ static bool init_interrupts_global(uint64_t mpidr) {
 
         enable_irq(HALT_SGI);
         enable_irq(TLB_SGI);
-        enable_irq(ALL_TLB_SGI);
         enable_irq(SPURIOUS_SGI);
     } else { // gic_ver == 2
         if (!nomsi) {
@@ -2238,16 +2237,6 @@ static void tlb_isr() {
     tlb_cpus_left--;
 }
 
-static void all_tlb_isr() {
-    __asm __volatile (
-        "tlbi vmalle1\n"
-        "dsb ish\n"
-        "isb\n"
-    );
-
-    all_tlb_cpus_left--;
-}
-
 extern "C"
 void handle_irq(uint32_t number) {
     ARM64_GICC_IAR iar;
@@ -2261,10 +2250,6 @@ void handle_irq(uint32_t number) {
 
         case TLB_SGI:
             tlb_isr();
-            break;
-
-        case ALL_TLB_SGI:
-            all_tlb_isr();
             break;
 
         case SPURIOUS_SGI:
