@@ -13,13 +13,7 @@ SECTIONS
 
     .text : AT(text) {
         text = .;
-        *boot.S.obj(.text)
-        *boot.cpp.obj(.text)
-        *mem.S.obj(.text)
-        *pe.cpp.obj(.text)
-        *loaderblock.cpp.obj(.text)
-        *aarch64.cpp.obj(.text)
-        *crt.cpp.obj(.text)
+        EXCLUDE_FILE(*/efi.cpp.obj) *(.text .text.* .text$*)
     }
 
     . = ALIGN(4096);
@@ -33,14 +27,7 @@ SECTIONS
 
     .data : AT(data) {
         data = .;
-        *boot.S.obj(.rdata.*)
-        *boot.cpp.obj(.rdata.*)
-        *mem.S.obj(.rdata.*)
-        *payload.S.obj(.rdata.*)
-        *boot.S.obj(.data.*)
-        *boot.cpp.obj(.data.*)
-        *mem.S.obj(.data.*)
-        *payload.S.obj(.data.*)
+        EXCLUDE_FILE(*/efi.cpp.obj) *(.rdata .rdata.* .data .data.*)
     }
 
     . = ALIGN(4096);
