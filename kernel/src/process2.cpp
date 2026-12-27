@@ -1591,11 +1591,13 @@ static bool handle_page_fault2(process& p, uintptr_t address) {
 
 #ifdef __aarch64__
     __asm __volatile (
-        "tlbi vae1, %x[res]\n"
+        "dsb ishst\n"
+        "tlbi vae1is, %x[res]\n"
         "dsb ish\n"
         "isb\n"
         :
-        : [res] "r" (address >> PAGE_SHIFT)
+        : [res] "r" ((address >> PAGE_SHIFT) & 0xfffffffffff)
+        : "memory"
     );
 #elifdef __x86_64__
     __asm __volatile (
@@ -1603,10 +1605,10 @@ static bool handle_page_fault2(process& p, uintptr_t address) {
         :
         : "r" (address)
     );
-#endif
 
     if (send_ipi)
         send_page_tlb_ipi(p, address, 1);
+#endif
 
     return true;
 }
