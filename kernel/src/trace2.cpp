@@ -6,6 +6,7 @@ module;
 #include <span>
 #include <string_view>
 #include <mutex>
+#include <atomic>
 
 module trace;
 
@@ -23,6 +24,16 @@ import config;
 import process;
 import secctl;
 import token;
+import disable_interrupts;
+import cpu_block;
+import smp;
+import interrupts;
+
+#ifdef __x86_64__
+import apic;
+#elifdef __aarch64__
+import aarch64;
+#endif
 
 using namespace std;
 
@@ -71,6 +82,14 @@ public:
 static rwsem trace_point_lock;
 static list_entry active_trace_points = { &active_trace_points, &active_trace_points };
 
+#ifdef __x86_64__
+extern "C" {
+    atomic<uint32_t> tracepoint_ipi_cpus_left;
+}
+#else
+static atomic<uint32_t> tracepoint_ipi_cpus_left;
+#endif
+
 bool create_dev_tracectl() {
     auto pptr = new tracectl;
     if (!pptr) {
@@ -87,6 +106,104 @@ bool create_dev_tracectl() {
     }
 
     return true;
+}
+
+
+#ifdef __x86_64__
+
+static void send_tracepoint_ipi(uint8_t cpu_no) {
+    tracepoint_ipi_cpus_left++;
+
+    auto icr2 = (volatile uint32_t*)&local_apic[0x310];
+
+    *icr2 = (*icr2 & 0x00ffffff) | ((uint32_t)cpu_ids[cpu_no] << 24);
+
+    auto icr1 = (volatile uint32_t*)&local_apic[0x300];
+
+    *icr1 = tracepoint_interrupt;
+
+    while (*icr1 & (1 << 12)) { } // wait to clear
+}
+
+#elifdef __aarch64__
+
+void tracepoint_isr() {
+    __asm __volatile (
+        "dsb ish\n"
+        "isb\n"
+    );
+
+    tracepoint_ipi_cpus_left--;
+}
+
+static void send_tracepoint_ipi(uint8_t cpu_no) {
+    auto& cb = *get_cpu_block();
+
+    // FIXME - sending to multiple CPUs at once?
+
+    tracepoint_ipi_cpus_left++;
+
+    if (cb.gicc) { // GICv2
+        auto& GICD_SGIR = *(volatile uint32_t*)(gicd + 0xf00);
+        ARM64_GICD_SGIR sgir;
+
+        sgir.value = 0;
+        sgir.TargetListFilter = 0; // send IPI to specified CPU
+        sgir.CPUTargetList = 1 << cpu_ids[cpu_no];
+        sgir.SGIINTID = TRACEPOINT_SGI;
+
+        GICD_SGIR = sgir.value;
+    } else {
+        ARM64_ICC_SGI1R sgir;
+        ARM64_MPIDR mpidr;
+
+        mpidr.value = cpu_ids[cpu_no];
+
+        sgir.value = 0;
+        sgir.IRM = 0; // only specified CPU
+        sgir.INTID = TRACEPOINT_SGI;
+        sgir.Aff3 = mpidr.Aff3;
+        sgir.Aff2 = mpidr.Aff2;
+        sgir.Aff1 = mpidr.Aff1;
+        sgir.TargetList = 1 << mpidr.Aff0;
+
+        __asm __volatile (
+            "msr icc_sgi1r_el1, %x[res]"
+            :
+            : [res] "r" (sgir.value)
+        );
+    }
+}
+
+#endif
+
+static void send_tracepoint_ipis() {
+    lock_guard lock(ipi_lock);
+
+    disable_preempt();
+
+    auto& cb = *get_cpu_block();
+
+    tracepoint_ipi_cpus_left = 1;
+
+    for (uint8_t i = 0; i < num_cpus; i++) {
+        if (i == cb.cpu_no)
+            continue;
+
+        send_tracepoint_ipi(i);
+    }
+
+    tracepoint_ipi_cpus_left--;
+
+    while (tracepoint_ipi_cpus_left.load(memory_order_acquire) > 0) {
+#ifdef __x86_64__
+        __asm("pause");
+#elifdef __aarch64__
+        __asm("yield");
+#endif
+    }
+
+    enable_preempt();
 }
 
 static nt_status do_enable_tracepoint(kernel_image& img, image_trace_point& tp) {
@@ -125,13 +242,13 @@ static nt_status do_enable_tracepoint(kernel_image& img, image_trace_point& tp) 
             int32_t delta = tp.rva_handler - tp.rva_addr - 5;
 
             write_byte(addr, 0xcc); // int 3
-            send_tracepoint_ipi();
+            send_tracepoint_ipis();
 
             write_byte(addr + 1, (uint8_t)(delta & 0xff));
             write_byte(addr + 2, (uint8_t)((delta >> 8) & 0xff));
             write_byte(addr + 3, (uint8_t)((delta >> 16) & 0xff));
             write_byte(addr + 4, (uint8_t)((delta >> 24) & 0xff));
-            send_tracepoint_ipi();
+            send_tracepoint_ipis();
 
             write_byte(addr, 0xe9); // jmp
 
@@ -159,7 +276,7 @@ static nt_status do_enable_tracepoint(kernel_image& img, image_trace_point& tp) 
                 : [addr] "r" (addr)
             );
 
-            send_tracepoint_ipi();
+            send_tracepoint_ipis();
 #endif
         }
     }
@@ -251,13 +368,13 @@ static nt_status disable_tracepoint(string_view name) {
         };
 
         write_byte(addr, 0xcc); // int 3
-        send_tracepoint_ipi();
+        send_tracepoint_ipis();
 
         write_byte(addr + 1, 0x1f);
         write_byte(addr + 2, 0x44);
         write_byte(addr + 3, 0x00);
         write_byte(addr + 4, 0x00);
-        send_tracepoint_ipi();
+        send_tracepoint_ipis();
 
         write_byte(addr, 0x0f);
 
@@ -284,7 +401,7 @@ static nt_status disable_tracepoint(string_view name) {
             : [addr] "r" (addr)
         );
 
-        send_tracepoint_ipi();
+        send_tracepoint_ipis();
 #endif
     }
 

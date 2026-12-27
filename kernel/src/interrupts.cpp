@@ -12,13 +12,13 @@ import x86;
 
 using namespace std;
 
+#ifdef __x86_64__
 export extern "C++" {
     uint64_t tlb_va, tlb_num_pages;
     atomic<uint32_t> tlb_cpus_left;
-#ifdef __x86_64__
     atomic<uint32_t> all_tlb_cpus_left;
-#endif
 }
+#endif
 
 export uintptr_t mn_signal, mn_handle_apc, mn_posix_signal;
 export bool msi_supported = false;
@@ -34,7 +34,7 @@ export bool init_interrupts();
 #ifdef __aarch64__
 
 export const uint8_t HALT_SGI = 0;
-export const uint8_t TLB_SGI = 1;
+export const uint8_t TRACEPOINT_SGI = 1;
 export const uint8_t SPURIOUS_SGI = 2;
 
 export const uint64_t MPIDR_MASK = 0xff00ffffff;
@@ -61,6 +61,7 @@ using isr_func_type = bool (*)(void*);
 export const uint8_t halt_interrupt = 0x60;
 export const uint8_t invalidate_tlb_interrupt = 0x21;
 export const uint8_t invalidate_all_tlb_interrupt = 0x22;
+export const uint8_t tracepoint_interrupt = 0x23;
 export const uint8_t spurious_interrupt = 0xff;
 
 export uint8_t add_isr(isr_func_type isr_func, void* ctx);

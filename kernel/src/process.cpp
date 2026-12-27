@@ -40,6 +40,8 @@ export constexpr uint16_t user_DS = 0x33;
 export uint32_t MXCSR_MASK;
 #endif
 
+export rwsem ipi_lock;
+
 export class session {
 public:
     void acquire() {
@@ -314,6 +316,5 @@ export nt_status pin_iovecs_for_reading(process& proc,
                                         optional<rangelock_req>& rlr,
                                         span<const uint8_t>*& spans,
                                         size_t& num_spans, uint64_t offset = 0);
-export void send_tracepoint_ipi();
 export void print_protect(uint32_t protect);
 export void set_pending_signal3(process& proc, int sig, object_ref& victim);

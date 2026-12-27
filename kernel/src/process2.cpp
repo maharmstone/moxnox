@@ -61,8 +61,6 @@ import apic;
 
 using namespace std;
 
-static rwsem ipi_lock;
-
 static const uint64_t MAX_USERSPACE_ADDRESS = 0x7fffffffffff;
 
 extern "C++" {
@@ -1487,47 +1485,6 @@ static void send_proc_all_tlb_ipi(process& proc) {
         }
 
         enable_preempt();
-    }
-}
-
-#elifdef __aarch64__
-
-static void send_tlb_ipi(uint8_t cpu_no) {
-    auto& cb = *get_cpu_block();
-
-    // FIXME - sending to multiple CPUs at once?
-
-    tlb_cpus_left++;
-
-    if (cb.gicc) { // GICv2
-        auto& GICD_SGIR = *(volatile uint32_t*)(gicd + 0xf00);
-        ARM64_GICD_SGIR sgir;
-
-        sgir.value = 0;
-        sgir.TargetListFilter = 0; // send IPI to specified CPU
-        sgir.CPUTargetList = 1 << cpu_ids[cpu_no];
-        sgir.SGIINTID = TLB_SGI;
-
-        GICD_SGIR = sgir.value;
-    } else {
-        ARM64_ICC_SGI1R sgir;
-        ARM64_MPIDR mpidr;
-
-        mpidr.value = cpu_ids[cpu_no];
-
-        sgir.value = 0;
-        sgir.IRM = 0; // only specified CPU
-        sgir.INTID = TLB_SGI;
-        sgir.Aff3 = mpidr.Aff3;
-        sgir.Aff2 = mpidr.Aff2;
-        sgir.Aff1 = mpidr.Aff1;
-        sgir.TargetList = 1 << mpidr.Aff0;
-
-        __asm __volatile (
-            "msr icc_sgi1r_el1, %x[res]"
-            :
-            : [res] "r" (sgir.value)
-        );
     }
 }
 
@@ -7359,38 +7316,6 @@ nt_status pin_iovecs_for_reading(process& proc, span<const iovec> vecs,
     // still holding range lock shared
 
     return nt_status::SUCCESS;
-}
-
-void send_tracepoint_ipi() {
-    lock_guard lock(ipi_lock);
-
-    disable_preempt();
-
-    auto& cb = *get_cpu_block();
-
-    tlb_va = 0;
-    tlb_num_pages = 0;
-
-    tlb_cpus_left = 1;
-
-    for (uint8_t i = 0; i < num_cpus; i++) {
-        if (i == cb.cpu_no)
-            continue;
-
-        send_tlb_ipi(i);
-    }
-
-    tlb_cpus_left--;
-
-    while (tlb_cpus_left.load(memory_order_acquire) > 0) {
-#ifdef __x86_64__
-        __asm("pause");
-#elifdef __aarch64__
-        __asm("yield");
-#endif
-    }
-
-    enable_preempt();
 }
 
 static nt_status create_forked_thread(process& proc, ::thread& orig_thread,

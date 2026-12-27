@@ -59,6 +59,7 @@ static uint8_t msi_alloc[128]; // initialized to 0
 // tlb.S
 extern "C" void invalidate_tlb_isr();
 extern "C" void invalidate_all_tlb_isr();
+extern "C" void tracepoint_isr();
 
 static const uint32_t CPUID_FEAT_EDX_APIC = 0x200;
 static const uint32_t IA32_APIC_BASE_MSR = 0x1b;
@@ -682,6 +683,7 @@ static bool setup_idt() {
                   0, false);
     add_idt_entry(invalidate_all_tlb_interrupt, (void*)invalidate_all_tlb_isr,
                   false, 0, false);
+    add_idt_entry(tracepoint_interrupt, (void*)tracepoint_isr, false, 0, false);
 
     struct {
         uint16_t limit;
@@ -1138,7 +1140,7 @@ static bool init_interrupts_global(uint64_t mpidr) {
         );
 
         enable_irq(HALT_SGI);
-        enable_irq(TLB_SGI);
+        enable_irq(TRACEPOINT_SGI);
         enable_irq(SPURIOUS_SGI);
     } else { // gic_ver == 2
         if (!nomsi) {
@@ -2220,23 +2222,6 @@ void __attribute__((noreturn)) halt_isr() {
     }
 }
 
-static void tlb_isr() {
-    for (unsigned int i = 0; i < tlb_num_pages; i++) {
-        __asm __volatile (
-            "tlbi vae1, %x[res]\n"
-            :
-            : [res] "r" ((tlb_va >> PAGE_SHIFT) + i)
-        );
-    }
-
-    __asm __volatile (
-        "dsb ish\n"
-        "isb\n"
-    );
-
-    tlb_cpus_left--;
-}
-
 extern "C"
 void handle_irq(uint32_t number) {
     ARM64_GICC_IAR iar;
@@ -2248,8 +2233,8 @@ void handle_irq(uint32_t number) {
             halt_isr();
             break;
 
-        case TLB_SGI:
-            tlb_isr();
+        case TRACEPOINT_SGI:
+            tracepoint_isr();
             break;
 
         case SPURIOUS_SGI:

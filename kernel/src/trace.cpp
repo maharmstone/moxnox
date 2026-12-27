@@ -485,3 +485,7 @@ consteval auto trace_asm() {
 
 export bool create_dev_tracectl();
 export bool is_trace_point(uintptr_t addr);
+
+#ifdef __aarch64__
+export void tracepoint_isr();
+#endif

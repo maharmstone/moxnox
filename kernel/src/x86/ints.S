@@ -61,6 +61,7 @@ dwarf_func_asm yield_isr
 dwarf_func_asm breakpoint_isr
 dwarf_func_asm single_step_isr
 dwarf_func_asm nmi_isr
+dwarf_func_asm tracepoint_isr
 
 dwarf_func_asm dynamic_isr_30
 dwarf_func_asm dynamic_isr_31
@@ -612,6 +613,19 @@ yield_isr:
     call acquire_sync_lock
     jmp scheduler
 yield_isr_end:
+
+.global tracepoint_isr
+tracepoint_isr:
+    push rax
+
+    lock dec DWORD PTR [rip+tracepoint_ipi_cpus_left]
+
+    xor rax, rax
+    mov DWORD PTR [APIC_BASE+APIC_EOI], eax
+
+    pop rax
+    iretq
+tracepoint_isr_end:
 
 dynamic_isr 30
 dynamic_isr 31
