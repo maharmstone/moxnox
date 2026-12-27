@@ -197,7 +197,7 @@ release_sync_lock:
     adrp x0, sync_lock_val
     add x0, x0, :lo12:sync_lock_val
     mov x1, #0
-    swpa x1, x1, [x0]
+    swpl x1, x1, [x0]
     ret
 release_sync_lock_end:
 
