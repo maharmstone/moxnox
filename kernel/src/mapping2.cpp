@@ -83,12 +83,23 @@ void unmap_proc_pages(process& proc, uint64_t va, uint64_t num_pages) {
 
         auto& pte = pt[0][index[0]];
 
-        // free COWed folios
-        if (pte.p && pte.owned && pte.cow)
-            free_folio(pte.pfn << PAGE_SHIFT);
+        bool need_free = pte.p && pte.owned && pte.cow;
 
         pte.p = 0;
         pte.owned = 0;
+
+        __asm __volatile (
+            "invlpg [%0]\n"
+            :
+            : "r" (va + (i << PAGE_SHIFT))
+            : "memory"
+        );
+
+        send_page_tlb_ipi(proc, va + (i << PAGE_SHIFT), 1);
+
+        // free COWed folios
+        if (need_free)
+            free_folio(pte.pfn << PAGE_SHIFT);
     }
 }
 #elifdef __aarch64__
@@ -139,12 +150,24 @@ void unmap_proc_pages(process& proc, uint64_t va, uint64_t num_pages) {
 
         auto& pte = pt[0][index[0]];
 
-        // free COWed folios
-        if (pte.valid && pte.owned && pte.cow)
-            free_folio(pte.pfn << PAGE_SHIFT);
+        bool need_free = pte.valid && pte.owned && pte.cow;
 
         pte.valid = 0;
         pte.owned = 0;
+
+        __asm __volatile (
+            "dsb ishst\n"
+            "tlbi vae1is, %x[res]\n"
+            "dsb ish\n"
+            "isb\n"
+            :
+            : [res] "r" (((va >> PAGE_SHIFT) + i) & 0xfffffffffff)
+            : "memory"
+        );
+
+        // free COWed folios
+        if (need_free)
+            free_folio(pte.pfn << PAGE_SHIFT);
     }
 }
 #endif
