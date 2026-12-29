@@ -3624,10 +3624,10 @@ static nt_status query_information_non_inode_lx(file& f, span<uint8_t> buffer,
             fsli.LxMode = 0644;
         } else {
             fsli.FileId.QuadPart = f.ino.name->index;
-            fsli.CreationTime.QuadPart = f.ino.name->creation_time;
-            fsli.LastAccessTime.QuadPart = f.ino.name->creation_time;
-            fsli.LastWriteTime.QuadPart = f.ino.name->creation_time;
-            fsli.ChangeTime.QuadPart = f.ino.name->creation_time;
+            fsli.CreationTime.QuadPart = (int64_t)f.ino.name->creation_time;
+            fsli.LastAccessTime.QuadPart = (int64_t)f.ino.name->creation_time;
+            fsli.LastWriteTime.QuadPart = (int64_t)f.ino.name->creation_time;
+            fsli.ChangeTime.QuadPart = (int64_t)f.ino.name->creation_time;
             fsli.LxUid = f.ino.name->uid;
             fsli.LxGid = f.ino.name->gid;
             fsli.LxMode = f.ino.name->mode;
