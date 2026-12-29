@@ -298,6 +298,10 @@ static const uint8_t RTL_CFG9346_LOCK = 0x00;
 
 static constexpr uint8_t PHY_BMCR = 0x0;
 
+static constexpr uint16_t PHY_BMCR_Reset = 0x8000;
+static constexpr uint16_t PHY_BMCR_ANE = 0x1000;
+static constexpr uint16_t PHY_BMCR_Restart_AN = 0x200;
+
 enum class RTL_GIGA_MAC {
     VER_02,
     VER_03,
@@ -772,7 +776,7 @@ static bool phy_bmcr_wait_for_reset(volatile rtl8168_regs& regs,
 
         for (unsigned int i = 0; i < 100; i++) {
             if (regs.gphy_ocp & 0x80000000) {
-                if (!(regs.gphy_ocp & 0x8000))
+                if (!(regs.gphy_ocp & PHY_BMCR_Reset))
                     return true;
 
                 regs.gphy_ocp = (uint32_t)ocp_addr << 15;
@@ -787,7 +791,7 @@ static bool phy_bmcr_wait_for_reset(volatile rtl8168_regs& regs,
 
         for (unsigned int i = 0; i < 100; i++) {
             if (regs.phy_access & 0x80000000) {
-                if (!(regs.phy_access & 0x8000))
+                if (!(regs.phy_access & PHY_BMCR_Reset))
                     return true;
 
                 regs.phy_access = PHY_BMCR << 16;
@@ -925,13 +929,25 @@ static void found_rtl8168(pci_device& dev, bool is_8125) {
         return;
     }
 
-    if (!phy_write(regs, ver, PHY_BMCR, 0x8000 | *bmcr)) {
+    if (!phy_write(regs, ver, PHY_BMCR, PHY_BMCR_Reset | *bmcr)) {
         print("found_rtl8168: timed out while writing BMCR value\n");
         return;
     }
 
     if (!phy_bmcr_wait_for_reset(regs, ver)) {
         print("found_rtl8168: card unresponsive, PHY reset did not complete\n");
+        return;
+    }
+
+    bmcr = phy_read(regs, ver, PHY_BMCR);
+
+    if (!bmcr.has_value()) {
+        print("found_rtl8168: timed out while reading BMCR value\n");
+        return;
+    }
+
+    if (!phy_write(regs, ver, PHY_BMCR, PHY_BMCR_ANE | PHY_BMCR_Restart_AN | *bmcr)) {
+        print("found_rtl8168: timed out while writing BMCR value\n");
         return;
     }
 
