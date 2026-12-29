@@ -38,7 +38,7 @@ target_include_directories(ucrtbase_static PRIVATE ${CMAKE_CURRENT_BINARY_DIR} r
 
 target_compile_definitions(ucrtbase_static PRIVATE -D_CRTIMP= -D_WIN32 -D_WIN64)
 target_compile_options(ucrtbase_static PRIVATE -fno-builtin -fno-stack-protector)
-target_compile_options(ucrtbase_static PRIVATE -Wno-include-next-absolute-path $<$<CXX_COMPILER_ID:Clang>:-Wno-pragma-pack>)
+target_compile_options(ucrtbase_static PRIVATE -Wno-include-next-absolute-path $<$<CXX_COMPILER_ID:Clang>:-Wno-pragma-pack -Wno-missing-declarations -Wno-macro-redefined>)
 
 ###
 
