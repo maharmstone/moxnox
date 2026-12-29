@@ -508,7 +508,7 @@ static void found_pl011(const acpi_device& d) {
     for (auto le = d.properties.next; le != &d.properties; le = le->next) {
         auto& p = containing_record<acpi_property>(le);
 
-        if (p.name == "clock-frequency") {
+        if (p.name == "uartclk" || p.name == "clock-frequency") {
             base_clock = p.val;
             break;
         }
