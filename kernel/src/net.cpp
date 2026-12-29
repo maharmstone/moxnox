@@ -186,6 +186,7 @@ public:
     bool loopback = false;
     atomic<uint64_t> rx_packets = 0, tx_packets = 0;
     atomic<uint64_t> rx_bytes = 0, tx_bytes = 0;
+    bool link_up = false;
 
     spinlock dhcp_lock;
     enum dhcp_status dhcp_status = dhcp_status::need_discover;

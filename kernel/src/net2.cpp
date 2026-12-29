@@ -2516,6 +2516,8 @@ bool init_net() {
         return false;
     }
 
+    lo->link_up = true;
+
     auto lo_addr = new ip_addr(parse_ipv6_address("::1"));
     if (!lo_addr) {
         print("new failed\n");

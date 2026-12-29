@@ -389,7 +389,6 @@ private:
     rtl8168_tx_desc* tx_ring = nullptr;
     spinlock tx_lock;
     bool isr_registered = false;
-    bool link_up;
 #ifdef __aarch64__
     uint16_t msi_irq;
 #endif

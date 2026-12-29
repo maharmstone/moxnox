@@ -328,6 +328,8 @@ void found_virtio_pci_net(pci_device& dev) {
     }
 
     v.dev.finalize();
+
+    v.link_up = true;
 }
 
 static bool found_virtio_mmio_net(virtio_mmio_device& dev) {
@@ -345,6 +347,8 @@ static bool found_virtio_mmio_net(virtio_mmio_device& dev) {
     }
 
     v.dev.finalize();
+
+    v.link_up = true;
 
     return true;
 }
