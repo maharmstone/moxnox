@@ -122,6 +122,34 @@ public:
     nt_status flush(bool go_readonly) override;
 };
 
+class console_chardev_wrapper : public chardev {
+public:
+    console_chardev_wrapper(chardev& c) : c(c) {
+        c.acquire();
+    }
+
+    ~console_chardev_wrapper() {
+        c.release();
+    }
+
+    nt_status read(span<const span<uint8_t>> v, uint64_t& read_bytes) override {
+        return c.read(v, read_bytes);
+    }
+
+    nt_status read_nonblock(span<const span<uint8_t>> v, uint64_t& read_bytes) override {
+        return c.read_nonblock(v, read_bytes);
+    }
+
+    nt_status write(span<const span<const uint8_t>> v, uint64_t& written_bytes) override;
+
+    nt_status write_nonblock(span<const span<const uint8_t>> v, uint64_t& written_bytes) override {
+        return c.write_nonblock(v, written_bytes);
+    }
+
+private:
+    chardev& c;
+};
+
 struct kmsg_buf_page {
     list_entry le;
     uint64_t pa;
@@ -1429,6 +1457,7 @@ bool init_console(const loader_block_framebuffer& fb)
 
     if (!console_opt.empty()) {
         static const char prefix[] = "/dev/";
+        object_ref objref;
 
         // FIXME - these BSODs won't actually get displayed; do we need to initialize the FB in this case?
 
@@ -1438,12 +1467,20 @@ bool init_console(const loader_block_framebuffer& fb)
         auto sv = string_view(console_opt.data() + sizeof(prefix) - 1,
                               console_opt.size() - sizeof(prefix) + 1);
 
-        auto status = open_object(sv, console_chardev);
+        auto status = open_object(sv, objref);
         if (!success(status))
             bsod_format("open_object returned {} trying to open console {}", status, console_opt);
 
-        if (console_chardev.get().type != object_type::chardev)
+        if (objref.get().type != object_type::chardev)
             bsod_format("console option {} did not point to a character device", console_opt);
+
+        auto& c = static_cast<chardev&>(objref.get());
+
+        auto cc = new console_chardev_wrapper(c);
+        if (!cc)
+            bsod_format("new console_chardev_wrapper failed");
+
+        console_chardev = object_ref{*cc};
 
 #ifdef __x86_64__
         console_text_inst.console_cols = 80; // FIXME
@@ -1904,6 +1941,44 @@ nt_status kmsg_buf::do_write(span<const span<const uint8_t>> v,
             signalled = true;
 
             wake_up_waiters(waiters, WAIT_TYPE_READING);
+        }
+    }
+
+    return nt_status::SUCCESS;
+}
+
+nt_status console_chardev_wrapper::write(span<const span<const uint8_t>> v,
+                                         uint64_t& written_bytes) {
+    nt_status status;
+
+    written_bytes = 0;
+
+    for (auto sp : v) {
+        while (!sp.empty()) {
+            auto sv = string_view((char*)sp.data(), sp.size());
+            auto nl = sv.find('\n');
+            uint64_t count;
+
+            if (nl == string_view::npos) {
+                status = c.write(span(&sp, 1), count);
+                if (!success(status))
+                    return status;
+
+                written_bytes += count;
+                break;
+            } else {
+                static const string_view crnl = "\r\n";
+
+                array<span<const uint8_t>, 2> v2 = { span(sp.data(), nl), span((uint8_t*)crnl.data(), crnl.size()) };
+
+                status = c.write(v2, count);
+                if (!success(status))
+                    return status;
+
+                written_bytes += count - 1;
+
+                sp = span(sp.data() + nl + 1, sp.size() - nl - 1);
+            }
         }
     }
 
