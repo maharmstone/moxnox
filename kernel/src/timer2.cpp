@@ -794,9 +794,9 @@ nt_status NtSetSystemTime(const LARGE_INTEGER* system_time,
         return nt_status::INVALID_PARAMETER;
 
     if (previous_time)
-        previous_time->QuadPart = kernel_time_page.system_time_offset + kernel_time_page.system_time;
+        previous_time->QuadPart = (int64_t)(kernel_time_page.system_time_offset + (uint64_t)kernel_time_page.system_time);
 
-    kernel_time_page.system_time_offset = t - kernel_time_page.system_time;
+    kernel_time_page.system_time_offset = (uint64_t)(t - kernel_time_page.system_time);
 
     auto thread = add_kernel_thread(hwclock_thread);
     if (!thread)
