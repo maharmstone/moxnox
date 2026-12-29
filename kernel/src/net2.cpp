@@ -3490,12 +3490,12 @@ nt_status socket::do_sendmsg(span<const uint8_t> inbuf, bool nonblock) {
         if (nonblock) {
             status = this->sendto_nonblock(span(spans, num_spans), params.flags,
                                            params.to ? (sockaddr*)&to : nullptr,
-                                           (int)params.tolen, sent_bytes2,
+                                           params.tolen, sent_bytes2,
                                            handles);
         } else {
             status = this->sendto(span(spans, num_spans), params.flags,
                                   params.to ? (sockaddr*)&to : nullptr,
-                                  (int)params.tolen, sent_bytes2, handles);
+                                  params.tolen, sent_bytes2, handles);
         }
 
         rlr.reset();
