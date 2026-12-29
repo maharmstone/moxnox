@@ -547,7 +547,22 @@ static ACPI_STATUS find_device_resources_cb(ACPI_RESOURCE* res, void* ctx) {
 
         // FIXME - ACPI_RESOURCE_TYPE_PIN_FUNCTION
         // FIXME - ACPI_RESOURCE_TYPE_PIN_CONFIG
-        // FIXME - ACPI_RESOURCE_TYPE_PIN_GROUP
+
+        case ACPI_RESOURCE_TYPE_PIN_GROUP: {
+            auto r = new acpi_device_resource_pin_group;
+            if (!r) {
+                print("out of memory\n");
+                return AE_OK;
+            }
+
+            // FIXME - copy arrays too
+
+            r->type = acpi_device_resource_type::pin_group;
+            memcpy(&r->pin_group, &res->Data.PinGroup, sizeof(ACPI_RESOURCE_PIN_GROUP));
+            insert_tail_list(d.resources, r->le);
+            break;
+        }
+
         // FIXME - ACPI_RESOURCE_TYPE_PIN_GROUP_FUNCTION
         // FIXME - ACPI_RESOURCE_TYPE_PIN_GROUP_CONFIG
         // FIXME - ACPI_RESOURCE_TYPE_CLOCK_INPUT
