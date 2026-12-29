@@ -203,7 +203,7 @@ static bool map_pci() {
         p->start_bus_number = it.StartBusNumber;
         p->end_bus_number = it.EndBusNumber;
 
-        auto num_buses = it.EndBusNumber - it.StartBusNumber + 1;
+        size_t num_buses = it.EndBusNumber - it.StartBusNumber + 1;
         auto num_pages = num_buses * (BUS_SIZE >> PAGE_SHIFT);
 
         auto va = allocate_va<true>((uint32_t)num_pages);
