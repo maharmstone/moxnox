@@ -1934,8 +1934,8 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                             added = true;
                             break;
                         } else if (seq2 <= seq) {
-                            p->skip += min(end2, end) - seq;
-                            data_len -= min(end2, end) - seq;
+                            p->skip += (size_t)(min(end2, end) - seq);
+                            data_len -= (uint32_t)(min(end2, end) - seq);
                             sock.recv_window += (int32_t)(min(end2, end) - seq);
                             seq = end2;
 
@@ -1972,8 +1972,8 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                 ack = sock.recv_next;
             } else {
                 if (seq < sock.recv_next) {
-                    p->skip += sock.recv_next - seq;
-                    data_len -= sock.recv_next - seq;
+                    p->skip += (size_t)(sock.recv_next - seq);
+                    data_len -= (uint32_t)(sock.recv_next - seq);
                 }
 
                 sock.recv_next += data_len;
@@ -2051,7 +2051,7 @@ static void received_packet(base_tcp_socket& sock, packet& pack,
                             break;
 
                         if (seq2 < sock.recv_next) {
-                            p2.skip += sock.recv_next - seq2;
+                            p2.skip += (size_t)(sock.recv_next - seq2);
                             sock.recv_window += (int32_t)(sock.recv_next - seq2);
 
                             sock.recv_next = seq2;
