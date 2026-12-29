@@ -293,6 +293,58 @@ static const uint8_t RTL_CFG9346_LOCK = 0x00;
 
 static constexpr uint8_t PHY_BMCR = 0x0;
 
+enum class RTL_GIGA_MAC {
+    VER_02,
+    VER_03,
+    VER_04,
+    VER_05,
+    VER_06,
+    VER_07,
+    VER_08,
+    VER_09,
+    VER_10,
+    VER_14,
+    VER_17,
+    VER_18,
+    VER_19,
+    VER_20,
+    VER_21,
+    VER_22,
+    VER_23,
+    VER_24,
+    VER_25,
+    VER_26,
+    VER_28,
+    VER_29,
+    VER_30,
+    VER_31,
+    VER_32,
+    VER_33,
+    VER_34,
+    VER_35,
+    VER_36,
+    VER_37,
+    VER_38,
+    VER_39,
+    VER_40,
+    VER_42,
+    VER_43,
+    VER_44,
+    VER_46,
+    VER_48,
+    VER_51,
+    VER_52,
+    VER_61,
+    VER_63,
+    VER_64,
+    VER_65,
+    VER_66,
+    VER_70,
+    VER_80,
+    NONE,
+    VER_LAST = NONE - 1,
+};
+
 class rtl8168_netif : public netif {
 public:
     rtl8168_netif(pci_device& dev, volatile rtl8168_regs& regs) : dev(dev), regs(regs) { }
@@ -308,6 +360,7 @@ public:
     pci_device& dev;
     volatile rtl8168_regs& regs;
     bool is_8125;
+    RTL_GIGA_MAC ver;
 
 private:
     bool setup_descriptors();
@@ -633,9 +686,7 @@ bool rtl8168_netif::init() {
 
     regs.eeprom_command_register = RTL_CFG9346_LOCK;
 
-    auto xid = (regs.tx_config.value >> 20) & 0xfcf;
-
-    if ((xid & 0x7c8) != 0x380) { // RTL8168B only supports v1 offload
+    if (ver != RTL_GIGA_MAC::VER_17) { // RTL8168B only supports v1 offload
         tx_udpv6_csum_offload = true;
         tx_tcpv6_csum_offload = true;
     }
@@ -692,6 +743,81 @@ static bool phy_bmcr_wait_for_reset(volatile rtl8168_regs& regs) {
     return false;
 }
 
+static RTL_GIGA_MAC find_version(volatile rtl8168_regs& regs) {
+    // taken from Linux's drivers/net/ethernet/realtek/r8169_main.c, which
+    // unfortunately is all the documentation there is
+
+    static const struct {
+        uint32_t mask;
+        uint32_t val;
+        RTL_GIGA_MAC version;
+    } versions[] = {
+        { 0x7cf, 0x6c9, RTL_GIGA_MAC::VER_80 },
+        { 0x7cf, 0x64a, RTL_GIGA_MAC::VER_70 },
+        { 0x7cf, 0x649, RTL_GIGA_MAC::VER_70 },
+        { 0x7cf, 0x681, RTL_GIGA_MAC::VER_66 },
+        { 0x7cf, 0x708, RTL_GIGA_MAC::VER_65 },
+        { 0x7cf, 0x68b, RTL_GIGA_MAC::VER_64 },
+        { 0x7cf, 0x68a, RTL_GIGA_MAC::VER_64 },
+        { 0x7cf, 0x689, RTL_GIGA_MAC::VER_64 },
+        { 0x7cf, 0x688, RTL_GIGA_MAC::VER_64 },
+        { 0x7cf, 0x641, RTL_GIGA_MAC::VER_63 },
+        { 0x7cf, 0x609, RTL_GIGA_MAC::VER_61 },
+        { 0x7cf, 0x54b, RTL_GIGA_MAC::VER_52 },
+        { 0x7cf, 0x54a, RTL_GIGA_MAC::VER_52 },
+        { 0x7cf, 0x502, RTL_GIGA_MAC::VER_51 },
+        { 0x7cf, 0x541, RTL_GIGA_MAC::VER_46 },
+        { 0x7cf, 0x6c0, RTL_GIGA_MAC::VER_46 },
+        { 0x7cf, 0x5c8, RTL_GIGA_MAC::VER_44 },
+        { 0x7cf, 0x509, RTL_GIGA_MAC::VER_42 },
+        { 0x7cf, 0x4c0, RTL_GIGA_MAC::VER_40 },
+        { 0x7c8, 0x488, RTL_GIGA_MAC::VER_38 },
+        { 0x7cf, 0x481, RTL_GIGA_MAC::VER_36 },
+        { 0x7cf, 0x480, RTL_GIGA_MAC::VER_35 },
+        { 0x7c8, 0x2c8, RTL_GIGA_MAC::VER_34 },
+        { 0x7cf, 0x2c1, RTL_GIGA_MAC::VER_32 },
+        { 0x7c8, 0x2c0, RTL_GIGA_MAC::VER_33 },
+        { 0x7cf, 0x281, RTL_GIGA_MAC::VER_25 },
+        { 0x7c8, 0x280, RTL_GIGA_MAC::VER_26 },
+        { 0x7cf, 0x28a, RTL_GIGA_MAC::VER_28 },
+        { 0x7cf, 0x28b, RTL_GIGA_MAC::VER_31 },
+        { 0x7cf, 0x3c9, RTL_GIGA_MAC::VER_23 },
+        { 0x7cf, 0x3c8, RTL_GIGA_MAC::VER_18 },
+        { 0x7c8, 0x3c8, RTL_GIGA_MAC::VER_24 },
+        { 0x7cf, 0x3c0, RTL_GIGA_MAC::VER_19 },
+        { 0x7cf, 0x3c2, RTL_GIGA_MAC::VER_20 },
+        { 0x7cf, 0x3c3, RTL_GIGA_MAC::VER_21 },
+        { 0x7c8, 0x3c0, RTL_GIGA_MAC::VER_22 },
+        { 0x7c8, 0x380, RTL_GIGA_MAC::VER_17 },
+        { 0x7c8, 0x448, RTL_GIGA_MAC::VER_39 },
+        { 0x7c8, 0x440, RTL_GIGA_MAC::VER_37 },
+        { 0x7cf, 0x409, RTL_GIGA_MAC::VER_29 },
+        { 0x7c8, 0x408, RTL_GIGA_MAC::VER_30 },
+        { 0x7cf, 0x349, RTL_GIGA_MAC::VER_08 },
+        { 0x7cf, 0x249, RTL_GIGA_MAC::VER_08 },
+        { 0x7cf, 0x348, RTL_GIGA_MAC::VER_07 },
+        { 0x7cf, 0x248, RTL_GIGA_MAC::VER_07 },
+        { 0x7cf, 0x240, RTL_GIGA_MAC::VER_14 },
+        { 0x7c8, 0x348, RTL_GIGA_MAC::VER_09 },
+        { 0x7c8, 0x248, RTL_GIGA_MAC::VER_09 },
+        { 0x7c8, 0x340, RTL_GIGA_MAC::VER_10 },
+        { 0xfc8, 0x980, RTL_GIGA_MAC::VER_06 },
+        { 0xfc8, 0x180, RTL_GIGA_MAC::VER_05 },
+        { 0xfc8, 0x100, RTL_GIGA_MAC::VER_04 },
+        { 0xfc8, 0x040, RTL_GIGA_MAC::VER_03 },
+        { 0xfc8, 0x008, RTL_GIGA_MAC::VER_02 },
+    };
+
+    auto xid = (regs.tx_config.value >> 20) & 0xfcf;
+
+    for (const auto& v : versions) {
+        if ((xid & v.mask) == v.val)
+            return v.version;
+    }
+
+    return RTL_GIGA_MAC::NONE;
+}
+
 static void found_rtl8168(pci_device& dev, bool is_8125) {
     // FIXME - is it definitely always BAR2? What does Linux do?
 
@@ -723,6 +849,13 @@ static void found_rtl8168(pci_device& dev, bool is_8125) {
 
     if (!reset_done) {
         print("found_rtl8168: card unresponsive, reset did not complete\n");
+        return;
+    }
+
+    auto ver = find_version(regs);
+
+    if (ver == RTL_GIGA_MAC::NONE) {
+        print("found_rtl8168: unable to identify card version\n");
         return;
     }
 
@@ -760,6 +893,7 @@ static void found_rtl8168(pci_device& dev, bool is_8125) {
     auto& c = *pc;
 
     c.is_8125 = is_8125;
+    c.ver = ver;
 
     if (!c.init()) {
         delete pc;
