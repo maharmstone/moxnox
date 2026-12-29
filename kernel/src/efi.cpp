@@ -17,6 +17,7 @@ import timer;
 import format;
 import kernel_time_page;
 import gnu_efi;
+import disable_interrupts;
 
 using namespace std;
 
@@ -117,7 +118,13 @@ export constexpr int64_t ymd_to_num(const chrono::year_month_day& d) noexcept {
 export void get_time_from_efi() {
     EFI_TIME now;
 
+    // disable preemption, to reduce the chance of GetTime timing out
+    disable_preempt();
+
     auto ret = (efi_status)GetTime(&now, nullptr);
+
+    enable_preempt();
+
     if (ret != efi_status::SUCCESS) {
         print("GetTime returned {}\n", ret);
         return;
