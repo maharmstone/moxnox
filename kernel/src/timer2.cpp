@@ -719,7 +719,7 @@ static void hwclock_thread() {
 
     int year;
     uint8_t month, day, hour, minute, second;
-    auto v = kernel_time_page.system_time_offset + kernel_time_page.system_time;
+    auto v = kernel_time_page.system_time_offset + (uint64_t)kernel_time_page.system_time;
 
     {
         auto secs = (v / 10000000) % 86400;
