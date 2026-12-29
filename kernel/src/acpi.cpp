@@ -47,6 +47,7 @@ export enum class acpi_device_resource_type {
     uart_serial_bus,
     csi2_serial_bus,
     pin_group,
+    pin_group_function,
 };
 
 export struct acpi_device_resource {
@@ -100,6 +101,10 @@ export struct acpi_device_resource_csi2_serial_bus : acpi_device_resource {
 
 export struct acpi_device_resource_pin_group : acpi_device_resource {
     ACPI_RESOURCE_PIN_GROUP pin_group;
+};
+
+export struct acpi_device_resource_pin_group_function : acpi_device_resource {
+    ACPI_RESOURCE_PIN_GROUP_FUNCTION pin_group_function;
 };
 
 export enum class acpi_status {
@@ -249,6 +254,8 @@ export span<char> do_format_arg(span<char> sp, string_view,
             return do_format_arg(sp, "", "csi2_serial_bus");
         case pin_group:
             return do_format_arg(sp, "", "pin_group");
+        case pin_group_function:
+            return do_format_arg(sp, "", "pin_group_function");
         default:
             return do_format_arg(sp, "", (unsigned int)arg);
     }
