@@ -1326,7 +1326,7 @@ ACPI_STATUS AcpiOsWritePciConfiguration(ACPI_PCI_ID* PciId, UINT32 Reg,
         if (PciId->Bus < p.start_bus_number || PciId->Bus > p.end_bus_number)
             continue;
 
-        auto va = (uint8_t*)p.address + ((PciId->Bus - p.start_bus_number) << 20 | (uint64_t)(PciId->Device << 15) | (uint64_t)(PciId->Function << 12)) + Reg;
+        auto va = (uint8_t*)p.address + ((uint64_t)(PciId->Bus - p.start_bus_number) << 20 | (uint64_t)(PciId->Device << 15) | (uint64_t)(PciId->Function << 12)) + Reg;
 
         if (Width == 8) {
             *(volatile uint8_t*)va = (uint8_t)Value;
