@@ -150,10 +150,12 @@ pl011_pipe::pl011_pipe(pipe& recv_pipe, pl011_out_pipe& send_pipe, uint64_t pa,
     // disable FIFOs
     UARTLCR_H &= ~PL011_UARTLCR_H_FEN;
 
-    auto div = 4 * base_clock / baud_rate;
+    if (base_clock != 0) {
+        auto div = 4 * base_clock / baud_rate;
 
-    UARTIBRD = (div >> 6) & 0xffff;
-    UARTFBRD = div & 0x3f;
+        UARTIBRD = (div >> 6) & 0xffff;
+        UARTFBRD = div & 0x3f;
+    }
 
     // set word length to 8 bits
     UARTLCR_H &= ~(PL011_UARTLCR_H_WLEN_MASK);
