@@ -194,7 +194,9 @@ struct rtl8168_regs {
     uint32_t rx_desc_addr_low;
     uint32_t rx_desc_addr_high;
     uint8_t tx_max_size;
-    uint8_t padding14[19];
+    uint8_t padding14[3];
+    uint32_t misc;
+    uint8_t padding15[12];
 } __attribute__((packed));
 
 static_assert(sizeof(rtl8168_regs) == 0x100);
@@ -301,6 +303,8 @@ static constexpr uint8_t PHY_BMCR = 0x0;
 static constexpr uint16_t PHY_BMCR_Reset = 0x8000;
 static constexpr uint16_t PHY_BMCR_ANE = 0x1000;
 static constexpr uint16_t PHY_BMCR_Restart_AN = 0x200;
+
+static constexpr uint32_t MISC_RXDV_GATED_EN = 1 << 19;
 
 enum class RTL_GIGA_MAC {
     VER_02,
@@ -688,6 +692,9 @@ bool rtl8168_netif::init() {
     }
 
     enable_interrupts();
+
+    if (ver >= RTL_GIGA_MAC::VER_40)
+        regs.misc &= ~MISC_RXDV_GATED_EN;
 
     regs.cmd = RTL_CMD_TX_ENABLE | RTL_CMD_RX_ENABLE;
 
