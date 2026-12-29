@@ -377,7 +377,7 @@ static nt_status query_directory_dirent(string_view name, tmpfs_inode& ino,
             }
 
             if constexpr (requires { T::FileId; })
-                fdi.FileId.QuadPart = ino.inode;
+                fdi.FileId.QuadPart = (int64_t)ino.inode;
         }
 
         // FIXME - EaSize should contain reparse tag code?
@@ -499,10 +499,10 @@ nt_status tmpfs_inode::do_fchown(span<const uint8_t> buffer,
         ctime = cur_time;
 
         if (!S_ISDIR(mode)) {
-            mode &= ~S_ISUID;
+            mode &= ~(uint32_t)S_ISUID;
 
             if (mode & S_IXGRP)
-                mode &= ~S_ISGID;
+                mode &= ~(uint32_t)S_ISGID;
         }
     }
 
@@ -1141,7 +1141,7 @@ nt_status tmpfs_inode::set_reparse_point_fifo() {
             return nt_status::INVALID_PARAMETER;
 
         inode_type = inode_type::fifo;
-        mode = (mode & ~S_IFREG) | S_IFIFO;
+        mode = (mode & ~(uint32_t)S_IFREG) | S_IFIFO;
     }
 
     return nt_status::SUCCESS;
