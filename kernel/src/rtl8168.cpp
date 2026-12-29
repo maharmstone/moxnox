@@ -6,6 +6,7 @@
 #include <mutex>
 #include <bit>
 #include <atomic>
+#include <optional>
 
 import nt;
 import format;
@@ -289,6 +290,8 @@ static const uint16_t TX_BUF_SIZE = 2048;
 
 static const uint8_t RTL_CFG9346_UNLOCK = 0xc0;
 static const uint8_t RTL_CFG9346_LOCK = 0x00;
+
+static constexpr uint8_t PHY_BMCR = 0x0;
 
 class rtl8168_netif : public netif {
 public:
@@ -640,6 +643,55 @@ bool rtl8168_netif::init() {
     return true;
 }
 
+static bool phy_write(volatile rtl8168_regs& regs, uint8_t addr, uint16_t data) {
+    regs.phy_access = 0x80000000 | ((uint32_t)addr << 16) | data;
+
+    // wait up to 100ms
+
+    for (unsigned int i = 0; i < 100; i++) {
+        if (!(regs.phy_access & 0x80000000))
+            return true;
+
+        msleep(1);
+    }
+
+    return false;
+}
+
+static optional<uint16_t> phy_read(volatile rtl8168_regs& regs, uint8_t addr) {
+    regs.phy_access = (uint32_t)addr << 16;
+
+    // wait up to 100 ms
+
+    for (unsigned int i = 0; i < 100; i++) {
+        if (regs.phy_access & 0x80000000)
+            return regs.phy_access & 0xffff;
+
+        msleep(1);
+    }
+
+    return nullopt;
+}
+
+static bool phy_bmcr_wait_for_reset(volatile rtl8168_regs& regs) {
+    regs.phy_access = PHY_BMCR << 16;
+
+    // wait up to 100 ms
+
+    for (unsigned int i = 0; i < 100; i++) {
+        if (regs.phy_access & 0x80000000) {
+            if (!(regs.phy_access & 0x8000))
+                return true;
+
+            regs.phy_access = PHY_BMCR << 16;
+        }
+
+        msleep(1);
+    }
+
+    return false;
+}
+
 static void found_rtl8168(pci_device& dev, bool is_8125) {
     // FIXME - is it definitely always BAR2? What does Linux do?
 
@@ -671,6 +723,25 @@ static void found_rtl8168(pci_device& dev, bool is_8125) {
 
     if (!reset_done) {
         print("found_rtl8168: card unresponsive, reset did not complete\n");
+        return;
+    }
+
+    // reset PHY
+
+    auto bmcr = phy_read(regs, PHY_BMCR);
+
+    if (!bmcr.has_value()) {
+        print("found_rtl8168: timed out while reading BMCR value\n");
+        return;
+    }
+
+    if (!phy_write(regs, PHY_BMCR, 0x8000 | *bmcr)) {
+        print("found_rtl8168: timed out while writing BMCR value\n");
+        return;
+    }
+
+    if (!phy_bmcr_wait_for_reset(regs)) {
+        print("found_rtl8168: card unresponsive, PHY reset did not complete\n");
         return;
     }
 
