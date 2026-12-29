@@ -2238,13 +2238,16 @@ static void send_dhcp_messages() {
         if (!ni)
             break;
 
-        if (status == dhcp_status::need_discover)
-            send_dhcp_discover(*ni);
-        else if (need_rebind)
-            do_dhcp_renewal(*ni, true);
-        else if (need_renewal)
-            do_dhcp_renewal(*ni, false);
-        else if (status == dhcp_status::done)
+        if (ni->link_up) {
+            if (status == dhcp_status::need_discover)
+                send_dhcp_discover(*ni);
+            else if (need_rebind)
+                do_dhcp_renewal(*ni, true);
+            else if (need_renewal)
+                do_dhcp_renewal(*ni, false);
+            else if (status == dhcp_status::done)
+                handle_dhcp_expiry(*ni);
+        } else if (!need_rebind && !need_renewal && status == dhcp_status::done)
             handle_dhcp_expiry(*ni);
 
         ni->release();
