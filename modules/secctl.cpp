@@ -15,8 +15,8 @@ export {
 
 constexpr char SECCTL_SOCKET_PATH[] = "/run/secctl";
 
-constexpr uid_t UID_NOBODY = -2;
-constexpr gid_t GID_NOBODY = -2;
+constexpr auto UID_NOBODY = (uid_t)-2;
+constexpr auto GID_NOBODY = (gid_t)-2;
 constexpr SID_IDENTIFIER_AUTHORITY SID_AUTH = { 0, 0, 0, 0, 0, 22 };
 
 constexpr LUID create_token_privilege = { 2, 0 };
