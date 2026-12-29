@@ -122,34 +122,6 @@ public:
     nt_status flush(bool go_readonly) override;
 };
 
-class console_chardev_wrapper : public chardev {
-public:
-    console_chardev_wrapper(chardev& c) : c(c) {
-        c.acquire();
-    }
-
-    ~console_chardev_wrapper() {
-        c.release();
-    }
-
-    nt_status read(span<const span<uint8_t>> v, uint64_t& read_bytes) override {
-        return c.read(v, read_bytes);
-    }
-
-    nt_status read_nonblock(span<const span<uint8_t>> v, uint64_t& read_bytes) override {
-        return c.read_nonblock(v, read_bytes);
-    }
-
-    nt_status write(span<const span<const uint8_t>> v, uint64_t& written_bytes) override;
-
-    nt_status write_nonblock(span<const span<const uint8_t>> v, uint64_t& written_bytes) override {
-        return c.write_nonblock(v, written_bytes);
-    }
-
-private:
-    chardev& c;
-};
-
 struct kmsg_buf_page {
     list_entry le;
     uint64_t pa;

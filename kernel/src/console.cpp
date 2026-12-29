@@ -3,12 +3,15 @@ module;
 
 #include <string_view>
 #include <array>
+#include <span>
 #include <stdint.h>
 
 export module console;
 
+import nt;
 import object_ref;
 import loaderblock;
+import chardev;
 
 using namespace std;
 
@@ -28,6 +31,33 @@ export enum class console_type {
     boot_framebuffer,
     other_framebuffer,
     other
+};
+
+export class console_chardev_wrapper : public chardev {
+public:
+    console_chardev_wrapper(chardev& c) : c(c) {
+        c.acquire();
+    }
+
+    ~console_chardev_wrapper() {
+        c.release();
+    }
+
+    nt_status read(span<const span<uint8_t>> v, uint64_t& read_bytes) override {
+        return c.read(v, read_bytes);
+    }
+
+    nt_status read_nonblock(span<const span<uint8_t>> v, uint64_t& read_bytes) override {
+        return c.read_nonblock(v, read_bytes);
+    }
+
+    nt_status write(span<const span<const uint8_t>> v, uint64_t& written_bytes) override;
+
+    nt_status write_nonblock(span<const span<const uint8_t>> v, uint64_t& written_bytes) override {
+        return c.write_nonblock(v, written_bytes);
+    }
+
+    chardev& c;
 };
 
 export enum console_type console_type;

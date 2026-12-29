@@ -5037,17 +5037,24 @@ NTSTATUS NtClose(HANDLE handle) {
 }
 
 object_ref create_init_process() {
-    auto& p = static_cast<chardev&>(console_chardev.get());
-
-    p.acquire();
-
-    object_ref initin;
-    object_ref initout{p};
+    object_ref initin, initout;
 
     if (console_type == console_type::other) {
+        auto& wrapper = static_cast<console_chardev_wrapper&>(console_chardev.get());
+        auto& p = wrapper.c;
+
+        p.acquire();
+        initout = object_ref{p};
+
         p.acquire();
         initin = object_ref{p};
     } else {
+        auto& p = static_cast<chardev&>(console_chardev.get());
+
+        p.acquire();
+
+        initout = object_ref{p};
+
         auto status = open_object("null", initin);
         if (!success(status))
             bsod_format("Error {} opening /dev/null", status);
