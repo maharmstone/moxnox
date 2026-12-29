@@ -2408,7 +2408,7 @@ static nt_status update_dev_item_bytes_used(btrfs_filesystem& fs, uint64_t devid
 
     auto& di = *(btrfs_dev_item*)data.data();
 
-    di.bytes_used += delta;
+    di.bytes_used += (uint64_t)delta;
 
     if (!fs.cache.write(span(p.data[0], fs.sb->nodesize), th.bytenr)) // FIXME - return status
         return nt_status::INTERNAL_ERROR;
@@ -5082,8 +5082,8 @@ static NTSTATUS query_directory_dirent(btrfs_filesystem& fs, root& r, const btrf
         if (ino) {
             fdi.CreationTime.QuadPart = unix_to_win_time(ino->ii.otime);
             fdi.LastAccessTime.QuadPart = unix_to_win_time(ino->ii.atime);
-            fdi.LastWriteTime.QuadPart = ino->mtime;
-            fdi.ChangeTime.QuadPart = ino->ctime;
+            fdi.LastWriteTime.QuadPart = (int64_t)ino->mtime;
+            fdi.ChangeTime.QuadPart = (int64_t)ino->ctime;
             fdi.EndOfFile.QuadPart = (int64_t)ino->file_size;
 
             ino->release();
@@ -5169,7 +5169,7 @@ static NTSTATUS query_directory_dirent(btrfs_filesystem& fs, root& r, const btrf
 
         if constexpr (requires { T::FileId; }) {
             if (k.type == key_type::INODE_ITEM)
-                fdi.FileId.QuadPart = k.objectid;
+                fdi.FileId.QuadPart = (int64_t)k.objectid;
             else
                 fdi.FileId.QuadPart = BTRFS_FIRST_FREE_OBJECTID;
         }
@@ -6304,7 +6304,7 @@ static nt_status flush_new_chunk(btrfs_filesystem& fs, chunk& c) {
     for (uint16_t i = 0; i < c.ci.num_stripes; i++) {
         auto& s = c.ci.stripe[i];
 
-        status = update_dev_item_bytes_used(fs, s.devid, c.ci.length);
+        status = update_dev_item_bytes_used(fs, s.devid, (int64_t)c.ci.length);
         if (!success(status))
             return status;
     }
@@ -6779,10 +6779,10 @@ nt_status btrfs_inode::do_fchown(span<const uint8_t> buffer,
             ii.sequence++;
 
             if (!S_ISDIR(ii.mode)) {
-                ii.mode &= ~S_ISUID;
+                ii.mode &= ~(uint32_t)S_ISUID;
 
                 if (ii.mode & S_IXGRP)
-                    ii.mode &= ~S_ISGID;
+                    ii.mode &= ~(uint32_t)S_ISGID;
             }
         }
 
@@ -6917,12 +6917,12 @@ nt_status btrfs_inode::set_basic_information(span<const uint8_t> buffer,
             ii.atime = win_to_unix_time(fbi.LastAccessTime.QuadPart);
 
         if (fbi.LastWriteTime.QuadPart != 0) {
-            mtime = fbi.LastWriteTime.QuadPart;
+            mtime = (uint64_t)fbi.LastWriteTime.QuadPart;
             ii.mtime = system_time_to_btrfs_time(mtime);
         }
 
         if (fbi.ChangeTime.QuadPart != 0) {
-            ctime = fbi.ChangeTime.QuadPart;
+            ctime = (uint64_t)fbi.ChangeTime.QuadPart;
             ii.ctime = system_time_to_btrfs_time(ctime);
         }
 
@@ -7343,8 +7343,8 @@ nt_status btrfs_inode::query_basic_information(span<uint8_t> buffer,
 
         fbi.CreationTime.QuadPart = unix_to_win_time(ii.otime);
         fbi.LastAccessTime.QuadPart = unix_to_win_time(ii.atime);
-        fbi.LastWriteTime.QuadPart = mtime;
-        fbi.ChangeTime.QuadPart = ctime;
+        fbi.LastWriteTime.QuadPart = (int64_t)mtime;
+        fbi.ChangeTime.QuadPart = (int64_t)ctime;
 
         switch (inode_type) {
             case inode_type::directory:
@@ -8264,7 +8264,7 @@ nt_status btrfs_inode::set_reparse_point_symlink(span<const uint8_t> inbuf,
 
             // FIXME - change perms to 777?
 
-            ii.mode &= ~S_IFREG;
+            ii.mode &= ~(uint32_t)S_IFREG;
             ii.mode |= S_IFLNK;
 
             file_size = ii.size = ii.nbytes = u8sv.size();
@@ -8328,7 +8328,7 @@ nt_status btrfs_inode::set_reparse_point_fifo(dentry& dentry) {
 
             inode_type = inode_type::fifo;
 
-            ii.mode &= ~S_IFREG;
+            ii.mode &= ~(uint32_t)S_IFREG;
             ii.mode |= S_IFIFO;
         }
 
@@ -8468,8 +8468,8 @@ nt_status btrfs_inode::query_lx_information(span<uint8_t> buffer,
         fsli.FileId.QuadPart = (int64_t)tree.key;
         fsli.CreationTime.QuadPart = unix_to_win_time(ii.otime);
         fsli.LastAccessTime.QuadPart = unix_to_win_time(ii.atime);
-        fsli.LastWriteTime.QuadPart = mtime;
-        fsli.ChangeTime.QuadPart = ctime;
+        fsli.LastWriteTime.QuadPart = (int64_t)mtime;
+        fsli.ChangeTime.QuadPart = (int64_t)ctime;
         fsli.AllocationSize.QuadPart = (int64_t)ii.nbytes;
         fsli.EndOfFile.QuadPart = (int64_t)file_size;
         fsli.NumberOfLinks = ii.nlink;
