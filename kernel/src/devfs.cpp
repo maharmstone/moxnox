@@ -209,7 +209,7 @@ static nt_status query_directory_dirent(string_view name, bool is_dir,
         fdi.FileAttributes = is_dir ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_DEVICE;
 
         if constexpr (requires { T::FileId; })
-            fdi.FileId.QuadPart = inode;
+            fdi.FileId.QuadPart = (int64_t)inode;
 
         if constexpr (requires { T::EaSize; })
             fdi.EaSize = 0;
