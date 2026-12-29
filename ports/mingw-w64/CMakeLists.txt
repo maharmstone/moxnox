@@ -38,7 +38,7 @@ target_include_directories(ucrtbase_static PRIVATE ${CMAKE_CURRENT_BINARY_DIR} r
 
 target_compile_definitions(ucrtbase_static PRIVATE -D_CRTIMP= -D_WIN32 -D_WIN64)
 target_compile_options(ucrtbase_static PRIVATE -fno-builtin -fno-stack-protector)
-target_compile_options(ucrtbase_static PRIVATE -Wno-include-next-absolute-path)
+target_compile_options(ucrtbase_static PRIVATE -Wno-include-next-absolute-path $<$<CXX_COMPILER_ID:Clang>:-Wno-pragma-pack>)
 
 ###
 
@@ -123,7 +123,7 @@ add_library(mingw32 STATIC
 
 target_compile_definitions(mingw32 PRIVATE -D_CRTIMP= -D_UCRT -D_CRTBLD -D_WIN32 -D_WIN64 -D__MINGW32__)
 target_include_directories(mingw32 PRIVATE ${CMAKE_CURRENT_BINARY_DIR} repo/mingw-w64-headers/crt repo/mingw-w64-crt/include repo/mingw-w64-headers/include)
-target_compile_options(mingw32 PRIVATE ${USERSPACE_CFLAGS} -fno-stack-protector $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti -fno-exceptions>)
+target_compile_options(mingw32 PRIVATE ${USERSPACE_CFLAGS} -fno-stack-protector $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti -fno-exceptions> $<$<CXX_COMPILER_ID:Clang>:-Wno-pragma-pack>)
 target_link_libraries(mingw32 PRIVATE nt_mod ntdll_mod pe)
 
 ###
