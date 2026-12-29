@@ -175,7 +175,12 @@ struct rtl8168_regs {
     };
     uint32_t wakeup_frame2[4];
     uint32_t wakeup_frame3[4];
-    uint32_t wakeup_frame4[4];
+    uint32_t wakeup_frame4a;
+    union {
+        uint32_t wakeup_frame4b;
+        uint32_t gphy_ocp;
+    };
+    uint32_t wakeup_frame4c[2];
     uint16_t wakeup_frame0_crc;
     uint16_t wakeup_frame1_crc;
     uint16_t wakeup_frame2_crc;
@@ -694,50 +699,102 @@ bool rtl8168_netif::init() {
     return true;
 }
 
-static bool phy_write(volatile rtl8168_regs& regs, uint8_t addr, uint16_t data) {
-    regs.phy_access = 0x80000000 | ((uint32_t)addr << 16) | data;
+static bool phy_write(volatile rtl8168_regs& regs, RTL_GIGA_MAC ver,
+                      uint8_t addr, uint16_t data) {
+    if (ver >= RTL_GIGA_MAC::VER_40) {
+        auto ocp_addr = 0xa400 + (2 * addr);
 
-    // wait up to 100ms
+        regs.gphy_ocp = 0x80000000 | ((uint32_t)ocp_addr << 15) | data;
 
-    for (unsigned int i = 0; i < 100; i++) {
-        if (!(regs.phy_access & 0x80000000))
-            return true;
+        // wait up to 100ms
 
-        msleep(1);
+        for (unsigned int i = 0; i < 100; i++) {
+            if (!(regs.gphy_ocp & 0x80000000))
+                return true;
+
+            msleep(1);
+        }
+    } else {
+        regs.phy_access = 0x80000000 | ((uint32_t)addr << 16) | data;
+
+        // wait up to 100ms
+
+        for (unsigned int i = 0; i < 100; i++) {
+            if (!(regs.phy_access & 0x80000000))
+                return true;
+
+            msleep(1);
+        }
     }
 
     return false;
 }
 
-static optional<uint16_t> phy_read(volatile rtl8168_regs& regs, uint8_t addr) {
-    regs.phy_access = (uint32_t)addr << 16;
+static optional<uint16_t> phy_read(volatile rtl8168_regs& regs, RTL_GIGA_MAC ver,
+                                   uint8_t addr) {
+    if (ver >= RTL_GIGA_MAC::VER_40) {
+        auto ocp_addr = 0xa400 + (2 * addr);
 
-    // wait up to 100 ms
+        regs.gphy_ocp = (uint32_t)ocp_addr << 15;
 
-    for (unsigned int i = 0; i < 100; i++) {
-        if (regs.phy_access & 0x80000000)
-            return regs.phy_access & 0xffff;
+        // wait up to 100 ms
 
-        msleep(1);
+        for (unsigned int i = 0; i < 100; i++) {
+            if (regs.gphy_ocp & 0x80000000)
+                return regs.gphy_ocp & 0xffff;
+
+            msleep(1);
+        }
+    } else {
+        regs.phy_access = (uint32_t)addr << 16;
+
+        // wait up to 100 ms
+
+        for (unsigned int i = 0; i < 100; i++) {
+            if (regs.phy_access & 0x80000000)
+                return regs.phy_access & 0xffff;
+
+            msleep(1);
+        }
     }
 
     return nullopt;
 }
 
-static bool phy_bmcr_wait_for_reset(volatile rtl8168_regs& regs) {
-    regs.phy_access = PHY_BMCR << 16;
+static bool phy_bmcr_wait_for_reset(volatile rtl8168_regs& regs,
+                                    RTL_GIGA_MAC ver) {
+    if (ver >= RTL_GIGA_MAC::VER_40) {
+        auto ocp_addr = 0xa400 + (2 * PHY_BMCR);
 
-    // wait up to 100 ms
+        regs.gphy_ocp = (uint32_t)ocp_addr << 15;
 
-    for (unsigned int i = 0; i < 100; i++) {
-        if (regs.phy_access & 0x80000000) {
-            if (!(regs.phy_access & 0x8000))
-                return true;
+        // wait up to 100 ms
 
-            regs.phy_access = PHY_BMCR << 16;
+        for (unsigned int i = 0; i < 100; i++) {
+            if (regs.gphy_ocp & 0x80000000) {
+                if (!(regs.gphy_ocp & 0x8000))
+                    return true;
+
+                regs.gphy_ocp = (uint32_t)ocp_addr << 15;
+            }
+
+            msleep(1);
         }
+    } else {
+        regs.phy_access = PHY_BMCR << 16;
 
-        msleep(1);
+        // wait up to 100 ms
+
+        for (unsigned int i = 0; i < 100; i++) {
+            if (regs.phy_access & 0x80000000) {
+                if (!(regs.phy_access & 0x8000))
+                    return true;
+
+                regs.phy_access = PHY_BMCR << 16;
+            }
+
+            msleep(1);
+        }
     }
 
     return false;
@@ -861,19 +918,19 @@ static void found_rtl8168(pci_device& dev, bool is_8125) {
 
     // reset PHY
 
-    auto bmcr = phy_read(regs, PHY_BMCR);
+    auto bmcr = phy_read(regs, ver, PHY_BMCR);
 
     if (!bmcr.has_value()) {
         print("found_rtl8168: timed out while reading BMCR value\n");
         return;
     }
 
-    if (!phy_write(regs, PHY_BMCR, 0x8000 | *bmcr)) {
+    if (!phy_write(regs, ver, PHY_BMCR, 0x8000 | *bmcr)) {
         print("found_rtl8168: timed out while writing BMCR value\n");
         return;
     }
 
-    if (!phy_bmcr_wait_for_reset(regs)) {
+    if (!phy_bmcr_wait_for_reset(regs, ver)) {
         print("found_rtl8168: card unresponsive, PHY reset did not complete\n");
         return;
     }
