@@ -2146,7 +2146,7 @@ static void send_router_solicitations() {
             for (auto le = netif_list.next; le != &netif_list; le = le->next) {
                 auto& ni2 = containing_record<netif>(le);
 
-                if (!ni2.rs_needed || ni2.rs_visited)
+                if (!ni2.rs_needed || ni2.rs_visited || !ni2.link_up)
                     continue;
 
                 ni2.rs_visited = true;
