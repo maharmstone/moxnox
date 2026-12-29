@@ -3544,10 +3544,10 @@ static nt_status query_information_non_inode_basic(file& f, span<uint8_t> buffer
             fbi.LastWriteTime.QuadPart = 0;
             fbi.ChangeTime.QuadPart = 0;
         } else {
-            fbi.CreationTime.QuadPart = f.ino.name->creation_time;
-            fbi.LastAccessTime.QuadPart = f.ino.name->creation_time;
-            fbi.LastWriteTime.QuadPart = f.ino.name->creation_time;
-            fbi.ChangeTime.QuadPart = f.ino.name->creation_time;
+            fbi.CreationTime.QuadPart = (int64_t)f.ino.name->creation_time;
+            fbi.LastAccessTime.QuadPart = (int64_t)f.ino.name->creation_time;
+            fbi.LastWriteTime.QuadPart = (int64_t)f.ino.name->creation_time;
+            fbi.ChangeTime.QuadPart = (int64_t)f.ino.name->creation_time;
         }
     }
 
