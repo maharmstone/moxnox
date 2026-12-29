@@ -476,7 +476,18 @@ static ACPI_STATUS find_device_resources_cb(ACPI_RESOURCE* res, void* ctx) {
             break;
         }
 
-        // FIXME - ACPI_RESOURCE_TYPE_FIXED_DMA
+        case ACPI_RESOURCE_TYPE_FIXED_DMA: {
+            auto r = new acpi_device_resource_fixed_dma;
+            if (!r) {
+                print("out of memory\n");
+                return AE_OK;
+            }
+
+            r->type = acpi_device_resource_type::fixed_dma;
+            memcpy(&r->fixed_dma, &res->Data.FixedDma, sizeof(ACPI_RESOURCE_FIXED_DMA));
+            insert_tail_list(d.resources, r->le);
+            break;
+        }
 
         case ACPI_RESOURCE_TYPE_SERIAL_BUS: {
             switch (res->Data.CommonSerialBus.Type) {

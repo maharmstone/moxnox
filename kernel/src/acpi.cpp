@@ -48,6 +48,7 @@ export enum class acpi_device_resource_type {
     csi2_serial_bus,
     pin_group,
     pin_group_function,
+    fixed_dma,
 };
 
 export struct acpi_device_resource {
@@ -105,6 +106,10 @@ export struct acpi_device_resource_pin_group : acpi_device_resource {
 
 export struct acpi_device_resource_pin_group_function : acpi_device_resource {
     ACPI_RESOURCE_PIN_GROUP_FUNCTION pin_group_function;
+};
+
+export struct acpi_device_resource_fixed_dma : acpi_device_resource {
+    ACPI_RESOURCE_FIXED_DMA fixed_dma;
 };
 
 export enum class acpi_status {
@@ -256,6 +261,8 @@ export span<char> do_format_arg(span<char> sp, string_view,
             return do_format_arg(sp, "", "pin_group");
         case pin_group_function:
             return do_format_arg(sp, "", "pin_group_function");
+        case fixed_dma:
+            return do_format_arg(sp, "", "fixed_dma");
         default:
             return do_format_arg(sp, "", (unsigned int)arg);
     }
