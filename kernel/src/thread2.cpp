@@ -49,6 +49,7 @@ using std::swap;
 using std::memory_order;
 using std::numeric_limits;
 using std::optional;
+using std::unique_ptr;
 
 static const int LAST_SIG = SIGTTOU;
 
@@ -975,6 +976,9 @@ NTSTATUS NtQueueApcThread(HANDLE thread_handle, PS_APC_ROUTINE apc_routine,
 static nt_status do_poll(span<const uint8_t> buffer) {
     nt_status status;
     uint32_t bytes_read, bytes_written;
+    unique_ptr<mn_poll_entry[]> entries;
+    unique_ptr<object*[]> objs;
+    unique_ptr<uint8_t[]> mwbbuf;
 
     auto& t = *get_current_thread();
 
@@ -1025,26 +1029,23 @@ static nt_status do_poll(span<const uint8_t> buffer) {
     if (!p.fds || p.nfds > PAGE_SIZE / sizeof(mn_poll_entry))
         return nt_status::INVALID_PARAMETER;
 
-    auto entries = (mn_poll_entry*)malloc(sizeof(mn_poll_entry) * p.nfds);
+    entries.reset(new mn_poll_entry[p.nfds]);
     if (!entries) {
-        print("malloc failed\n");
+        print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;
     }
 
-    status = t.proc->read_vm(p.fds, entries, (uint32_t)(sizeof(mn_poll_entry) * p.nfds),
+    status = t.proc->read_vm(p.fds, entries.get(),
+                             (uint32_t)(sizeof(mn_poll_entry) * p.nfds),
                              &bytes_read);
-    if (!success(status)) {
-        free(entries);
+    if (!success(status))
         return status;
-    } else if (bytes_read != sizeof(mn_poll_entry) * p.nfds) {
-        free(entries);
+    else if (bytes_read != sizeof(mn_poll_entry) * p.nfds)
         return nt_status::NO_MEMORY;
-    }
 
-    auto objs = (object**)malloc(sizeof(object*) * p.nfds);
+    objs.reset(new object*[p.nfds]);
     if (!objs) {
-        print("malloc failed\n");
-        free(entries);
+        print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;
     }
 
@@ -1092,19 +1093,13 @@ static nt_status do_poll(span<const uint8_t> buffer) {
                 object_release(*objs[i]);
         }
 
-        free(objs);
-
-        status = t.proc->write_vm(p.fds, entries, (uint32_t)(sizeof(mn_poll_entry) * p.nfds),
+        status = t.proc->write_vm(p.fds, entries.get(),
+                                  (uint32_t)(sizeof(mn_poll_entry) * p.nfds),
                                   &bytes_written);
-        if (!success(status)) {
-            free(entries);
+        if (!success(status))
             return status;
-        } else if (bytes_written != sizeof(mn_poll_entry) * p.nfds) {
-            free(entries);
+        else if (bytes_written != sizeof(mn_poll_entry) * p.nfds)
             return nt_status::NO_MEMORY;
-        }
-
-        free(entries);
 
         return nt_status::SUCCESS;
     }
@@ -1118,9 +1113,6 @@ static nt_status do_poll(span<const uint8_t> buffer) {
             timeout = p.timeout;
 
         auto ret = wait_no_object(true, timeout);
-
-        free(objs);
-        free(entries);
 
         return ret;
     }
@@ -1137,9 +1129,6 @@ static nt_status do_poll(span<const uint8_t> buffer) {
                 object_release(*objs[i]);
         }
 
-        free(objs);
-        free(entries);
-
         return nt_status::THREAD_IS_TERMINATING;
     }
 
@@ -1152,9 +1141,6 @@ static nt_status do_poll(span<const uint8_t> buffer) {
             if (objs[i])
                 object_release(*objs[i]);
         }
-
-        free(objs);
-        free(entries);
 
         return nt_status::ALERTED;
     }
@@ -1175,9 +1161,6 @@ static nt_status do_poll(span<const uint8_t> buffer) {
                 if (objs[i])
                     object_release(*objs[i]);
             }
-
-            free(objs);
-            free(entries);
 
             return nt_status::USER_APC;
         }
@@ -1234,19 +1217,12 @@ static nt_status do_poll(span<const uint8_t> buffer) {
                     object_release(*objs[j]);
             }
 
-            free(objs);
-
             status = t.proc->write_vm(&p.fds[i], &entries[i], (uint32_t)sizeof(mn_poll_entry),
                                       &bytes_written);
-            if (!success(status)) {
-                free(entries);
+            if (!success(status))
                 return status;
-            } else if (bytes_written != sizeof(mn_poll_entry)) {
-                free(entries);
+            else if (bytes_written != sizeof(mn_poll_entry))
                 return nt_status::NO_MEMORY;
-            }
-
-            free(entries);
 
             return nt_status::SUCCESS;
         }
@@ -1261,17 +1237,14 @@ static nt_status do_poll(span<const uint8_t> buffer) {
                 object_release(*objs[i]);
         }
 
-        free(objs);
-        free(entries);
-
         return nt_status::TIMEOUT;
     }
 
     // do actual waiting
 
     size_t mwb_size = offsetof(multiple_wait_block, entries) + (total_non_zero * sizeof(waiter_object_multiple));
-    auto mwb = (multiple_wait_block*)malloc(mwb_size);
-    if (!mwb) {
+    mwbbuf.reset(new uint8_t[mwb_size]);
+    if (!mwbbuf) {
         release_sync_lock();
         enable_interrupts();
 
@@ -1280,14 +1253,14 @@ static nt_status do_poll(span<const uint8_t> buffer) {
                 object_release(*objs[i]);
         }
 
-        free(objs);
-        free(entries);
         return nt_status::INSUFFICIENT_RESOURCES;
     }
 
-    mwb->t = &t;
-    mwb->left = 1;
-    mwb->num_entries = (unsigned int)total_non_zero;
+    auto& mwb = *(multiple_wait_block*)mwbbuf.get();
+
+    mwb.t = &t;
+    mwb.left = 1;
+    mwb.num_entries = (unsigned int)total_non_zero;
 
     size_t j = 0;
     for (size_t i = 0; i < p.nfds; i++) {
@@ -1295,7 +1268,7 @@ static nt_status do_poll(span<const uint8_t> buffer) {
             continue;
 
         auto& so = object_get_sync_object(*objs[i]);
-        auto ent = new (&mwb->entries[j]) waiter_object_multiple;
+        auto ent = new (&mwb.entries[j]) waiter_object_multiple;
 
         ent->wait_type = WAIT_TYPE_HANGUP;
 
@@ -1309,11 +1282,11 @@ static nt_status do_poll(span<const uint8_t> buffer) {
 
         insert_tail_list(so.waiters, ent->wait_le);
 
-        ent->block = mwb;
+        ent->block = &mwb;
         j++;
     }
 
-    t.multwait = mwb;
+    t.multwait = &mwb;
 
     auto& cb = *get_cpu_block();
 
@@ -1351,24 +1324,17 @@ static nt_status do_poll(span<const uint8_t> buffer) {
         lock_guard lock(t.apc_lock);
 
         if (!is_list_empty(t.pending_apcs)) {
-            free(mwb);
-
             for (size_t i = 0; i < p.nfds; i++) {
                 if (objs[i])
                     object_release(*objs[i]);
             }
 
-            free(objs);
-            free(entries);
-
             return nt_status::USER_APC;
         }
     }
 
-    unsigned int index, raw_index = mwb->index;
-    wait_type_t wait_type = mwb->wait_type;
-
-    free(mwb);
+    unsigned int index, raw_index = mwb.index;
+    wait_type_t wait_type = mwb.wait_type;
 
     if (total_non_zero == p.nfds)
         index = raw_index;
@@ -1409,9 +1375,6 @@ static nt_status do_poll(span<const uint8_t> buffer) {
                 object_release(*objs[i]);
         }
 
-        free(objs);
-        free(entries);
-
         return status;
     }
 
@@ -1433,19 +1396,12 @@ static nt_status do_poll(span<const uint8_t> buffer) {
             object_release(*objs[i]);
     }
 
-    free(objs);
-
     status = t.proc->write_vm(&p.fds[index], &entries[index],
                               (uint32_t)sizeof(mn_poll_entry), &bytes_written);
-    if (!success(status)) {
-        free(entries);
+    if (!success(status))
         return status;
-    } else if (bytes_written != sizeof(mn_poll_entry)) {
-        free(entries);
+    else if (bytes_written != sizeof(mn_poll_entry))
         return nt_status::NO_MEMORY;
-    }
-
-    free(entries);
 
     return nt_status::SUCCESS;
 }
