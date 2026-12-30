@@ -1355,7 +1355,7 @@
 #define HAVE_GETPAGESIZE 1
 
 /* Define to 1 if you have the 'getpass' function. */
-/* #undef HAVE_GETPASS */
+#define HAVE_GETPASS 1
 
 /* Define to 1 if you have the `getprogname' function. */
 #define HAVE_GETPROGNAME 1

@@ -338,3 +338,4 @@ getlocalename_l
 insque
 remque
 tcgetsid
+getpass
