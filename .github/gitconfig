@@ -227,3 +227,5 @@
 	insteadOf = https://github.com/nlohmann/json
 [url "https://git.burntcomma.com/moxnox/cc-rs"]
 	insteadOf = https://github.com/rust-lang/cc-rs
+[url "https://git.burntcomma.com/moxnox/screen"]
+	insteadOf = git://git.savannah.gnu.org/screen.git

@@ -67,6 +67,7 @@
     "readline": ["ncurses"],
     "ripgrep": ["rust"],
     "rust": ["curl", "libgit2", "libssh2", "llhttp", "nghttp2", "openssl", "pcre2", "sqlite", "zlib", "zstd"],
+    "screen": ["ncurses"],
     "sed": ["gnulib"],
     "sqlite": ["readline", "zlib"],
     "tar": ["gnulib", "libiconv"],

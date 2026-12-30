@@ -1,0 +1,235 @@
+--- resize.c
++++ resize.c
+@@ -61,7 +61,7 @@
+ extern const int Z0width, Z1width;
+ extern int captionalways;
+ 
+-#if defined(TIOCGWINSZ) || defined(TIOCSWINSZ)
++#if defined(TIOCGWINSZ) || defined(TIOCSWINSZ) || defined(HAVE_TCGETWINSIZE)
+ struct winsize glwz;
+ #endif
+ 
+@@ -99,8 +99,12 @@
+       debug("CheckScreenSize: No display -> no check.\n");
+       return;
+     }
+-#ifdef TIOCGWINSZ
++#if defined(TIOCGWINSZ) || defined(HAVE_TCGETWINSIZE)
++# ifdef HAVE_TCGETWINSIZE
++  if (tcgetwinsize(D_userfd, &glwz) != 0)
++# else
+   if (ioctl(D_userfd, TIOCGWINSZ, (char *)&glwz) != 0)
++# endif
+     {
+       debug2("CheckScreenSize: ioctl(%d, TIOCGWINSZ) errno %d\n", D_userfd, errno);
+       wi = D_CO;
+@@ -982,14 +986,18 @@
+   p->w_bot = he - 1;
+ 
+   /* signal new size to window */
+-#ifdef TIOCSWINSZ
++#if defined(TIOCSWINSZ) || defined(HAVE_TCGETWINSIZE)
+   if (wi && (p->w_width != wi || p->w_height != he)
+       && p->w_width != 0 && p->w_height != 0 && p->w_ptyfd >= 0 && p->w_pid)
+     {
+       glwz.ws_col = wi;
+       glwz.ws_row = he;
+       debug("Setting pty winsize.\n");
++# ifdef HAVE_TCGETWINSIZE
++      if (tcsetwinsize(p->w_ptyfd, &glwz))
++# else
+       if (ioctl(p->w_ptyfd, TIOCSWINSZ, (char *)&glwz))
++# endif
+ 	debug2("SetPtySize: errno %d (fd:%d)\n", errno, p->w_ptyfd);
+     }
+ #endif /* TIOCSWINSZ */
+--- display.c
++++ display.c
+@@ -98,7 +98,7 @@
+ 
+ #ifdef BLANKER_PRG
+ extern int pty_preopen;
+-#if defined(TIOCSWINSZ) || defined(TIOCGWINSZ)
++#if defined(TIOCSWINSZ) || defined(TIOCGWINSZ) || defined(HAVE_TCGETWINSIZE)
+ extern struct winsize glwz;
+ #endif
+ extern char **NewEnv;
+@@ -3962,7 +3962,7 @@
+   int slave = -1;
+   int ptype = 0;
+   char termname[MAXTERMLEN + 6];
+-#ifndef TIOCSWINSZ
++#if !defined(TIOCSWINSZ) && !defined(HAVE_TCGETWINSIZE)
+   char libuf[20], cobuf[20];
+ #endif
+   char **np;
+@@ -4052,10 +4052,14 @@
+       np = NewEnv + 3;
+       *np++ = NewEnv[0];
+       *np++ = termname;
+-#ifdef TIOCSWINSZ
++#if defined(TIOCSWINSZ) || defined(HAVE_TCGETWINSIZE)
+       glwz.ws_col = D_width;
+       glwz.ws_row = D_height;
++# ifdef HAVE_TCGETWINSIZE
++      (void)tcsetwinsize(0, &glwz);
++# else
+       (void)ioctl(0, TIOCSWINSZ, (char *)&glwz);
++# endif
+ #else
+       /* Always turn off nonblocking mode */
+       (void)fcntl(0, F_SETFL, 0);
+--- window.c
++++ window.c
+@@ -70,7 +70,7 @@
+ extern char *zmodem_recvcmd;
+ #endif
+ 
+-#if defined(TIOCSWINSZ) || defined(TIOCGWINSZ)
++#if defined(TIOCSWINSZ) || defined(TIOCGWINSZ) || defined(HAVE_TCGETWINSIZE)
+ extern struct winsize glwz;
+ #endif
+ 
+@@ -1215,7 +1215,7 @@
+   char ebuf[20];
+   char shellbuf[7 + MAXPATHLEN];
+   char *proc;
+-#ifndef TIOCSWINSZ
++#if !defined(TIOCSWINSZ) && !defined(HAVE_TCGETWINSIZE)
+   char libuf[20], cobuf[20];
+ #endif
+   int newfd;
+@@ -1416,15 +1416,19 @@
+ 	    }
+ #endif
+ 	  SetTTY(newfd, modep);
+-#ifdef TIOCSWINSZ
++#if defined(TIOCSWINSZ) || defined(HAVE_TCGETWINSIZE)
+ 	  glwz.ws_col = w;
+ 	  glwz.ws_row = h;
++# ifdef HAVE_TCGETWINSIZE
++	  (void) tcsetwinsize(newfd, &glwz);
++# else
+ 	  (void) ioctl(newfd, TIOCSWINSZ, (char *)&glwz);
++# endif
+ #endif
+ 	  /* Always turn off nonblocking mode */
+ 	  (void)fcntl(newfd, F_SETFL, 0);
+ 	}
+-#ifndef TIOCSWINSZ
++#if !defined(TIOCSWINSZ) && !defined(HAVE_TCGETWINSIZE)
+       sprintf(libuf, "LINES=%d", h);
+       sprintf(cobuf, "COLUMNS=%d", w);
+       NewEnv[5] = libuf;
+--- screen.c
++++ screen.c
+@@ -309,6 +309,7 @@
+   if (!ppp && !(ppp = getpwnam(name)))
+     return NULL;
+ 
++#ifndef __moxnox__
+   /* Do password sanity check..., allow ##user for SUN_C2 security */
+ #ifdef SHADOWPW
+ pw_try_again:
+@@ -345,6 +346,7 @@
+   if (ppp->pw_passwd && strlen(ppp->pw_passwd) == 13 + 11)
+     ppp->pw_passwd[13] = 0;	/* beware of linux's long passwords */
+ #endif
++#endif /* __moxnox__ */
+ 
+   return ppp;
+ }
+@@ -2057,7 +2059,7 @@
+   *np++ = stybuf;	   /* NewEnv[0] */
+   *np++ = Term;        /* NewEnv[1] */
+   np++;		           /* room for SHELL */
+-#ifdef TIOCSWINSZ
++#if defined(TIOCSWINSZ) || defined(HAVE_TCGETWINSIZE)
+   np += 2;	/* room for TERMCAP and WINDOW */
+ #else
+   np += 4;	/* room for TERMCAP WINDOW LINES COLUMNS */
+--- misc.c
++++ misc.c
+@@ -356,7 +356,7 @@
+ 		int maxfd, i, ret, z;
+ 
+ 		i = 3; /* skip stdin, stdout and stderr */
+-		maxfd = getdtablesize();
++		maxfd = (int)sysconf(_SC_OPEN_MAX);
+ 
+ 		while (i < maxfd) {
+ 			memset(pfd, 0, sizeof(pfd));
+--- attacher.c
++++ attacher.c
+@@ -884,6 +884,9 @@
+   char *tty_name;
+ #endif
+   char *pass = 0, mypass[16 + 1], salt[3];
++#ifdef __moxnox__
++  static char *lockpass;
++#endif
+   int using_pam = 1;
+ 
+ #ifdef USE_PAM
+@@ -891,7 +894,11 @@
+     {
+ #endif
+   using_pam = 0;
++#ifdef __moxnox__
++  pass = lockpass;
++#else
+   pass = ppp->pw_passwd;
++#endif
+   if (pass == 0 || *pass == 0)
+     {
+       if ((pass = getpass("Key:   ")))
+@@ -927,15 +934,23 @@
+           sleep(2);
+           return;
+ 	}
++#ifdef __moxnox__
++      pass = lockpass = SaveStr(pass);
++#else
+       pass = ppp->pw_passwd = SaveStr(pass);
++#endif
+     }
+ #ifdef USE_PAM
+     }
+ #endif
+ 
+   debug("screen_builtin_lck looking in gcos field\n");
++#ifdef __moxnox__
++  fullname[0] = 0;
++#else
+   strncpy(fullname, ppp->pw_gecos, sizeof(fullname) - 9);
+   fullname[sizeof(fullname) - 9] = 0;
++#endif
+ 
+   if ((cp1 = index(fullname, ',')) != NULL)
+     *cp1 = '\0';
+--- acls.c
++++ acls.c
+@@ -492,8 +492,11 @@
+ 				debug("no unix account, no screen passwd\n");
+ 				sorry++;
+ 			}
+-		} else
++		}
++#ifndef __moxnox__
++		else
+ 			pass = pp->pw_passwd;
++#endif
+ #ifdef SHADOWPW
+ 		for (t = 0; t < 13; t++) {
+ 			c = pass[t];
+--- pty.c
++++ pty.c
+@@ -266,6 +266,8 @@
+   strcpy(PtyName, "/dev/ptmx");
+ #if defined(HAVE_GETPT) && (defined(linux) || defined(__GLIBC__))
+   if ((f = getpt()) == -1)
++#elif defined(HAVE_POSIX_OPENPT)
++  if ((f = posix_openpt(O_RDWR | O_NOCTTY)) == -1)
+ #else
+   if ((f = open(PtyName, O_RDWR | O_NOCTTY)) == -1)
+ #endif

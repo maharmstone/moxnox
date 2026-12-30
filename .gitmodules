@@ -301,3 +301,6 @@
 [submodule "ports/rust/cc"]
 	path = ports/rust/cc
 	url = https://github.com/rust-lang/cc-rs
+[submodule "ports/screen/repo"]
+	path = ports/screen/repo
+	url = git://git.savannah.gnu.org/screen.git
