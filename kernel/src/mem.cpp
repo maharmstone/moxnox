@@ -5,6 +5,7 @@ module;
 #include <span>
 #include <bit>
 #include <new>
+#include <memory>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -308,3 +309,32 @@ export constexpr bool is_userspace_address(uintptr_t va) {
 #ifdef __x86_64__
 export constexpr uint64_t PFN_MASK = ((uint64_t)1 << 40) - 1;
 #endif
+
+struct large_deleter {
+    void operator()(void* p) const {
+        if (size > PAGE_SIZE)
+            vfree(p, size);
+        else
+            free(p);
+    }
+
+    size_t size;
+};
+
+export
+template<typename T>
+using large_unique_ptr = unique_ptr<T[], large_deleter>;
+
+export
+template<typename T>
+large_unique_ptr<T> large_alloc_array(size_t count) {
+    auto bytes = count * sizeof(T);
+    T* ptr;
+
+    if (bytes > PAGE_SIZE)
+        ptr = (T*)vmalloc(bytes);
+    else
+        ptr = (T*)malloc(bytes);
+
+    return large_unique_ptr<T>(ptr, large_deleter{bytes});
+}

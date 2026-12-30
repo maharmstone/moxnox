@@ -976,9 +976,11 @@ NTSTATUS NtQueueApcThread(HANDLE thread_handle, PS_APC_ROUTINE apc_routine,
 static nt_status do_poll(span<const uint8_t> buffer) {
     nt_status status;
     uint32_t bytes_read, bytes_written;
-    unique_ptr<mn_poll_entry[]> entries;
-    unique_ptr<object*[]> objs;
-    unique_ptr<uint8_t[]> mwbbuf;
+    large_unique_ptr<mn_poll_entry> entries;
+    large_unique_ptr<object*> objs;
+    large_unique_ptr<uint8_t> mwbbuf;
+
+    static constexpr size_t MAX_FDS = 2048;
 
     auto& t = *get_current_thread();
 
@@ -1026,10 +1028,10 @@ static nt_status do_poll(span<const uint8_t> buffer) {
         return wait_no_object(true, tm);
     }
 
-    if (!p.fds || p.nfds > PAGE_SIZE / sizeof(mn_poll_entry))
+    if (!p.fds || p.nfds > MAX_FDS)
         return nt_status::INVALID_PARAMETER;
 
-    entries.reset(new mn_poll_entry[p.nfds]);
+    entries = large_alloc_array<mn_poll_entry>(p.nfds);
     if (!entries) {
         print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;
@@ -1043,7 +1045,7 @@ static nt_status do_poll(span<const uint8_t> buffer) {
     else if (bytes_read != sizeof(mn_poll_entry) * p.nfds)
         return nt_status::NO_MEMORY;
 
-    objs.reset(new object*[p.nfds]);
+    objs = large_alloc_array<object*>(p.nfds);
     if (!objs) {
         print("new failed\n");
         return nt_status::INSUFFICIENT_RESOURCES;
@@ -1243,7 +1245,7 @@ static nt_status do_poll(span<const uint8_t> buffer) {
     // do actual waiting
 
     size_t mwb_size = offsetof(multiple_wait_block, entries) + (total_non_zero * sizeof(waiter_object_multiple));
-    mwbbuf.reset(new uint8_t[mwb_size]);
+    mwbbuf = large_alloc_array<uint8_t>(mwb_size);
     if (!mwbbuf) {
         release_sync_lock();
         enable_interrupts();
