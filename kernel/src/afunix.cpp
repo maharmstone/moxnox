@@ -1088,8 +1088,6 @@ unix_socket<TYPE>::~unix_socket() {
 
 template<unix_socket_type TYPE>
 void unix_socket<TYPE>::last_handle_closed() {
-    bool abandoned_accept = false;
-
     {
         lock_guard lock(state_lock);
 
@@ -1098,45 +1096,7 @@ void unix_socket<TYPE>::last_handle_closed() {
             remove_entry_list(bound_le);
         }
 
-        if (state == unix_socket_state::connected && other_end && server) {
-            {
-                lock_guard lock2(server->accept_queue_lock);
-
-                abandoned_accept = !accept_done;
-
-                if (abandoned_accept)
-                    remove_entry_list(other_end->accept_le);
-            }
-
-            if (abandoned_accept) {
-                other_end->dead = true;
-                other_end->release();
-            }
-        }
-
         state = unix_socket_state::closed;
-    }
-
-    if (abandoned_accept) {
-        {
-            sync_lock sl;
-            lock_guard lock1(sl);
-            lock_guard lock2(server->accept_queue_lock);
-
-            server->listen_backlog++;
-
-            if (is_list_empty(server->accept_queue))
-                server->signalled = false;
-
-            auto& ev = static_cast<event&>(server->accept_queue_not_full_event.get());
-
-            if (!ev.signalled) {
-                ev.signalled = true;
-                wake_up_waiters(ev.waiters, WAIT_TYPE_READING);
-            }
-        }
-
-        server->release();
     }
 
     if (other_end) {
