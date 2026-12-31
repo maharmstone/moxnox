@@ -1812,7 +1812,9 @@ intptr_t __get_osfhandle(int fd) {
 
 extern "C"
 int __open_osfhandle(intptr_t osfhandle, int flags) {
+    auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     optional<int> fd;
+    auto h = (HANDLE)osfhandle;
 
     // FIXME - flags?
 
@@ -1822,7 +1824,7 @@ int __open_osfhandle(intptr_t osfhandle, int flags) {
 
     for (size_t i = 0; i < fds.size(); i++) {
         if (fds[i].h == 0) {
-            fds[i].h = (HANDLE)osfhandle;
+            fds[i].h = h;
             fds[i].cloexec = !!(flags & O_CLOEXEC);
             fd = i;
             break;
@@ -1834,6 +1836,17 @@ int __open_osfhandle(intptr_t osfhandle, int flags) {
     if (!fd.has_value()) {
         *__errno() = ENFILE;
         return -1;
+    }
+
+    if (*fd == 0) {
+        peb.ProcessParameters->StandardInput = h;
+        reinterpret_cast<_FILE*>(&_stdin)->h = h;
+    } else if (*fd == 1) {
+        peb.ProcessParameters->StandardOutput = h;
+        reinterpret_cast<_FILE*>(&_stdout)->h = h;
+    } else if (*fd == 2) {
+        peb.ProcessParameters->StandardError = h;
+        reinterpret_cast<_FILE*>(&_stderr)->h = h;
     }
 
     return *fd;
