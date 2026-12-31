@@ -22,6 +22,8 @@ import objects;
 import vfs;
 import vec;
 import visit;
+import token;
+import secctl;
 
 using namespace std;
 
@@ -256,6 +258,21 @@ static nt_status create_pty(span<const uint8_t> inbuf, span<uint8_t> outbuf,
         if (!success(status)) {
             print("name_object reutrned {}\n", status);
             return status;
+        }
+    }
+
+    auto token = get_thread_token();
+
+    if (token) {
+        auto& tk = static_cast<::token&>(token.get());
+
+        {
+            lock_guard lock(name_lock);
+
+            if (pptr_client->name) {
+                pptr_client->name->uid = sid_to_uid(*(SID*)&tk.owner);
+                pptr_client->name->gid = sid_to_gid(*(SID*)&tk.primary_group);
+            }
         }
     }
 
