@@ -1355,7 +1355,7 @@ int feof(FILE* file) {
 }
 
 static int open2(const char* path, int flags, int pmode) {
-    auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
+    auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     OBJECT_ATTRIBUTES oa;
     UNICODE_STRING us;
     IO_STATUS_BLOCK iosb;
@@ -1455,7 +1455,7 @@ static int open2(const char* path, int flags, int pmode) {
     memset(&oa, 0, sizeof(oa));
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
-    oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
+    oa.RootDirectory = peb.ProcessParameters->CurrentDirectory.Handle;
 
     status = NtCreateFile(&h, access, &oa, &iosb, nullptr, file_attributes,
                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -1572,6 +1572,17 @@ static int open2(const char* path, int flags, int pmode) {
         NtClose(h);
         *__errno() = ENFILE;
         return -1;
+    }
+
+    if (*fd == 0) {
+        peb.ProcessParameters->StandardInput = h;
+        reinterpret_cast<_FILE*>(&_stdin)->h = h;
+    } else if (*fd == 1) {
+        peb.ProcessParameters->StandardOutput = h;
+        reinterpret_cast<_FILE*>(&_stdout)->h = h;
+    } else if (*fd == 2) {
+        peb.ProcessParameters->StandardError = h;
+        reinterpret_cast<_FILE*>(&_stderr)->h = h;
     }
 
     return *fd;
