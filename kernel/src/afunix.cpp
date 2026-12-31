@@ -1181,6 +1181,45 @@ void unix_socket<TYPE>::last_handle_closed() {
             s->state = unix_socket_state::closed;
         }
 
+        bool both_dead;
+
+        {
+            auto& first_lock = s->first ? s->lock : s->other_end->lock;
+            auto& second_lock = s->first ? s->other_end->lock : s->lock;
+
+            sync_lock sl;
+            lock_guard lg1(sl);
+            lock_guard lg2(first_lock);
+            lock_guard lg3(second_lock);
+
+            s->dead = true;
+
+            if (!s->other_end->signalled) {
+                s->other_end->signalled = true;
+                wake_up_waiters(s->other_end->waiters, WAIT_TYPE_READING);
+            }
+
+            if (!s->other_end->write_signalled) {
+                s->other_end->write_signalled = true;
+                wake_up_waiters(s->other_end->waiters, WAIT_TYPE_WRITING);
+            }
+
+            if (!s->other_end->hangup) {
+                s->other_end->hangup = true;
+                wake_up_waiters(s->other_end->waiters, WAIT_TYPE_HANGUP);
+            }
+
+            s->not_full_event.set_holding_sync_lock();
+
+            s->other_end->other_end_dead = true;
+            both_dead = s->other_end->dead;
+        }
+
+        if (both_dead) {
+            s->other_end->release();
+            s->release();
+        }
+
         s->release();
         need_releases++;
     }
