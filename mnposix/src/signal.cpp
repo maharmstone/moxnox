@@ -186,7 +186,12 @@ int kill(pid_t pid, int sig) {
         status = NtSetInformationProcess(NtCurrentProcess(),
                                          PROCESS_INFORMATION_CLASS::MoxnoxSetPendingSignalProcessGroup,
                                          &params, sizeof(params));
-        if (!success(status)) {
+        if (sig == 0 && status == nt_status::INVALID_PARAMETER)
+            return 0;
+        else if (status == nt_status::INVALID_CID) {
+            *_errno() = ESRCH;
+            return -1;
+        } else if (!success(status)) {
             *_errno() = nt_status_to_errno(status);
             return -1;
         }
