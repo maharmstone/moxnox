@@ -635,9 +635,16 @@ pty_server::~pty_server() {
 
 template<bool NONBLOCK>
 nt_status pty_server::do_read(span<const span<uint8_t>> v, uint64_t& read_bytes) {
-    if constexpr (NONBLOCK)
-        return client.send_pipe.read_nonblock(v, read_bytes);
-    else
+    if constexpr (NONBLOCK) {
+        nt_status ret;
+
+        ret = client.send_pipe.read_nonblock(v, read_bytes);
+
+        if (hangup && ret == nt_status::CANT_WAIT)
+            return nt_status::PIPE_DISCONNECTED;
+
+        return ret;
+    } else
         return client.send_pipe.read(v, read_bytes);
 }
 
