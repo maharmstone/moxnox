@@ -1456,6 +1456,9 @@ nt_status unix_socket<TYPE>::do_connect(const sockaddr* addr, size_t addrlen) {
                         newsock->first = true;
                         newsock->state = unix_socket_state::connected;
 
+                        newsock->acquire();
+                        serv.acquire();
+
                         serv.listen_backlog--;
                         insert_tail_list(serv.accept_queue, newsock->accept_le);
                     }
@@ -1464,10 +1467,8 @@ nt_status unix_socket<TYPE>::do_connect(const sockaddr* addr, size_t addrlen) {
                 other_end = newsock;
                 first = false;
                 state = unix_socket_state::connected;
-                newsock->acquire();
 
                 server = &serv;
-                serv.acquire();
             }
 
             {
