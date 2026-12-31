@@ -346,7 +346,7 @@ static mode_type parse_mode(const char* mode) {
 static bool do_open(const char* pathname, const char* mode, HANDLE& h, int& fd,
                     bool for_delete, bool cloexec, bool& readable,
                     bool& writable) {
-    auto peb = NtCurrentTeb()->ProcessEnvironmentBlock;
+    auto& peb = *NtCurrentTeb()->ProcessEnvironmentBlock;
     ACCESS_MASK perms;
     unsigned int create_options;
     OBJECT_ATTRIBUTES oa;
@@ -436,7 +436,7 @@ static bool do_open(const char* pathname, const char* mode, HANDLE& h, int& fd,
     memset(&oa, 0, sizeof(oa));
     oa.Length = sizeof(OBJECT_ATTRIBUTES);
     oa.ObjectName = &us;
-    oa.RootDirectory = peb->ProcessParameters->CurrentDirectory.Handle;
+    oa.RootDirectory = peb.ProcessParameters->CurrentDirectory.Handle;
 
     auto status = NtCreateFile(&h, perms, &oa, &iosb, nullptr, FILE_ATTRIBUTE_NORMAL,
                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -471,6 +471,17 @@ static bool do_open(const char* pathname, const char* mode, HANDLE& h, int& fd,
     }
 
     fd = *optfd;
+
+    if (fd == 0) {
+        peb.ProcessParameters->StandardInput = h;
+        reinterpret_cast<_FILE*>(&_stdin)->h = h;
+    } else if (fd == 1) {
+        peb.ProcessParameters->StandardOutput = h;
+        reinterpret_cast<_FILE*>(&_stdout)->h = h;
+    } else if (fd == 2) {
+        peb.ProcessParameters->StandardError = h;
+        reinterpret_cast<_FILE*>(&_stderr)->h = h;
+    }
 
     return true;
 }
