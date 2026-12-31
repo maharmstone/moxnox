@@ -1438,14 +1438,18 @@ nt_status unix_socket<TYPE>::do_connect(const sockaddr* addr, size_t addrlen) {
                 {
                     lock_guard lock2(serv.state_lock);
 
-                    if (serv.state != unix_socket_state::listening)
+                    if (serv.state != unix_socket_state::listening) {
+                        delete newsock;
                         return nt_status::CONNECTION_REFUSED;
+                    }
 
                     {
                         lock_guard lock3(serv.accept_queue_lock);
 
-                        if (serv.listen_backlog == 0)
+                        if (serv.listen_backlog == 0) {
+                            delete newsock;
                             continue;
+                        }
 
                         acquire();
                         newsock->other_end = this;
