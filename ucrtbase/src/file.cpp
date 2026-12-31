@@ -2616,6 +2616,19 @@ FILE* freopen(const char* path, const char* mode, FILE* file) {
 
     NtClose(f.h);
 
+    if (new_fd != f.fd) {
+        if (new_fd == 0) {
+            peb.ProcessParameters->StandardInput = 0;
+            reinterpret_cast<_FILE*>(&_stdin)->h = 0;
+        } else if (new_fd == 1) {
+            peb.ProcessParameters->StandardOutput = 0;
+            reinterpret_cast<_FILE*>(&_stdout)->h = 0;
+        } else if (new_fd == 2) {
+            peb.ProcessParameters->StandardError = 0;
+            reinterpret_cast<_FILE*>(&_stderr)->h = 0;
+        }
+    }
+
     f.h = h;
     f.ungetc_char.reset();
     f.ungetwc_char.reset();
