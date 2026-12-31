@@ -5888,7 +5888,7 @@ nt_status process::set_pending_signal_process_group(span<const uint8_t> buffer) 
 
     auto& param = *(MN_PENDING_SIGNAL_PROCESS_GROUP*)buffer.data();
 
-    if (param.sig <= 0 || param.sig > LAST_SIG)
+    if (param.sig > LAST_SIG)
         return nt_status::INVALID_PARAMETER;
 
     {
@@ -5903,6 +5903,11 @@ nt_status process::set_pending_signal_process_group(span<const uint8_t> buffer) 
 
     if (!pg2)
         return nt_status::INVALID_CID;
+
+    if (param.sig <= 0) {
+        pg2->release();
+        return nt_status::INVALID_PARAMETER;
+    }
 
     auto status = send_signal_to_process_group(*pg2, param.sig);
 
