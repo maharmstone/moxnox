@@ -1158,6 +1158,8 @@ void unix_socket<TYPE>::last_handle_closed() {
         set_event(not_full_event);
     }
 
+    unsigned int need_releases = 0;
+
     while (true) {
         unix_socket* s;
 
@@ -1180,6 +1182,11 @@ void unix_socket<TYPE>::last_handle_closed() {
         }
 
         s->release();
+        need_releases++;
+    }
+
+    for (unsigned int i = 0; i < need_releases; i++) {
+        release();
     }
 }
 
