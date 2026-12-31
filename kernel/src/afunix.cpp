@@ -1600,10 +1600,11 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
         object_ref ref1{*newsock};
 
         unix_socket* old_server = nullptr;
-        unix_socket* c;
 
         auto f = new file(*newsock, 0);
         if (!f) {
+            unix_socket* c;
+
             print("new failed\n");
 
             {
@@ -1633,49 +1634,25 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
         }
 
         object_ref ref2{*f};
+        unix_socket* c;
 
         newsock->acquire();
-
-        bool gone = false;
 
         {
             lock_guard lock(newsock->state_lock);
 
-            if (!newsock->other_end)
-                gone = true;
-            else {
-                c = newsock->other_end;
-                c->acquire();
-            }
+            c = newsock->other_end;
+            c->acquire();
         }
 
-        if (!gone) {
-            {
-                lock_guard lock(c->state_lock);
+        {
+            lock_guard lock(c->state_lock);
 
-                if (c->state != unix_socket_state::connected)
-                    gone = true;
-
-                swap(c->server, old_server);
-            }
-
-            if (old_server)
-                old_server->release();
+            swap(c->server, old_server);
         }
 
-        if (gone) {
-            newsock->other_end = nullptr;
-            newsock->state = unix_socket_state::closed;
-            newsock->release();
-
-            c->other_end = nullptr;
-            c->release();
-
-            c->release();
-            newsock->release();
-
-            continue;
-        }
+        if (old_server)
+            old_server->release();
 
         if (us_addr) {
             sockaddr_un addr;
@@ -1727,6 +1704,7 @@ nt_status unix_socket<TYPE>::do_accept(HANDLE& sock, void* us_addr, int& addrlen
         {
             lock_guard lock(c->state_lock);
 
+            // FIXME - don't set this if we're handing back a dead socket
             c->state = unix_socket_state::connected;
         }
 
