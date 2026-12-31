@@ -1125,6 +1125,9 @@ void unix_socket<TYPE>::last_handle_closed() {
 
             server->listen_backlog++;
 
+            if (is_list_empty(server->accept_queue))
+                server->signalled = false;
+
             auto& ev = static_cast<event&>(server->accept_queue_not_full_event.get());
 
             if (!ev.signalled) {
