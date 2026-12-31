@@ -254,7 +254,7 @@ static nt_status create_pty(span<const uint8_t> inbuf, span<uint8_t> outbuf,
 
         sp = format(sp, "pty{}", pty_num.fetch_add(1));
 
-        status = name_object(obj3.get(), string_view(s, (size_t)(sp.data() - s)));
+        status = name_object(obj3.get(), string_view(s, (size_t)(sp.data() - s)), 0600);
         if (!success(status)) {
             print("name_object reutrned {}\n", status);
             return status;
