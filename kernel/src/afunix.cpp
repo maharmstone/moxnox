@@ -1159,7 +1159,6 @@ void unix_socket<TYPE>::last_handle_closed() {
     }
 
     while (true) {
-        unix_socket* old_server = nullptr;
         unix_socket* s;
 
         {
@@ -1178,11 +1177,7 @@ void unix_socket<TYPE>::last_handle_closed() {
             lock_guard lock(s->state_lock);
 
             s->state = unix_socket_state::closed;
-            swap(old_server, s->server);
         }
-
-        if (old_server)
-            old_server->release();
 
         s->release();
     }
