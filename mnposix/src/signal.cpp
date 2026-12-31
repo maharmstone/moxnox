@@ -162,8 +162,6 @@ extern "C"
 int kill(pid_t pid, int sig) {
     nt_status status;
 
-    // FIXME - sig == 0 means check validity of pid
-
     if (pid == -1) {
         // FIXME - all processes
         *_errno() = EINVAL;
@@ -208,12 +206,18 @@ int kill(pid_t pid, int sig) {
         if (status == nt_status::INVALID_CID) {
             *_errno() = ESRCH;
             return -1;
+        } else if (status == nt_status::ACCESS_DENIED) {
+            *_errno() = EPERM;
+            return -1;
         } else if (!success(status)) {
             *_errno() = nt_status_to_errno(status);
             return -1;
         }
 
         proc.reset(h);
+
+        if (sig == 0) // check would be able to send signal to pid
+            return 0;
 
         status = NtSetInformationProcess(proc.get(), PROCESS_INFORMATION_CLASS::MoxnoxSetPendingSignal,
                                         &sig, sizeof(sig));
