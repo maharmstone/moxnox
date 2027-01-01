@@ -1,0 +1,35 @@
+--- popthelp.c
++++ popthelp.c
+@@ -10,10 +10,14 @@
+ 
+ #include "system.h"
+ 
++#ifdef __moxnox__
++#include <termios.h>			/* for tcgetwinsize */
++#else
+ #define        POPT_USE_TIOCGWINSZ
+ #ifdef POPT_USE_TIOCGWINSZ
+ #include <sys/ioctl.h>
+ #endif
++#endif
+ 
+ #ifdef HAVE_MBSRTOWCS
+ #include <wchar.h>			/* for mbsrtowcs */
+@@ -96,12 +100,16 @@
+ static size_t maxColumnWidth(FILE *fp)
+ {   
+     size_t maxcols = _POPTHELP_MAXLINE;
+-#if defined(TIOCGWINSZ)
++#if defined(TIOCGWINSZ) || defined(__moxnox__)
+     struct winsize ws;
+     int fdno = fileno(fp ? fp : stdout);
+ 
+     memset(&ws, 0, sizeof(ws));
++#ifdef __moxnox__
++    if (fdno >= 0 && !tcgetwinsize(fdno, &ws)) {
++#else
+     if (fdno >= 0 && !ioctl(fdno, (unsigned long)TIOCGWINSZ, &ws)) {
++#endif
+ 	size_t ws_col = (size_t)ws.ws_col;
+ 	if (ws_col > maxcols && ws_col < (size_t)256)
+ 	    maxcols = ws_col - 1;

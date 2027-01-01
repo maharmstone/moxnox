@@ -233,3 +233,5 @@
 	insteadOf = https://github.com/lz4/lz4
 [url "https://git.burntcomma.com/moxnox/xxhash"]
 	insteadOf = https://github.com/Cyan4973/xxHash
+[url "https://git.burntcomma.com/moxnox/popt"]
+	insteadOf = https://github.com/rpm-software-management/popt

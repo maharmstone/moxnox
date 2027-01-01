@@ -63,6 +63,7 @@
     "perl": ["bzip2", "zlib"],
     "pixman": [],
     "pkgconf": [],
+    "popt": ["libiconv"],
     "python": ["bzip2", "expat", "libffi", "ncurses", "openssl", "readline", "sqlite", "xz", "zlib"],
     "pyyaml": [],
     "readline": ["ncurses"],

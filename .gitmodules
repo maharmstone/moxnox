@@ -310,3 +310,6 @@
 [submodule "ports/xxhash/repo"]
 	path = ports/xxhash/repo
 	url = https://github.com/Cyan4973/xxHash
+[submodule "ports/popt/repo"]
+	path = ports/popt/repo
+	url = https://github.com/rpm-software-management/popt
