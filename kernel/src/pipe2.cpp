@@ -329,6 +329,9 @@ nt_status pipe::write_nonblock(span<const span<const uint8_t>> v,
 
         to_copy = min(vec_size, buf_left);
 
+        if (to_copy == 0)
+            return nt_status::CANT_WAIT;
+
         if (to_copy > 0) {
             if (buf_write_pos + to_copy > buf_pages << PAGE_SHIFT) {
                 auto first_bit = (buf_pages << PAGE_SHIFT) - buf_write_pos;
