@@ -1190,6 +1190,9 @@ static int openat2(int dirfd, const char* path, int flags, int pmode) {
     if (flags & O_NONBLOCK)
         create_options |= MOXNOX_FILE_OPEN_NONBLOCK;
 
+    if (!(flags & O_NOCTTY))
+        create_options |= MOXNOX_FILE_OPEN_SET_CONTROLLING_TERMINAL;
+
     if (!(pmode & _S_IWRITE))
         file_attributes = FILE_ATTRIBUTE_READONLY;
     else
