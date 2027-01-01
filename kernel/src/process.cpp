@@ -24,6 +24,7 @@ import rwsem;
 import section;
 import rbtree;
 import token;
+import chardev;
 
 #ifdef __aarch64__
 import aarch64;
@@ -317,3 +318,4 @@ export nt_status pin_iovecs_for_reading(process& proc,
                                         size_t& num_spans, uint64_t offset = 0);
 export void print_protect(uint32_t protect);
 export void set_pending_signal3(process& proc, int sig, object_ref& victim);
+export void maybe_set_controlling_terminal(chardev& c);

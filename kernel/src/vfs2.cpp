@@ -1054,6 +1054,7 @@ static void print_create_options(uint32_t create_options) {
         { FILE_OPEN_REPARSE_POINT, "FILE_OPEN_REPARSE_POINT" },
         { FILE_OPEN_NO_RECALL, "FILE_OPEN_NO_RECALL" },
         { FILE_OPEN_FOR_FREE_SPACE_QUERY, "FILE_OPEN_FOR_FREE_SPACE_QUERY" },
+        { MOXNOX_FILE_OPEN_SET_CONTROLLING_TERMINAL, "MOXNOX_FILE_OPEN_SET_CONTROLLING_TERMINAL" },
         { MOXNOX_FILE_OPEN_NONBLOCK, "MOXNOX_FILE_OPEN_NONBLOCK" },
     };
 
@@ -1631,6 +1632,9 @@ NTSTATUS NtCreateFile(HANDLE* file_handle, ACCESS_MASK access_mask,
     } else {
         if (drw) // FIXME - shouldn't happen, as only inodes get dentries at the moment
             drw->get().release();
+
+        if (ino_ref.get().type == object_type::chardev && create_options & MOXNOX_FILE_OPEN_SET_CONTROLLING_TERMINAL)
+            maybe_set_controlling_terminal(static_cast<chardev&>(ino_ref.get()));
 
         auto f = new file(ino_ref.get(), 0);
 

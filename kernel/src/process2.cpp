@@ -7800,3 +7800,48 @@ nt_status session::send_signal(int sig) {
 
     return nt_status::SUCCESS;
 }
+
+void maybe_set_controlling_terminal(chardev& c) {
+    auto& t = *get_current_thread();
+    nt_status status;
+    uint64_t written;
+    uintptr_t pg_id;
+
+    if (!t.proc)
+        return;
+
+    status = c.ioctl(IOCTL_MOXNOX_PTY_ISATTY, span<uint8_t>(),
+                     span<uint8_t>(), written, 0);
+    if (!success(status))
+        return;
+
+    {
+        lock_guard lock(process_list_lock);
+
+        auto pid = t.proc->tree.key;
+
+        {
+            lock_guard lock2(t.proc->pg_lock);
+
+            if (t.proc->pg->sess.pid != pid) // not session leader
+                return;
+
+            {
+                lock_guard lock3(t.proc->pg->sess.lock);
+
+                if (t.proc->pg->sess.terminal)
+                    return;
+
+                c.acquire();
+                t.proc->pg->sess.terminal = c;
+                pg_id = t.proc->pg->tree.key;
+            }
+        }
+    }
+
+    status = c.ioctl(IOCTL_MOXNOX_PTY_SET_FOREGROUND_PROCESS_GROUP,
+                     span((uint8_t*)&pg_id, sizeof(uintptr_t)),
+                     span<uint8_t>(), written, 0);
+    if (!success(status))
+        print("IOCTL_MOXNOX_PTY_SET_FOREGROUND_PROCESS_GROUP returned {}\n", status);
+}
