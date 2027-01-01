@@ -935,8 +935,11 @@ nt_status setup_user_apc(uint64_t return_value) {
 
 #ifdef __x86_64__
     t.syscall_context.Rax = return_value;
+    t.syscall_context.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER |
+                                     CONTEXT_SEGMENTS | CONTEXT_FLOATING_POINT;
 #elifdef __aarch64__
     t.syscall_context.X0 = return_value;
+    t.syscall_context.ContextFlags = 0; // FIXME - ignored at the moment
 #endif
 
     if (!t.proc->copy_to((void*)us_context, &t.syscall_context, sizeof(CONTEXT))) {
