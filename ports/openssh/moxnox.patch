@@ -546,42 +546,7 @@ diff -ru a/ssherr-libcrypto.c b/ssherr-libcrypto.c
 diff -ru a/sshpty.c b/sshpty.c
 --- a/sshpty.c	2026-09-11 06:53:40.837719692 +0100
 +++ b/sshpty.c	2026-09-11 06:53:40.851773880 +0100
-@@ -35,6 +35,14 @@
- #include "log.h"
- #include "misc.h"
- 
-+#ifdef __moxnox__
-+#include <stdint.h>
-+
-+#define MoxnoxSetControllingTerminal 0x1008
-+int NtSetInformationProcess(void *proc, int cls, void *info, unsigned int len);
-+intptr_t _get_osfhandle(int fd);
-+#endif
-+
- #ifdef HAVE_PTY_H
- # include <pty.h>
- #endif
-@@ -123,6 +136,19 @@
- 	if (ioctl(*ttyfd, TIOCSCTTY, NULL) < 0)
- 		error("ioctl(TIOCSCTTY): %.100s", strerror(errno));
- #endif /* TIOCSCTTY */
-+#ifdef __moxnox__
-+	{
-+		void *h = (void *)_get_osfhandle(*ttyfd);
-+		int status;
-+
-+		debug("Setting controlling tty using MoxnoxSetControllingTerminal.");
-+		status = NtSetInformationProcess((void *)(intptr_t)-1,
-+		    MoxnoxSetControllingTerminal, &h, sizeof(h));
-+		if (status < 0)
-+			error("NtSetInformationProcess(MoxnoxSetControllingTerminal): "
-+			    "0x%x", (unsigned int)status);
-+	}
-+#endif /* __moxnox__ */
- #ifdef NEED_SETPGRP
- 	if (setpgrp(0,0) < 0)
- 		error("SETPGRP %s",strerror(errno));
-@@ -153,9 +179,9 @@
+@@ -153,9 +153,9 @@
  	/* may truncate u_int -> u_short */
  	w.ws_row = row;
  	w.ws_col = col;
