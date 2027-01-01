@@ -79,6 +79,9 @@ target_compile_options(libiconv PRIVATE
 )
 
 target_compile_definitions(libiconv PRIVATE -DHAVE_CONFIG_H -DBUILDING_LIBICONV -DBUILDING_LIBCHARSET)
+
+configure_file(repo/libcharset/include/libcharset.h.in ${GEN}/include/libcharset.h COPYONLY)
+
 target_include_directories(libiconv PUBLIC ${GEN}/include)
 target_include_directories(libiconv PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
