@@ -760,6 +760,9 @@ void RtlUnwindEx(void* target_frame, void* target_ip,
     }
 
     NtContinue(context, false);
+
+    print_stderr("RtlUnwindEx: NtContinue failed\n");
+    NtTerminateProcess(NtCurrentProcess(), nt_status::INTERNAL_ERROR);
 }
 
 static span<const uint8_t> find_pdata(void* img_addr) {
