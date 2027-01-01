@@ -69,6 +69,7 @@
     "readline": ["ncurses"],
     "ripgrep": ["rust"],
     "rust": ["curl", "libgit2", "libssh2", "llhttp", "nghttp2", "openssl", "pcre2", "sqlite", "zlib", "zstd"],
+    "rsync": ["libiconv", "lz4", "openssl", "popt", "xxhash", "zlib", "zstd"],
     "screen": ["ncurses"],
     "sed": ["gnulib"],
     "sqlite": ["readline", "zlib"],

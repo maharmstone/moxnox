@@ -1,0 +1,28 @@
+--- clientserver.c
++++ clientserver.c
+@@ -20,6 +20,11 @@
+  */
+ 
+ #include "rsync.h"
++
++#ifdef __moxnox__
++#define chroot(path) (errno = ENOSYS, -1)
++#endif
++
+ #include "itypes.h"
+ #include "ifuncs.h"
+ #ifdef HAVE_SYS_UN_H
+--- syscall.c
++++ syscall.c
+@@ -1417,7 +1417,11 @@
+ #endif
+ 		saddr.sun_family = AF_UNIX;
+ 
++#ifdef __moxnox__
++		if ((sock = socket(AF_UNIX, SOCK_STREAM, 0)) < 0
++#else
+ 		if ((sock = socket(PF_UNIX, SOCK_STREAM, 0)) < 0
++#endif
+ 		 || (unlink(pathname) < 0 && errno != ENOENT)
+ 		 || (bind(sock, (struct sockaddr*)&saddr, sizeof saddr)) < 0)
+ 			return -1;

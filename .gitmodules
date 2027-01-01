@@ -313,3 +313,6 @@
 [submodule "ports/popt/repo"]
 	path = ports/popt/repo
 	url = https://github.com/rpm-software-management/popt
+[submodule "ports/rsync/repo"]
+	path = ports/rsync/repo
+	url = https://github.com/RsyncProject/rsync.git
