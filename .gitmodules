@@ -304,3 +304,6 @@
 [submodule "ports/screen/repo"]
 	path = ports/screen/repo
 	url = git://git.savannah.gnu.org/screen.git
+[submodule "ports/lz4/repo"]
+	path = ports/lz4/repo
+	url = https://github.com/lz4/lz4
