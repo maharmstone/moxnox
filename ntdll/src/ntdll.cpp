@@ -371,6 +371,9 @@ void mn_start_thread(mn_image_info* ntdll_info, mn_image_info* img_info, CONTEXT
 #endif
 
     NtContinue(context, true);
+
+    print_stderr("mn_start_thread: NtContinue failed\n");
+    NtTerminateProcess(NtCurrentProcess(), nt_status::INTERNAL_ERROR);
 }
 
 extern "C"
