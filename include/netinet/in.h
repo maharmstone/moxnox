@@ -59,6 +59,14 @@ struct in6_addr {
     uint8_t s6_addr[16];
 };
 
+#define IN6_IS_ADDR_V4MAPPED(a) \
+    (((const struct in6_addr*)(a))->s6_addr[0] == 0 && ((const struct in6_addr*)(a))->s6_addr[1] == 0 && \
+     ((const struct in6_addr*)(a))->s6_addr[2] == 0 && ((const struct in6_addr*)(a))->s6_addr[3] == 0 && \
+     ((const struct in6_addr*)(a))->s6_addr[4] == 0 && ((const struct in6_addr*)(a))->s6_addr[5] == 0 && \
+     ((const struct in6_addr*)(a))->s6_addr[6] == 0 && ((const struct in6_addr*)(a))->s6_addr[7] == 0 && \
+     ((const struct in6_addr*)(a))->s6_addr[8] == 0 && ((const struct in6_addr*)(a))->s6_addr[9] == 0 && \
+     ((const struct in6_addr*)(a))->s6_addr[10] == 0xff && ((const struct in6_addr*)(a))->s6_addr[11] == 0xff)
+
 struct sockaddr_in6 {
     uint16_t sin6_family;
     uint16_t sin6_port;
