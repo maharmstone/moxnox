@@ -231,3 +231,5 @@
 	insteadOf = git://git.savannah.gnu.org/screen.git
 [url "https://git.burntcomma.com/moxnox/lz4"]
 	insteadOf = https://github.com/lz4/lz4
+[url "https://git.burntcomma.com/moxnox/xxhash"]
+	insteadOf = https://github.com/Cyan4973/xxHash

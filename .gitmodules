@@ -307,3 +307,6 @@
 [submodule "ports/lz4/repo"]
 	path = ports/lz4/repo
 	url = https://github.com/lz4/lz4
+[submodule "ports/xxhash/repo"]
+	path = ports/xxhash/repo
+	url = https://github.com/Cyan4973/xxHash
