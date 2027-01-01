@@ -339,3 +339,4 @@ insque
 remque
 tcgetsid
 getpass
+pthread_attr_getstacksize

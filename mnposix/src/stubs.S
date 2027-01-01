@@ -17,5 +17,6 @@ do_stub "insque"
 do_stub "remque"
 do_stub "tcgetsid"
 do_stub "getpass"
+do_stub "pthread_attr_getstacksize"
 
 stubs_end
