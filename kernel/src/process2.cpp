@@ -977,15 +977,17 @@ static bool set_page_protection(process& proc, uint64_t va, uint32_t num_pages,
                     break;
             }
         }
-    }
 
-    __asm __volatile (
-        "tlbi vae1, %x[res]\n"
-        "dsb ish\n"
-        "isb\n"
-        :
-        : [res] "r" (va >> PAGE_SHIFT)
-    );
+        __asm __volatile (
+            "dsb ishst\n"
+            "tlbi vae1is, %x[res]\n"
+            "dsb ish\n"
+            "isb\n"
+            :
+            : [res] "r" (((va >> PAGE_SHIFT) + i) & 0xfffffffffff)
+            : "memory"
+        );
+    }
 
     return true;
 }
