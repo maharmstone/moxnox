@@ -32,6 +32,16 @@ python_patch(Modules/termios.c
     -e [[s|    r = ioctl(fd, TIOCSWINSZ, &w)\;|    r = tcsetwinsize(fd, \&w)\;|g]]
 )
 
+python_patch(Modules/posixmodule.c
+    -e [[s|#elif defined(HAVE_SYS_IOCTL_H)\n#  include <sys/ioctl.h>\n#  if defined(HAVE_TERMIOS_H)|#elif defined(__moxnox__)\n#  include <termios.h>\n#  define TERMSIZE_USE_IOCTL\n#elif defined(HAVE_SYS_IOCTL_H)\n#  include <sys/ioctl.h>\n#  if defined(HAVE_TERMIOS_H)|]]
+    -e [[s|        if (ioctl(fd, TIOCGWINSZ, &w))|        if (tcgetwinsize(fd, \&w))|]]
+)
+
+python_patch(Lib/_pyrepl/unix_console.py
+    -e [[s|            except (KeyError, TypeError, ValueError):\n                return 25, 80\n|            except (KeyError, TypeError, ValueError):\n                try:\n                    height, width = termios.tcgetwinsize(self.input_fd)\n                except OSError:\n                    return 25, 80\n                if not height:\n                    return 25, 80\n                return height, width\n|]]
+)
+add_custom_target(python_pyrepl ALL DEPENDS ${GEN}/Lib/_pyrepl/unix_console.py)
+
 python_patch(Modules/fcntlmodule.c
     -e [[s|#include <sys/ioctl.h>            // ioctl()\n||g]]
     -e [[s|#define IOCTL_BUFSZ 1024\n|#define IOCTL_BUFSZ 1024\n    PyErr_SetString(PyExc_OSError, "ioctl() is not supported on Moxnox")\;\n    return NULL\;\n#if 0\n|g]]
@@ -316,7 +326,7 @@ set(PYTHON_BUILTIN_MODULES
     repo/Modules/_localemodule.c
     repo/Modules/_opcode.c
     repo/Modules/_operator.c
-    repo/Modules/posixmodule.c
+    ${GEN}/Modules/posixmodule.c
     repo/Modules/pwdmodule.c
     repo/Modules/selectmodule.c
     ${GEN}/Modules/socketmodule.c
@@ -363,6 +373,9 @@ set_source_files_properties(${GEN}/Modules/termios.c PROPERTIES
     COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/repo/Modules")
 
 set_source_files_properties(${GEN}/Modules/fcntlmodule.c PROPERTIES
+    COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/repo/Modules")
+
+set_source_files_properties(${GEN}/Modules/posixmodule.c PROPERTIES
     COMPILE_OPTIONS "-I${CMAKE_CURRENT_SOURCE_DIR}/repo/Modules")
 
 set_source_files_properties(${GEN}/Modules/socketmodule.c PROPERTIES
@@ -458,6 +471,7 @@ install(DIRECTORY repo/Lib/
     PATTERN "__pycache__" EXCLUDE
     PATTERN "test" EXCLUDE
     PATTERN "tests" EXCLUDE)
+install(FILES ${GEN}/Lib/_pyrepl/unix_console.py DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/python3.13/_pyrepl)
 
 install(DIRECTORY DESTINATION ${CMAKE_INSTALL_PREFIX}/lib/python3.13/lib-dynload)
 
