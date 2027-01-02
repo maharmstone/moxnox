@@ -3449,7 +3449,7 @@ nt_status tcp_socket<FAMILY>::getpeername(span<uint8_t> buf, size_t& len) {
 
     if constexpr (is_same_v<FAMILY, ipv4>)
         addr.sin_family = AF_INET;
-    else if constexpr (is_same_v<FAMILY, ipv4>)
+    else if constexpr (is_same_v<FAMILY, ipv6>)
         addr.sin6_family = AF_INET6;
 
     {
