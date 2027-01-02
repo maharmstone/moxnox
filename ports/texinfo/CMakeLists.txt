@@ -46,6 +46,17 @@ set(INFO_CMD_SOURCES
     ${REPO}/info/variables.c
 )
 file(MAKE_DIRECTORY ${GEN}/host ${GEN}/info)
+
+add_custom_command(
+    OUTPUT ${GEN}/info/terminal.c
+    COMMAND ${CMAKE_COMMAND} -E copy ${REPO}/info/terminal.c ${GEN}/info/terminal.c
+    COMMAND ${HOST_SED} -z -i
+            -e [[s|#if defined (TIOCGWINSZ)\n      {\n        struct winsize window_size;|#if 1\n      {\n        struct winsize window_size;|]]
+            -e [[s|if (ioctl (fileno (stdout), TIOCGWINSZ, \&window_size) == 0)|if (tcgetwinsize (fileno (stdout), \&window_size) == 0)|]]
+            ${GEN}/info/terminal.c
+    DEPENDS ${REPO}/info/terminal.c
+    VERBATIM
+)
 file(CONFIGURE OUTPUT ${GEN}/host/config.h CONTENT "#define PACKAGE_VERSION \"@PROJECT_VERSION@\"\n" @ONLY)
 file(CONFIGURE OUTPUT ${GEN}/host/xalloc.h CONTENT "/* host build of makedoc: xmalloc and xstrdup are malloc and strdup */\n" @ONLY)
 add_custom_command(
@@ -138,7 +149,7 @@ add_executable(texinfo_info
     repo/info/session-cmd.c
     repo/info/signals.c
     repo/info/tag.c
-    repo/info/terminal.c
+    ${GEN}/info/terminal.c
     repo/info/tilde.c
     repo/info/util.c
     repo/info/variables.c
