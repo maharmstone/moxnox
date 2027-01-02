@@ -66,12 +66,12 @@ add_executable(zstdcli
 set_target_properties(zstdcli PROPERTIES OUTPUT_NAME zstd)
 
 target_compile_options(zstdcli PRIVATE ${USERSPACE_CFLAGS} -include ${CMAKE_CURRENT_SOURCE_DIR}/zstdshim.h)
-target_compile_options(zstdcli PRIVATE -Wno-sign-conversion)
+target_compile_options(zstdcli PRIVATE -Wno-sign-conversion -Wno-deprecated-declarations)
 
 target_include_directories(zstdcli PRIVATE ${ZSTD_PROG})
-target_compile_definitions(zstdcli PRIVATE -DZSTD_NOBENCH -DZSTD_NODICT -DZSTD_NOTRACE -DZSTD_LEGACY_SUPPORT=0)
+target_compile_definitions(zstdcli PRIVATE -DZSTD_NOBENCH -DZSTD_NODICT -DZSTD_NOTRACE -DZSTD_LEGACY_SUPPORT=0 -DZSTD_LZ4COMPRESS -DZSTD_LZ4DECOMPRESS)
 
-target_link_libraries(zstdcli PRIVATE zstd)
+target_link_libraries(zstdcli PRIVATE zstd lz4)
 target_link_libraries(zstdcli PRIVATE moxnox) # FIXME
 
 install(TARGETS zstdcli DESTINATION ${CMAKE_INSTALL_PREFIX}/bin

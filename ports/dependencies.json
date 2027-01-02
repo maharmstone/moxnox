@@ -79,5 +79,5 @@
     "xkeyboard-config": [],
     "xz": [],
     "zlib": [],
-    "zstd": []
+    "zstd": ["lz4"]
 }
