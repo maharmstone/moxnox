@@ -23,6 +23,17 @@ add_custom_command(
 )
 
 add_custom_command(
+    OUTPUT ${GEN}/src/location.c
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/repo/src/location.c ${GEN}/src/location.c
+    COMMAND ${HOST_SED} -z -i
+            -e [[s|#ifdef TIOCGWINSZ\n      struct winsize ws;\n      if (ioctl (STDERR_FILENO, TIOCGWINSZ, \&ws) != -1|#if 1\n      struct winsize ws;\n      if (tcgetwinsize (STDERR_FILENO, \&ws) != -1|]]
+            ${GEN}/src/location.c
+    DEPENDS repo/src/location.c
+    VERBATIM
+)
+
+add_custom_command(
     OUTPUT ${GEN}/gnu/timevar.c
     COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_SOURCE_DIR}/repo/gnulib/lib/timevar.c ${GEN}/gnu/timevar.c
     DEPENDS repo/gnulib/lib/timevar.c
@@ -98,7 +109,7 @@ add_executable(bison
     repo/src/graphviz.c
     repo/src/ielr.c
     repo/src/lalr.c
-    repo/src/location.c
+    ${GEN}/src/location.c
     repo/src/lr0.c
     repo/src/lssi.c
     repo/src/main.c
@@ -253,6 +264,7 @@ target_include_directories(bison PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/repo/lib
     ${CMAKE_CURRENT_SOURCE_DIR}/repo/gnulib/lib
     ${CMAKE_CURRENT_SOURCE_DIR}/repo
+    ${CMAKE_CURRENT_SOURCE_DIR}/repo/src
 )
 
 target_compile_options(bison PRIVATE ${BISON_CFLAGS})
