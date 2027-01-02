@@ -47,6 +47,18 @@ add_custom_command(
 )
 
 add_custom_command(
+    OUTPUT ${GEN}/src/utils.c
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/repo/src/utils.c ${GEN}/src/utils.c
+    COMMAND ${HOST_SED} -z -i
+            -e [[s|#ifdef TIOCGWINSZ\n  int fd;\n  struct winsize wsz;|#if 1\n  int fd;\n  struct winsize wsz;|]]
+            -e [[s|if (ioctl (fd, TIOCGWINSZ, \&wsz) < 0)|if (tcgetwinsize (fd, \&wsz) < 0)|]]
+            ${GEN}/src/utils.c
+    DEPENDS repo/src/utils.c
+    VERBATIM
+)
+
+add_custom_command(
     OUTPUT ${GEN}/src/openssl.c
     COMMAND ${CMAKE_COMMAND} -E copy
             ${CMAKE_CURRENT_SOURCE_DIR}/repo/src/openssl.c ${GEN}/src/openssl.c
@@ -97,7 +109,7 @@ add_executable(wget
     repo/src/retr.c
     repo/src/spider.c
     repo/src/url.c
-    repo/src/utils.c
+    ${GEN}/src/utils.c
     repo/src/warc.c
     ${GEN}/lib/unicase/special-casing-table.h
     repo/gnulib/lib/base32.c
