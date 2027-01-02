@@ -29,6 +29,15 @@ foreach(_h curlver.h easy.h header.h mprintf.h multi.h options.h stdcheaders.h
     configure_file(repo/include/curl/${_h} ${GEN}/include/curl/${_h} COPYONLY)
 endforeach()
 
+file(MAKE_DIRECTORY ${GEN}/src)
+curl_read(_terminal_c repo/src/terminal.c)
+curl_patch(_terminal_c [=[#elif defined(TIOCGWINSZ)
+    struct winsize ts;
+    if(!ioctl(STDIN_FILENO, TIOCGWINSZ, &ts))]=] [=[#elif defined(__moxnox__)
+    struct winsize ts;
+    if(!tcgetwinsize(STDIN_FILENO, &ts))]=])
+file(CONFIGURE OUTPUT ${GEN}/src/terminal.c CONTENT "${_terminal_c}" @ONLY)
+
 include_directories(BEFORE ${GEN}/include)
 list(APPEND CMAKE_REQUIRED_INCLUDES ${GEN}/include)
 
@@ -107,6 +116,14 @@ set(CURL_USE_LIBSSH2 OFF)
 
 set(CMAKE_MESSAGE_LOG_LEVEL NOTICE)
 add_subdirectory(repo)
+
+get_target_property(_curl_srcs curl SOURCES)
+list(FIND _curl_srcs terminal.c _pos)
+if(_pos EQUAL -1)
+    message(FATAL_ERROR "curl: terminal.c not found in the tool's sources")
+endif()
+list(TRANSFORM _curl_srcs REPLACE "^terminal\\.c$" "${GEN}/src/terminal.c")
+set_property(TARGET curl PROPERTY SOURCES ${_curl_srcs})
 
 target_include_directories(libcurl_shared SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../openssl/repo/include)
 
