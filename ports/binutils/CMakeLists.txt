@@ -762,6 +762,7 @@ target_include_directories(ld PRIVATE
     ${REPO}/include
 )
 target_link_libraries(ld PRIVATE bfd opcodes libiberty zlib zstd)
+target_include_directories(ld PRIVATE ${CMAKE_SOURCE_DIR}/ports/xxhash/repo)
 
 install(TARGETS ld DESTINATION ${CMAKE_INSTALL_PREFIX}/bin
     ARCHIVE EXCLUDE_FROM_ALL

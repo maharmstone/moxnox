@@ -759,7 +759,7 @@
 #define SUPPORT_ERROR_HANDLING_SCRIPT 1
 
 /* whether to use inline xxhash */
-/* #undef WITH_XXHASH */
+#define WITH_XXHASH 1
 
 /* Enable expensive debugging of CTF deduplication type hashing */
 /* #undef ENABLE_LIBCTF_HASH_DEBUGGING */

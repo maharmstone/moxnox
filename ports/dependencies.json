@@ -2,7 +2,7 @@
     "autoconf": [],
     "automake": [],
     "bash": ["libiconv", "readline"],
-    "binutils": ["libiconv", "zlib", "zstd"],
+    "binutils": ["libiconv", "xxhash", "zlib", "zstd"],
     "bison": ["gnulib", "libiconv"],
     "bzip2": [],
     "cairo": ["freetype", "libpng", "pixman", "zlib"],
