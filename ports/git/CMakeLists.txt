@@ -19,6 +19,11 @@ git_patch(compat/posix.h
     -e [[s|#include <sys/ioctl.h>|#ifndef __moxnox__\n#include <sys/ioctl.h>\n#endif|g]]
 )
 
+git_patch(pager.c
+    -e [[s|#ifdef TIOCGWINSZ\n\telse {|#if 1\n\telse {|]]
+    -e [[s|if (!ioctl(1, TIOCGWINSZ, \&ws) \&\& ws.ws_col)|if (!tcgetwinsize(1, \&ws) \&\& ws.ws_col)|]]
+)
+
 add_custom_command(
     OUTPUT ${GEN}/git-compat-util.h
     COMMAND ${CMAKE_COMMAND} -E copy
@@ -185,7 +190,7 @@ add_library(libgit STATIC
     repo/pack-revindex.c
     repo/pack-write.c
     repo/packfile.c
-    repo/pager.c
+    ${GEN}/pager.c
     repo/parallel-checkout.c
     repo/parse.c
     repo/parse-options-cb.c
