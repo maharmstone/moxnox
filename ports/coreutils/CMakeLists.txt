@@ -55,6 +55,31 @@ add_custom_command(
 )
 
 add_custom_command(
+    OUTPUT ${GEN}/src/ls.c
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/repo/src/ls.c ${GEN}/src/ls.c
+    COMMAND ${HOST_SED} -z -i
+            -e [[s|#ifdef TIOCGWINSZ\n      if (linelen < 0)|#if 1\n      if (linelen < 0)|]]
+            -e [[s|0 <= ioctl (STDOUT_FILENO, TIOCGWINSZ, \&ws)|0 <= tcgetwinsize (STDOUT_FILENO, \&ws)|]]
+            ${GEN}/src/ls.c
+    DEPENDS repo/src/ls.c
+    VERBATIM
+)
+
+add_custom_command(
+    OUTPUT ${GEN}/src/stty.c
+    COMMAND ${CMAKE_COMMAND} -E copy
+            ${CMAKE_CURRENT_SOURCE_DIR}/repo/src/stty.c ${GEN}/src/stty.c
+    COMMAND ${HOST_SED} -z -i
+            -e [[s|#ifdef TIOCGWINSZ|#if 1|g]]
+            -e [[s|ioctl (fd, TIOCGWINSZ, (char \*) win)|tcgetwinsize (fd, win)|]]
+            -e [[s|ioctl (STDIN_FILENO, TIOCSWINSZ, (char \*) \&win)|tcsetwinsize (STDIN_FILENO, \&win)|g]]
+            ${GEN}/src/stty.c
+    DEPENDS repo/src/stty.c
+    VERBATIM
+)
+
+add_custom_command(
     OUTPUT ${GEN}/src/expr.c
     COMMAND ${CMAKE_COMMAND} -E copy
             ${CMAKE_CURRENT_SOURCE_DIR}/repo/src/expr.c ${GEN}/src/expr.c
@@ -859,7 +884,7 @@ install(TARGETS dirname DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 
 add_executable(dir
     ${GEN}/src/version.c
-    repo/src/ls.c
+    ${GEN}/src/ls.c
     repo/src/ls-dir.c
     ${GEN}/src/dircolors.h
 )
@@ -1154,7 +1179,7 @@ install(TARGETS logname DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 
 add_executable(ls
     ${GEN}/src/version.c
-    repo/src/ls.c
+    ${GEN}/src/ls.c
     repo/src/ls-ls.c
     ${GEN}/src/dircolors.h
 )
@@ -1603,7 +1628,7 @@ install(TARGETS split DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 
 add_executable(stty
     ${GEN}/src/version.c
-    repo/src/stty.c
+    ${GEN}/src/stty.c
 )
 target_compile_definitions(stty PRIVATE HAVE_CONFIG_H)
 target_include_directories(stty PRIVATE ${COREUTILS_INCLUDES})
@@ -1828,7 +1853,7 @@ install(TARGETS unlink DESTINATION ${CMAKE_INSTALL_PREFIX}/bin)
 
 add_executable(vdir
     ${GEN}/src/version.c
-    repo/src/ls.c
+    ${GEN}/src/ls.c
     repo/src/ls-vdir.c
     ${GEN}/src/dircolors.h
 )
