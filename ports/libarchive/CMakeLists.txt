@@ -8,7 +8,6 @@ set(ENABLE_CPIO_SHARED ON)
 set(ENABLE_CAT_SHARED ON)
 set(ENABLE_UNZIP_SHARED ON)
 
-set(ENABLE_LZ4 OFF)
 set(ENABLE_LZO OFF)
 set(ENABLE_LIBB2 OFF)
 set(ENABLE_LIBXML2 OFF)
@@ -48,6 +47,11 @@ set(ZSTD_LIBRARY zstd CACHE FILEPATH "" FORCE)
 set(HAVE_LIBZSTD 1 CACHE INTERNAL "")
 set(HAVE_ZSTD_compressStream 1 CACHE INTERNAL "")
 set(HAVE_ZSTD_minCLevel 1 CACHE INTERNAL "")
+
+set(ENABLE_LZ4 ON)
+set(LZ4_INCLUDE_DIR ${CMAKE_SOURCE_DIR}/ports/lz4/repo/lib CACHE PATH "" FORCE)
+set(LZ4_LIBRARY lz4 CACHE FILEPATH "" FORCE)
+set(HAVE_LZ4HC_H 1 CACHE INTERNAL "")
 
 set(ENABLE_OPENSSL ON)
 set(CMAKE_DISABLE_FIND_PACKAGE_OpenSSL TRUE)
@@ -99,6 +103,7 @@ set(LIBARCHIVE_CFLAGS
     -Wno-unused-function
     -Wno-unused-variable
     -Wno-unused-parameter
+    -Wno-deprecated-declarations
 )
 
 target_compile_options(archive PRIVATE ${LIBARCHIVE_CFLAGS} -fvisibility=default)

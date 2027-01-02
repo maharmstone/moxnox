@@ -29,7 +29,7 @@
     "jsoncpp": [],
     "less": ["ncurses"],
     "libffi": [],
-    "libarchive": ["bzip2", "libiconv", "xz", "zlib", "zstd"],
+    "libarchive": ["bzip2", "libiconv", "lz4", "xz", "zlib", "zstd"],
     "libgit2": ["libssh2", "llhttp", "openssl", "pcre2", "zlib"],
     "libiconv": [],
     "libpng": ["zlib"],
